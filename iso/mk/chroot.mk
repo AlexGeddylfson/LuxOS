@@ -52,7 +52,7 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 		/iso/chroot.sh"
 
 	# Copy GPG public key for Pop staging repositories
-	gpg --batch --yes --export "<LUXOS_GPG_KEY_ID>" | sudo tee "$@.partial/iso/luxos-keyring-2017-archive.gpg" > /dev/null
+	gpg --batch --yes --export "63C46DF0140D738961429F4E204DD8AEC33A7AFF" | sudo tee "$@.partial/iso/pop-keyring-2017-archive.gpg" > /dev/null
 
 	# Clean APT sources
 	sudo truncate --size=0 "$@.partial/etc/apt/sources.list"
@@ -92,7 +92,7 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 
 	# Run chroot script
 	sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
-		"KEY=\"/iso/luxos-keyring-2017-archive.gpg\" \
+		"KEY=\"/iso/pop-keyring-2017-archive.gpg\" \
 		STAGING_BRANCHES=\"$(STAGING_BRANCHES)\" \
 		UPDATE=1 \
 		UPGRADE=1 \

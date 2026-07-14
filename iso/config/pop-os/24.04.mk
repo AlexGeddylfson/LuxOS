@@ -1,4 +1,4 @@
-DISTRO_NAME=LuxOS
+DISTRO_NAME=Pop_OS
 
 ifeq ($(NVIDIA),1)
 DISTRO_VOLUME_LABEL=$(DISTRO_NAME) $(DISTRO_VERSION) $(DISTRO_ARCH) NVIDIA
@@ -19,53 +19,37 @@ GNOME_INITIAL_SETUP_STAMP=21.04
 
 # DEB822 format system repositories, comment out to disable
 DEB822:=1
-APPS_URI:=http://apt.luxos.org/proprietary
-APPS_KEY=/etc/apt/trusted.gpg.d/luxos-keyring-2017-archive.gpg
+APPS_URI:=http://apt.pop-os.org/proprietary
+APPS_KEY=/etc/apt/trusted.gpg.d/pop-keyring-2017-archive.gpg
 
 # Repositories to be present in installed system
-RELEASE_URI:=http://apt.luxos.org/release
-RELEASE_KEY=/etc/apt/trusted.gpg.d/luxos-keyring-2017-archive.gpg
+RELEASE_URI:=http://apt.pop-os.org/release
+RELEASE_KEY=/etc/apt/trusted.gpg.d/pop-keyring-2017-archive.gpg
 
 # Use proposed repositories instead, if requested
 ifeq ($(PROPOSED),1)
-RELEASE_URI:=http://apt.luxos.org/staging/master
+RELEASE_URI:=http://apt.pop-os.org/staging/master
 endif
 
 # Packages to install
-#TODO: cosmic-term is before luxos-desktop to ensure it fulfills all x-terminal-emulator depends
-#TODO: linux-luxos is added since luxos-server depends on linux-raspi for arm64
 DISTRO_PKGS=\
 	systemd \
 	cosmic-term \
-	linux-luxos \
-	luxos-desktop
+	linux-system76 \
+	pop-desktop
 
 # Packages to install after (to avoid dependency issues)
-POST_DISTRO_PKGS=luxos-io-dkms
+POST_DISTRO_PKGS=system76-io-dkms
 ifeq ($(DISTRO_ARCH),amd64)
 POST_DISTRO_PKGS+=\
-	luxos-acpi-dkms \
-	luxos-dkms
+	system76-acpi-dkms \
+	system76-dkms
 endif
 
-# DKMS packages on Pop try to build with gcc-12, and it needs to be installed
-#TODO: figure out why this is not already a dependency
 POST_DISTRO_PKGS+=gcc-14
-
-#TODO: rsync is added because it is not depended on by anything except distinst
-# When distinst is removed from the installation, rsync is not available for
-# syncing the recovery partition
 POST_DISTRO_PKGS+=rsync
-
-#TODO: systemd-boot is added because it is not depended on by anything
-# This was broken out from the systemd package for 24.04 and should be
-# added to luxos-desktop and/or kernelstub
 POST_DISTRO_PKGS+=systemd-boot
 
-#TODO: revisit whether these kernel params need to be explicitly invoked
-# This has been hard-set as a short term fix tied to the Nvidia ISOs'
-# inability to successfully reach a GUI session with the state of
-# COSMIC in the alpha ISO release.
 ifeq ($(NVIDIA),1)
 DISTRO_PARAMS+=modules_load=nvidia
 DISTRO_PARAMS+=nvidia-drm.modeset=1
@@ -75,9 +59,6 @@ POST_DISTRO_PKGS+=amd-ppt-bin
 endif
 endif
 
-# Staging branches to use when building ISO.
-# No values is the same as building from release
-# `branch-name` is equivalent to `apt-manage add popdev:branch-name -y`
 STAGING_BRANCHES=
 
 # Packages to have in live instance
@@ -87,16 +68,16 @@ LIVE_PKGS=\
 	distinst \
 	expect \
 	gparted \
-	luxos-installer \
-	luxos-installer-casper
+	pop-installer \
+	pop-installer-casper
 
-# Packages to remove from installed system (usually installed as Recommends)
+# Packages to remove from installed system
 RM_PKGS=\
 	ibus-mozc \
 	imagemagick-6.q16 \
 	irqbalance \
 	mozc-utils-gui \
-	luxos-installer-session \
+	pop-installer-session \
 	snapd \
 	ubuntu-advantage-tools \
 	ubuntu-minimal \
@@ -106,7 +87,6 @@ RM_PKGS=\
 	xul-ext-ubufox \
 	yaru-theme-gnome-shell
 
-# Packages not installed, but that may need to be discovered by the installer
 MAIN_POOL=\
 	at \
 	dfu-programmer \
@@ -120,46 +100,44 @@ MAIN_POOL=\
 	libfl2 \
 	lm-sensors \
 	pm-utils \
-	luxos-hp-vendor \
-	luxos-hp-vendor-dkms \
-	luxos-hp-wallpapers \
+	pop-hp-vendor \
+	pop-hp-vendor-dkms \
+	pop-hp-wallpapers \
 	postfix \
 	powermgmt-base \
 	python3-debian \
 	python3-distro \
 	python3-evdev \
 	python3-systemd \
-	luxos-driver \
-	luxos-firmware-daemon \
-	luxos-wallpapers \
+	system76-driver \
+	system76-firmware-daemon \
+	system76-wallpapers \
 	xbacklight
-# TODO: luxos-driver deps should be revisited: https://github.com/luxos/luxos-driver/issues/292
 MAIN_POOL+=\
 	firmware-manager \
 	firmware-manager-notify \
 	firmware-manager-shared \
 	gir1.2-notify-0.7 \
-	gnome-shell-extension-luxos-power \
+	gnome-shell-extension-system76-power \
 	hidpi-daemon \
 	python3-pydbus \
 	python3-xlib \
-	luxos-power
+	system76-power
 ifeq ($(DISTRO_ARCH),amd64)
 MAIN_POOL+=\
 	grub-gfxpayload-lists \
 	grub-pc \
 	grub-pc-bin \
 	libx86-1 \
-	luxos-oled \
+	system76-oled \
 	vbetool
 endif
 
 ifeq ($(NVIDIA),1)
 MAIN_POOL+=\
-	luxos-driver-nvidia
+	system76-driver-nvidia
 endif
 
-# Additional pool packages from the restricted set of packages
 ifeq ($(DISTRO_ARCH),amd64)
 RESTRICTED_POOL=\
 	amd64-microcode \
@@ -169,7 +147,6 @@ else
 RESTRICTED_POOL=
 endif
 
-# Extra packages to install in the pool for use by iso creation
 POOL_PKGS=\
 	grub-efi-$(DISTRO_ARCH)-bin \
 	grub-efi-$(DISTRO_ARCH)-signed \
@@ -178,11 +155,11 @@ POOL_PKGS=\
 ifeq ($(HP),1)
 DISTRO_VOLUME_LABEL=$(DISTRO_NAME) $(DISTRO_VERSION) $(DISTRO_ARCH) HP
 POST_DISTRO_PKGS+=\
-	luxos-hp-vendor \
-	luxos-hp-vendor-dkms \
-	luxos-hp-wallpapers
+	pop-hp-vendor \
+	pop-hp-vendor-dkms \
+	pop-hp-wallpapers
 RM_PKGS+=\
-	luxos-wallpapers
+	pop-wallpapers
 LIVE_PKGS+=\
 	dbus-x11
 endif

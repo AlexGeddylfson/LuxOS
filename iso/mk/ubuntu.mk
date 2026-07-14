@@ -13,7 +13,7 @@ $(error unknown DISTRO_VERSION $(DISTRO_VERSION))
 endif
 
 ifeq ($(DISTRO_ARCH),amd64)
-UBUNTU_MIRROR:=http://apt.luxos.org/ubuntu
+UBUNTU_MIRROR:=http://archive.ubuntu.com/ubuntu
 else ifeq ($(DISTRO_ARCH),arm64)
 UBUNTU_MIRROR:=http://ports.ubuntu.com/ubuntu-ports
 else

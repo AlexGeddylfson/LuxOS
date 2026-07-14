@@ -1,4 +1,4 @@
-DISTRO_NAME=LuxOS
+DISTRO_NAME=Pop_OS
 
 ifeq ($(NVIDIA),1)
 DISTRO_VOLUME_LABEL=$(DISTRO_NAME) $(DISTRO_VERSION) $(DISTRO_ARCH) NVIDIA
@@ -10,29 +10,29 @@ GNOME_INITIAL_SETUP_STAMP=21.04
 
 # DEB822 format system repositories, comment out to disable
 DEB822:=1
-APPS_URI:=http://apt.luxos.org/proprietary
-APPS_KEY=/etc/apt/trusted.gpg.d/luxos-keyring-2017-archive.gpg
+APPS_URI:=http://apt.pop-os.org/proprietary
+APPS_KEY=/etc/apt/trusted.gpg.d/pop-keyring-2017-archive.gpg
 
 # Repositories to be present in installed system
-RELEASE_URI:=http://apt.luxos.org/release
-RELEASE_KEY=/etc/apt/trusted.gpg.d/luxos-keyring-2017-archive.gpg
+RELEASE_URI:=http://apt.pop-os.org/release
+RELEASE_KEY=/etc/apt/trusted.gpg.d/pop-keyring-2017-archive.gpg
 
 # Use proposed repositories instead, if requested
 ifeq ($(PROPOSED),1)
-RELEASE_URI:=http://apt.luxos.org/staging/master
+RELEASE_URI:=http://apt.pop-os.org/staging/master
 endif
 
 # Packages to install
 DISTRO_PKGS=\
 	systemd \
-	luxos-desktop
+	pop-desktop
 
 # Packages to install after (to avoid dependency issues)
 ifeq ($(DISTRO_ARCH),amd64)
 POST_DISTRO_PKGS=\
-	luxos-acpi-dkms \
-	luxos-dkms \
-	luxos-io-dkms
+	system76-acpi-dkms \
+	system76-dkms \
+	system76-io-dkms
 else
 POST_DISTRO_PKGS=
 endif
@@ -46,8 +46,6 @@ POST_DISTRO_PKGS+=\
 endif
 
 # Staging branches to use when building ISO.
-# No values is the same as building from release
-# `branch-name` is equivalent to `apt-manage add popdev:branch-name -y`
 STAGING_BRANCHES=
 
 # Packages to have in live instance
@@ -56,8 +54,8 @@ LIVE_PKGS=\
 	distinst \
 	expect \
 	gparted \
-	luxos-installer \
-	luxos-installer-casper \
+	pop-installer \
+	pop-installer-casper \
 	pop-shop-casper
 
 # Packages to remove from installed system (usually installed as Recommends)
@@ -66,7 +64,7 @@ RM_PKGS=\
 	imagemagick-6.q16 \
 	irqbalance \
 	mozc-utils-gui \
-	luxos-installer-session \
+	pop-installer-session \
 	snapd \
 	ubuntu-advantage-tools \
 	ubuntu-minimal \
@@ -95,19 +93,19 @@ MAIN_POOL=\
 	libx86-1 \
 	lm-sensors \
 	pm-utils \
-	luxos-hp-vendor \
-	luxos-hp-vendor-dkms \
-	luxos-hp-wallpapers \
+	pop-hp-vendor \
+	pop-hp-vendor-dkms \
+	pop-hp-wallpapers \
 	postfix \
 	powermgmt-base \
 	python3-debian \
 	python3-distro \
 	python3-evdev \
 	python3-systemd \
-	luxos-driver \
-	luxos-firmware-daemon \
-	luxos-oled \
-	luxos-wallpapers \
+	system76-driver \
+	system76-firmware-daemon \
+	system76-oled \
+	system76-wallpapers \
 	vbetool \
 	xbacklight
 else ifeq ($(DISTRO_ARCH),arm64)
@@ -123,7 +121,7 @@ endif
 
 ifeq ($(NVIDIA),1)
 MAIN_POOL+=\
-	luxos-driver-nvidia
+	system76-driver-nvidia
 endif
 
 # Additional pool packages from the restricted set of packages
@@ -145,11 +143,11 @@ POOL_PKGS=\
 ifeq ($(HP),1)
 DISTRO_VOLUME_LABEL=$(DISTRO_NAME) $(DISTRO_VERSION) $(DISTRO_ARCH) HP
 POST_DISTRO_PKGS+=\
-	luxos-hp-vendor \
-	luxos-hp-vendor-dkms \
-	luxos-hp-wallpapers
+	pop-hp-vendor \
+	pop-hp-vendor-dkms \
+	pop-hp-wallpapers
 RM_PKGS+=\
-	luxos-wallpapers
+	pop-wallpapers
 LIVE_PKGS+=\
 	dbus-x11
 endif

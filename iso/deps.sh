@@ -1,6 +1,6 @@
 #!/bin/bash
 
-gpg --keyserver keyserver.ubuntu.com --recv-keys <LUXOS_GPG_KEY_ID>
+gpg --keyserver keyserver.ubuntu.com --recv-keys 63C46DF0140D738961429F4E204DD8AEC33A7AFF
 
 PACKAGES=(
     debootstrap

@@ -73,8 +73,8 @@ $(BUILD)/iso_pool.tag: $(BUILD)/pool $(BUILD)/iso_create.tag
 		-o "APT::FTPArchive::Release::Codename=$(UBUNTU_CODE)" \
 		-o "APT::FTPArchive::Release::Components=$$(ls -1 pool | tr $$'\n' ' ')" \
 		-o "APT::FTPArchive::Release::Description=$(DISTRO_CODE) $(DISTRO_VERSION)" \
-		-o "APT::FTPArchive::Release::Label=Ubuntu" \
-		-o "APT::FTPArchive::Release::Origin=Ubuntu" \
+		-o "APT::FTPArchive::Release::Label=LuxOS" \
+		-o "APT::FTPArchive::Release::Origin=LuxOS" \
 		-o "APT::FTPArchive::Release::Suite=$(UBUNTU_CODE)" \
 		-o "APT::FTPArchive::Release::Version=$(DISTRO_VERSION)" \
 		release "dists/$(UBUNTU_CODE)" \
