@@ -1,0 +1,11 @@
+com.luxos.pkexec.luxos-driver.policy usr/share/polkit-1/actions/
+lib
+luxos-nm-restart /lib/systemd/system-sleep/
+luxos-thunderbolt-reload /lib/systemd/system-sleep/
+luxos-virtual-hub /lib/systemd/system-sleep/
+luxos-apt-preferences /etc/apt/preferences.d/
+luxos-third-party-mirrors.cfg /etc/update-manager/release-upgrades.d/
+luxos-daemon usr/lib/luxos-driver/
+luxos-user-daemon usr/lib/luxos-driver/
+luxos-user-daemon.desktop etc/xdg/autostart/
+debian/source_luxos-driver.py usr/share/apport/package-hooks/

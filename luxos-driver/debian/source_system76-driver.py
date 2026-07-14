@@ -1,0 +1,18 @@
+"""
+Apport package hook for luxos-driver (requires Apport 2.5 or newer).
+
+Copyright (C) 2005-2013 LuxOS, Inc.
+"""
+
+from apport.hookutils import attach_file_if_exists
+
+LOGS = (
+    ('DriverLog', '/var/log/luxos-driver.log'),
+    ('DaemonLog', '/var/log/upstart/luxos-driver.log'),
+)
+
+def add_info(report):
+    report['CrashDB'] = "{'impl': 'launchpad', 'project': 'luxos-driver'}"
+    for (key, filename) in LOGS:
+        attach_file_if_exists(report, filename, key)
+

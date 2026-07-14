@@ -1,0 +1,15 @@
+Package: *
+Pin: release o=luxos-release
+Pin-Priority: 1001
+
+Package: *
+Pin: release o=luxos-staging-master
+Pin-Priority: 1001
+
+Package: *
+Pin: release o=LP-PPA-luxos-pop
+Pin-Priority: 1001
+
+Package: *
+Pin: release o=LP-PPA-luxos-proposed
+Pin-Priority: 1001
