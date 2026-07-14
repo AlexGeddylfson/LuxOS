@@ -1,0 +1,86 @@
+# LuxOS Architecture
+
+## Overview
+
+LuxOS is a Linux distribution derived from Pop!\_OS / Ubuntu, with a complete rebranding of the ISO build pipeline, installer, boot themes, and desktop theming. This document describes the architecture and data flow of each component.
+
+---
+
+## 1. ISO Build System (`iso/`)
+
+The ISO build system is responsible for assembling the final live/install image.
+
+### Key Files
+- **`Makefile`** — Entry point. Orchestrates base image extraction, package installation, overlay mounting, and ISO finalization.
+- **`distro-config/`** — Distribution-specific configuration: release name, version, default packages, and repository sources.
+- **`boot-config/`** — GRUB and syslinux boot configuration for the live environment.
+
+### Build Flow
+```
+Ubuntu base tarball → Extract → Install Pop!\_OS packages → Mount overlay → Apply customizations → Squashfs → ISO image
+```
+
+### Customization
+To change the distribution name, version, or default package set, edit files in `distro-config/`. Boot splash and menu behavior lives in `boot-config/`.
+
+---
+
+## 2. Installer (`distinst/` + `installer/`)
+
+The installer is a two-component Rust application.
+
+### distinst (Backend)
+- Written in Rust. Handles low-level operations: disk detection, partitioning, formatting, package selection, and writing the OS to disk.
+- Provides a D-Bus API for the frontend to call.
+- Key source: `distinst/src/`
+
+### installer (Frontend)
+- GTK-based Rust application. Provides the graphical installation wizard.
+- Connects to distinst over D-Bus to execute installation steps.
+- Key source: `installer/src/`
+
+### Installation Flow
+```
+User launches installer → GTK UI starts → D-Bus connection to distinst → 
+Disk selection → Partitioning → Package selection → Writing → Reboot
+```
+
+---
+
+## 3. Boot Themes
+
+### GRUB Theme (`grub-theme/`)
+Controls the appearance of the boot menu. Includes background images, fonts, colors, and layout definitions.
+
+### Plymouth Theme (`plymouth-theme/`)
+Controls the boot splash screen animation shown during kernel and initramfs loading. Uses .script and .theme files with image assets.
+
+Both themes were rebranded from "Pop!\_OS" to "LuxOS" with updated text labels, logos, and color schemes.
+
+---
+
+## 4. Desktop Theme (`gtk-theme/`)
+
+The GTK theme provides the desktop visual identity: window chrome, button styles, colors, and icon themes. Built as a variant of the upstream Pop theme with LuxOS branding applied.
+
+---
+
+## 5. Hardware Driver Package (`luxos-driver/`)
+
+A Python-based hardware driver package (renamed from `system76-driver`). Provides:
+- Hardware detection and model identification
+- Driver installation for supported devices
+- System restore functionality
+
+---
+
+## Rebranding Strategy
+
+All references to "Pop!\_OS", "system76", and "Pop" were replaced with "LuxOS" or "luxos" across:
+- ISO build Makefiles and config
+- Installer source code and Debian packaging
+- GRUB and Plymouth theme files
+- GTK theme metadata
+- Driver package metadata and Python source
+
+This ensures a consistent brand identity from boot to desktop.
