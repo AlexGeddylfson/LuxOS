@@ -23,12 +23,12 @@ install_data(
 )
 
 install_data(
-    'io.elementary.installer.policy',
+    'io.luxos.installer.policy',
     install_dir: join_paths(get_option('datadir'), 'polkit-1', 'actions')
 )
 
 install_data(
-    'io.elementary.installer.wrapper',
+    'io.luxos.installer.wrapper',
     install_dir: join_paths(get_option('bindir'))
 )
 

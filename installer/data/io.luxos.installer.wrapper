@@ -6,9 +6,9 @@ xhost +si:localuser:root
 # Run installer with pkexec
 while true
 do
-    pkexec io.elementary.installer
+    pkexec io.luxos.installer
     status="$?"
-    echo "io.elementary.installer exited with status ${status}"
+    echo "io.luxos.installer exited with status ${status}"
 
     # pkexec error code 127 indicates we need to retry
     if [ "${status}" = "127" ]

@@ -1,10 +1,10 @@
 <p align="center">
-<img src="https://github.com/luxos/luxos-gtk-theme/raw/master/LuxOS_gtk-logo.png"/>
+<img src="https://github.com/luxos/gtk-theme/raw/master/Pop_gtk-logo.png"/>
 </p>
 
 -------------------
 
-A GTK+ theme for LuxOS 
+A GTK+ theme for LuxOS (the "Pop" theme)
 
 
 ### Required Components
@@ -41,7 +41,7 @@ sudo apt install pop-theme
 ```
 It's recommended to use the `pop-theme` metapackage, as this will pull in all components of the look. However, individual components can be installed separately, e.g:
 ```
-sudo apt install luxos-gtk-theme
+sudo apt install pop-gtk-theme
 ```
 It's also recommended to restart the GNOME Shell after applying the theme of your choice.
 
@@ -78,7 +78,7 @@ sudo apt install inkscape optipng
 1. If previous versions were installed/existed, remove them first.
 
  ```
- sudo apt remove luxos-gtk-theme
+ sudo apt remove pop-gtk-theme
  sudo rm -rf /usr/share/themes/Pop*
  rm -rf ~/.local/share/themes/Pop*
  rm -rf ~/.themes/Pop*

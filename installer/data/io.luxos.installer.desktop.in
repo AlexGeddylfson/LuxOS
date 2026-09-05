@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Install LuxOS
 Comment=Install the system
-Exec=io.elementary.installer.wrapper
+Exec=io.luxos.installer.wrapper
 Icon=system-os-installer
 Terminal=false
 Type=Application
 StartupNotify=true
 Categories=GNOME;GTK;System;
+

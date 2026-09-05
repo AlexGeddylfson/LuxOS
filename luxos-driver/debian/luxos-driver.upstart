@@ -1,13 +1,13 @@
-# system76-daemon - Support for Airplane Mode hotkey on System76 Laptops
+# luxos-daemon - Support for Airplane Mode hotkey on LuxOS Laptops
 #
 # 
 
-description	"System76 airplane-mode hotkey and LED support"
+description	"LuxOS airplane-mode hotkey and LED support"
 
 start on (login-session-start or desktop-session-start)
 stop on desktop-shutdown
 
 respawn
 
-exec /usr/lib/system76-driver/system76-daemon
+exec /usr/lib/luxos-driver/luxos-daemon
 

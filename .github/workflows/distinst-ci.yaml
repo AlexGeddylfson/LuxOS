@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: CC0-1.0
+# SPDX-FileCopyrightText: NONE
+
+on:
+  push:
+    paths:
+      - 'distinst/**'
+      - '.github/workflows/distinst-ci.yaml'
+  pull_request:
+    paths:
+      - 'distinst/**'
+
+name: distinst CI
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: distinst
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get --quiet update
+          sudo apt-get install --no-install-recommends --assume-yes \
+            build-essential \
+            pkg-config \
+            libdbus-1-dev \
+            libudev-dev \
+            libsystemd-dev
+
+      - name: Install Rust toolchain (pinned via rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.90.0
+          source "$HOME/.cargo/env"
+          rustc --version
+
+      - name: Build
+        run: cargo build --workspace
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace

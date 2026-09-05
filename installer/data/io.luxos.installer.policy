@@ -3,17 +3,17 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
 <policyconfig>
-  <vendor>elementary</vendor>
-  <vendor_url>https://github.com/elementary/installer</vendor_url>
+  <vendor>LuxOS</vendor>
+  <vendor_url>https://git.obsrh.life/stephen/LuxOS</vendor_url>
   <icon_name>system-file-manager</icon_name>
-  <action id="org.freedesktop.policykit.pkexec.io.elementary.installer">
+  <action id="org.freedesktop.policykit.pkexec.io.luxos.installer">
    <description>Run Installer as Administrator</description>
    <defaults>
      <allow_any>auth_admin</allow_any>
      <allow_inactive>auth_admin</allow_inactive>
      <allow_active>auth_admin</allow_active>
    </defaults>
-     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/io.elementary.installer</annotate>
+     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/io.luxos.installer</annotate>
      <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
    </action>
 </policyconfig>
