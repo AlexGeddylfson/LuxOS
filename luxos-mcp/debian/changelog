@@ -1,0 +1,6 @@
+luxos-mcp (1.0.0-1) noble; urgency=medium
+
+  * Initial LuxOS packaging: stdio MCP server exposing read-only system
+    information (hardware, power, firmware status) to AI agents.
+
+ -- LuxOS Team <maintainer@luxos.org>  Mon, 26 Jan 2026 00:00:00 +0000

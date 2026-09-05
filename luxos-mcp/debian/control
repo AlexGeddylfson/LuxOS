@@ -1,0 +1,20 @@
+Source: luxos-mcp
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper (>= 12),
+    dh-python,
+    python3-all (>= 3.6),
+    python3-setuptools
+Standards-Version: 4.5.0
+X-Python3-Version: >= 3.6
+Homepage: https://git.obsrh.life/stephen/LuxOS
+
+Package: luxos-mcp
+Architecture: all
+Depends: luxos-driver, ${python3:Depends}, ${misc:Depends}
+Description: MCP server exposing LuxOS system information to AI agents
+ luxos-mcp is a Model Context Protocol (MCP) server that exposes read-only
+ LuxOS system information (hardware, power, firmware status, and related
+ diagnostics) over stdio so that AI agents and LLM-based tools can query the
+ state of a LuxOS computer.
