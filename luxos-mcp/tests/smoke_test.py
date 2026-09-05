@@ -106,5 +106,10 @@ def main() -> int:
     return 0
 
 
+def test_smoke() -> None:
+    """pytest entry point: run the full JSON-RPC smoke script and require success."""
+    assert main() == 0, "smoke test reported failures (see captured output above)"
+
+
 if __name__ == "__main__":
     sys.exit(main())
