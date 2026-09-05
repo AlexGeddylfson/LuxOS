@@ -1,26 +1,21 @@
-Source: pop-grub-theme
+Source: luxos-grub-theme
 Section: admin
 Priority: optional
-Maintainer: Jeremy Soller <jeremy@system76.com>
-Uploaders: Ian Santopietro <ian@system76.com>
+Maintainer: LuxOS Team <maintainer@luxos.org>
 Build-Depends: debhelper (>= 10)
 Standards-Version: 3.9.8
-Homepage: https://github.com/system76/pop-grub-theme
+Homepage: https://git.obsrh.life/stephen/LuxOS
 
-Package: grub-pop-disable-splash
+Package: luxos-grub-disable-splash
 Architecture: amd64
 Depends: ${misc:Depends}, grub-common
-Breaks: pop-default-settings (<< 2)
-Replaces: pop-default-settings (<< 2)
 Multi-Arch: foreign
 Description: GRand Unified Bootloader, version 2 (disable splash configuration)
  This disables splash in GRUB
 
-Package: grub-theme-pop
+Package: luxos-grub-theme
 Architecture: amd64
 Depends: ${misc:Depends}, grub-common
-Breaks: pop-default-settings (<< 2)
-Replaces: pop-default-settings (<< 2)
 Multi-Arch: foreign
-Description: GRand Unified Bootloader, version 2 (pop theme)
- This is the default pop theme for GRUB's graphical menu.
+Description: GRand Unified Bootloader, version 2 (LuxOS theme)
+ This is the default LuxOS theme for GRUB's graphical menu.

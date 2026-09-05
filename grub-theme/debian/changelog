@@ -1,3 +1,10 @@
+luxos-grub-theme (2.0.0) noble; urgency=medium
+
+  * Rebranded from pop-grub-theme to luxos-grub-theme
+  * Theme assets install to /usr/share/grub/themes/luxos/
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 13 Oct 2017 10:18:32 -0600
+
 pop-grub-theme (2.0.0) artful; urgency=medium
 
   * Break out pop-grub-theme

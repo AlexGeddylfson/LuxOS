@@ -1,5 +1,5 @@
 <p align="center">
-<img src="https://github.com/luxos/gtk-theme/raw/master/Pop_gtk-logo.png"/>
+<img src="Pop_gtk-logo.png" alt="LuxOS GTK theme logo"/>
 </p>
 
 -------------------
@@ -20,7 +20,10 @@ Pop supports Gtk+ 3.22.x
 
 ### Recommendations
 
-- For GTK, use icons alongside [Pop Icon Theme](https://github.com/luxos/icon-theme)
+- For GTK, use icons alongside the **Pop icon theme** (kept under its upstream
+  name — it's a visual asset, not a functional package identity; renaming would
+  break `icon_theme_name` references in user configs and the installer). See
+  [pop-os/icon-theme](https://github.com/pop-os/icon-theme) for the source.
 - For fonts, use:
  > Window Titles: Fira Sans SemiBold 10
 

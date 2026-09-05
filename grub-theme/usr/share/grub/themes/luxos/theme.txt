@@ -1,4 +1,4 @@
-# GRUB2 gfxmenu pop theme, based on Linux Vimix theme
+# GRUB2 gfxmenu LuxOS theme, based on Linux Vimix theme
 # Designed for any resolution
 
 # Global Property
