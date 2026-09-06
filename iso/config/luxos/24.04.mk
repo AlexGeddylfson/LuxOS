@@ -38,7 +38,8 @@ DISTRO_PKGS=\
 	systemd \
 	cosmic-term \
 	linux-system76 \
-	pop-desktop
+	pop-desktop \
+	luxos-mcp # LuxOS MCP server (local .deb - must be present in the ISO package pool)
 
 # Packages to install after (to avoid dependency issues)
 POST_DISTRO_PKGS=system76-io-dkms

@@ -1,2 +1,11 @@
 # Local working notes
 TODO.md
+NOTES.md
+PUSH_NOTES.md
+MCP_PLAN.md
+NEXT_STEPS.md
+NOTES-luxos-mcp.md
+
+# Build artifacts
+*.deb
+luxos-mcp/debian/luxos-mcp/

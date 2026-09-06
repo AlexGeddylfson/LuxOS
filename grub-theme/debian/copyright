@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: pop-grub-theme
-Source: https://github.com/system76/pop-grub-theme
+Upstream-Name: luxos-grub-theme
+Source: https://git.obsrh.life/stephen/LuxOS
 
 Files: *
-Copyright: System76
+Copyright: LuxOS Team
 License: GPL-3+

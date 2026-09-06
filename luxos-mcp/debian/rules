@@ -1,0 +1,69 @@
+#!/bin/sh -e
+# Build rules for luxos-mcp (binary-only, no debhelper dependency).
+# Copyright (C) 2024-2025 LuxOS, Inc.
+#
+# This file is part of `luxos-mcp`.
+#
+# `luxos-mcp` is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# `luxos-mcp` is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with `luxos-mcp`; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+
+set -e
+
+PKG=luxos-mcp
+VER=$(sed -n 's/^ *//; /^Version:/{s/Version:[[:space:]]*//p;q}' debian/control)
+[ -n "$VER" ] || VER=1.0.0-1
+ARCH=all
+ROOT=debian/$PKG
+DEB=../${PKG}_${VER}-${ARCH}.deb
+
+# Clean any previous build artifacts so we don't ship stale files.
+rm -rf "$ROOT" ../$PKG*.deb
+
+# Stage the package contents: python module + launcher + docs.
+mkdir -p "$ROOT/usr/bin" \
+         "$ROOT/usr/lib/python3/dist-packages" \
+         "$ROOT/usr/share/doc/$PKG/changelog.d"
+
+install -m 0755 luxos-mcp "$ROOT/usr/bin/luxos-mcp"
+cp -r luxos_mcp "$ROOT/usr/lib/python3/dist-packages/"
+if [ -f README.md ]; then
+    install -m 0644 README.md "$ROOT/usr/share/doc/$PKG/README.md"
+fi
+
+# changelog.Debian.gz is required by dpkg policy.
+gzip -9 -c debian/changelog > "$ROOT/usr/share/doc/$PKG/changelog.Debian.gz"
+
+# md5sums (required by dpkg).
+mkdir -p "$ROOT/DEBIAN"
+( cd "$ROOT" && find . -type f ! -path './DEBIAN/*' -print0 \
+  | xargs -r -0 md5sum > DEBIAN/md5sums )
+
+# Binary control file must be self-contained: pull Version/Maintainer from the
+# source section and the rest from the Package section, resolving substvars.
+MAINT=$(sed -n 's/^Maintainer:[[:space:]]*//p' debian/control | head -1)
+DEP=$(awk '/^Package:/{p=1;next} p&&/^Depends:/{sub(/^Depends:[[:space:]]*/,"");print;exit}' debian/control \
+      | sed 's/, *${misc:Depends}//' \
+      | sed 's/${python3:Depends}/python3 (>= 3.6)/')
+DESC=$(awk '/^Description:/{p=1} p' debian/control)
+{
+    echo "Package: $PKG"
+    echo "Version: $VER"
+    echo "Architecture: all"
+    echo "Maintainer: ${MAINT:-LuxOS Team <maintainer@luxos.org>}"
+    [ -n "$DEP" ] && echo "Depends: $DEP"
+    echo "$DESC"
+} > "$ROOT/DEBIAN/control"
+
+dpkg-deb --build --root-owner-group "$ROOT" "$DEB"
+echo "Built: $DEB"

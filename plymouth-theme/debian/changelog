@@ -1,8 +1,9 @@
-pop-plymouth-theme (3.0.0) noble; urgency=medium
+luxos-plymouth-theme (3.0.0) noble; urgency=medium
 
+  * Rebranded from pop-plymouth-theme to luxos-plymouth-theme
   * Theme changes for COSMIC
 
- -- Jeremy Soller <jeremy@system76.com>  Tue, 14 Oct 2025 10:31:45 -0600
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 14 Oct 2025 10:31:45 -0600
 
 pop-plymouth-theme (2.0.2) focal; urgency=medium
 

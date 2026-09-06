@@ -56,6 +56,17 @@ LuxOS follows a modular approach to distribution building:
 3. **Branding Layer** — GRUB, Plymouth, and GTK themes provide visual identity across boot, install, and desktop.
 4. **Hardware Support** — `luxos-driver` provides hardware-specific enhancements and restore functionality.
 
+## Branding Decisions
+
+| Asset | Name kept | Rationale |
+|---|---|---|
+| GTK theme (`themes/Pop`) | "Pop" | Visual asset, not a functional package identity; renaming would break `gtk_theme_name` references in the installer and user configs. ISO config: *"The rebranding is visual (themes, boot splash) - packages remain pop/system76"* |
+| Icon theme ("Pop") | "Pop" | Same rationale as the GTK theme — it's a visual asset referenced by name in user configs; no icon-theme package ships in this repo to rename |
+| Sound theme (`pop-sound-theme`) | "Pop" | Part of the `pop-gtk-theme` source package, which stays under its upstream name (see above) |
+| Plymouth theme dir (`pop-basic/`) | "Pop" | Visual asset; the *package* is fully rebranded to `luxos-plymouth-theme` |
+| GRUB theme assets | **renamed** to `themes/luxos/` | The ISO's `grub.cfg` loads `/boot/grub/themes/luxos/`, so the install path had to match; package renamed to `luxos-grub-theme` |
+| Installer translations (`installer/po/`) | **kept**, domain = `io.luxos.installer` | Functional localization, already rebranded via the meson project name. Remaining "elementary" strings are translator credits / Weblate URLs in `.po` headers — attribution metadata, not LuxOS branding; no user-visible string references elementary |
+
 ## License
 
 See individual component directories for their respective licenses. Most components inherit from their upstream Pop!\_OS / Ubuntu licensing.
