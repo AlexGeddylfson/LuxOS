@@ -1,0 +1,12 @@
+ollama (0.40.25+luxos2) noble; urgency=medium
+
+  * Room for 32,768 tokens in a conversation.
+  * How to let other computers through the firewall.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:45:00 -0500
+
+ollama (0.40.25+luxos1) noble; urgency=medium
+
+  * First LuxOS package.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 15:00:00 -0500

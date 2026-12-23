@@ -1,0 +1,6 @@
+[Unit]
+Description=Pause ComfyUI while gaming
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/comfyui mode-changed

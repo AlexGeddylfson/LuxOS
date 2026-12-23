@@ -1,0 +1,17 @@
+[Unit]
+Description=The parts of the LuxOS look that COSMIC does not have
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+# A new person gets the first look.
+ExecStartPre=-/usr/bin/luxos-look first-run
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/lib/luxos/luxos-overlay
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

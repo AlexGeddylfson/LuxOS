@@ -1,0 +1,8 @@
+[Unit]
+Description=Notice when LuxOS switches between gaming and AI
+
+[Path]
+PathChanged=/run/luxos/mode.json
+
+[Install]
+WantedBy=default.target

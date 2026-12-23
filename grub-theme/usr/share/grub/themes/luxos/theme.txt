@@ -5,7 +5,7 @@
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "stretch"
-desktop-color: "#36322f"
+desktop-color: "#080c11"
 terminal-font: "Unifont Regular 16"
 terminal-left: "0"
 terminal-top: "0"

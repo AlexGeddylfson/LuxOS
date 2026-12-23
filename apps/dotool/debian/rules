@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+PLACE = debian/dotool
+export GOCACHE = /out/go/cache
+export GOMODCACHE = /out/go/mod
+export GOFLAGS = -mod=readonly -trimpath
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_test override_dh_auto_clean:
+
+# Go checks the libraries it downloads against go.sum.
+override_dh_auto_build:
+	mkdir -p upstream && tar -x -f dl/1.6.tar.gz -C upstream --strip-components=1
+	cd upstream && DOTOOL_VERSION=1.6 ./build.sh
+
+override_dh_auto_install:
+	cd upstream && install -Dm755 -t ../$(PLACE)/usr/bin dotool dotoolc dotoold
+	mkdir -p $(PLACE)/usr/share/man/man1
+	scdoc < upstream/doc/dotool.1.scd > $(PLACE)/usr/share/man/man1/dotool.1
+	install -Dm644 60-dotool.rules $(PLACE)/usr/lib/udev/rules.d/60-dotool.rules
+	install -Dm644 upstream/LICENSE $(PLACE)/usr/share/doc/dotool/copyright
+
+# dwz cannot read what Go makes.
+override_dh_dwz:

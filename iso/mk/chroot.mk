@@ -80,8 +80,8 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 	# Add release URIs
 	if [ -n "${RELEASE_URI}" ]; then \
 		sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
-			"FILENAME=\"/etc/apt/sources.list.d/${DISTRO_CODE}-release.sources\" \
-			NAME=\"${DISTRO_NAME} Release Sources\" \
+			"FILENAME=\"/etc/apt/sources.list.d/pop-os-release.sources\" \
+			NAME=\"Pop_OS Release Sources\" \
 			TYPES=\"deb deb-src\" \
 			URIS=\"${RELEASE_URI}\" \
 			SUITES=\"${UBUNTU_CODE}\" \
@@ -89,6 +89,9 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 			SIGNED_BY=\"${RELEASE_KEY}\" \
 			/iso/repos.sh"; \
 	fi
+
+	# Offer the packages LuxOS builds itself
+	"scripts/local-repo.sh" add "$@.partial" "$(LOCAL_REPO)"
 
 	# Run chroot script
 	sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
@@ -107,8 +110,8 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 	# Add extra URIS
 	if [ -n "${APPS_URI}" ]; then \
 		sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
-			"FILENAME=\"/etc/apt/sources.list.d/${DISTRO_CODE}-apps.sources\" \
-			NAME=\"${DISTRO_NAME} Applications\" \
+			"FILENAME=\"/etc/apt/sources.list.d/pop-os-apps.sources\" \
+			NAME=\"Pop_OS Applications\" \
 			TYPES=\"deb\" \
 			URIS=\"${APPS_URI}\" \
 			SUITES=\"${UBUNTU_CODE}\" \
@@ -119,11 +122,15 @@ $(BUILD)/chroot: $(BUILD)/debootstrap
 
 	# Rerun chroot script to install POST_DISTRO_PKGS
 	sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
-		"INSTALL=\"$(POST_DISTRO_PKGS)\" \
+		"UPDATE=1 \
+		INSTALL=\"$(POST_DISTRO_PKGS)\" \
 		PURGE=\"$(RM_PKGS)\" \
 		AUTOREMOVE=1 \
 		CLEAN=1 \
 		/iso/chroot.sh"
+
+	# Stop offering local packages
+	"scripts/local-repo.sh" remove "$@.partial"
 
 	# Remove apt preferences
 	sudo rm "$@.partial/etc/apt/preferences.d/pop-iso"
@@ -171,11 +178,14 @@ $(BUILD)/live: $(BUILD)/chroot
 	# Copy GPG public key for APT CDROM
 	gpg --batch --yes --export "$(GPG_NAME)" | sudo tee "$@.partial/iso/apt-cdrom.gpg" > /dev/null
 
-	# Copy luxos-power default modprobe.d configuration
-	sudo cp "data/luxos-power.conf" "$@.partial/etc/modprobe.d/luxos-power.conf"
+	# Copy system76-power default modprobe.d configuration
+	sudo cp "data/system76-power.conf" "$@.partial/etc/modprobe.d/system76-power.conf"
 
 	# Copy ubuntu-drivers-common default prime-discrete configuration
 	sudo cp "data/prime-discrete" "$@.partial/etc/prime-discrete"
+
+	# Offer the packages LuxOS builds itself
+	"scripts/local-repo.sh" add "$@.partial" "$(LOCAL_REPO)"
 
 	# Run chroot script
 	sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
@@ -198,6 +208,9 @@ $(BUILD)/live: $(BUILD)/chroot
 		's|touch /root/home/$$USERNAME/.config/gnome-initial-setup-done|echo -n "$(GNOME_INITIAL_SETUP_STAMP)" > /root/home/$$USERNAME/.config/gnome-initial-setup-done|' \
 		"$@.partial/usr/share/initramfs-tools/scripts/casper-bottom/52gnome_initial_setup"; \
 	fi
+
+	# Stop offering local packages
+	"scripts/local-repo.sh" remove "$@.partial"
 
 	# Update apt cache
 	sudo $(CHROOT) "$@.partial" /usr/bin/apt-get update
@@ -258,6 +271,9 @@ $(BUILD)/pool: $(BUILD)/chroot
 	# Mount chroot
 	"scripts/mount.sh" "$@.partial"
 
+	# Offer the packages LuxOS builds itself
+	"scripts/local-repo.sh" add "$@.partial" "$(LOCAL_REPO)"
+
 	# Run chroot script
 	sudo $(CHROOT) "$@.partial" /bin/bash -e -c \
 		"MAIN_POOL=\"$(MAIN_POOL)\" \
@@ -265,6 +281,9 @@ $(BUILD)/pool: $(BUILD)/chroot
 		INSTALL=\"$(POOL_PKGS)\" \
 		CLEAN=1 \
 		/iso/chroot.sh"
+
+	# Stop offering local packages
+	"scripts/local-repo.sh" remove "$@.partial"
 
 	# Unmount chroot
 	"scripts/unmount.sh" "$@.partial"

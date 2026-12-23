@@ -1,0 +1,62 @@
+#!/bin/sh
+
+PREREQ=""
+DESCRIPTION="Adding luxos-installer hooks..."
+
+prereqs()
+{
+       echo "$PREREQ"
+}
+
+case $1 in
+# get pre-requisites
+prereqs)
+       prereqs
+       exit 0
+       ;;
+esac
+
+. /scripts/casper-functions
+
+log_begin_msg "$DESCRIPTION"
+
+APP="io.luxos.installer"
+
+# Install autostart desktop file
+chroot /root install -d -o "$USERNAME" -g "$USERNAME" \
+    "/home/$USERNAME/.config/autostart/"
+
+chroot /root install -D -o "$USERNAME" -g "$USERNAME" \
+    "/usr/share/applications/$APP.desktop" \
+    "/home/$USERNAME/.config/autostart/$APP.desktop"
+
+# Set favorites for COSMIC
+favorites="/root/usr/share/cosmic/com.system76.CosmicAppList/v1/favorites"
+mkdir -p "$(dirname "${favorites}")"
+# luxos-settings makes it a link, which from here would lead outside /root
+rm -f "${favorites}"
+cat > "${favorites}" <<EOF
+[
+    "google-chrome",
+    "oracle",
+    "com.system76.CosmicEdit",
+    "com.system76.CosmicTerm",
+    "com.system76.CosmicStore",
+    "com.system76.CosmicSettings",
+    "$APP",
+]
+EOF
+
+# Sign in by itself: casper doesn't know COSMIC's login manager
+greeter="/root/etc/greetd/cosmic-greeter.toml"
+if [ -f "${greeter}" ] && ! grep -q '^\[initial_session\]' "${greeter}"
+then
+    printf '\n[initial_session]\ncommand = "start-cosmic"\nuser = "%s"\n' "$USERNAME" >> "${greeter}"
+fi
+
+# Set COSMIC X11 scaling to optimize for applications
+descale="/root/usr/share/cosmic/com.system76.CosmicComp/v1/descale_xwayland"
+mkdir -p "$(dirname "${descale}")"
+echo "r#true" > "${descale}"
+
+log_end_msg

@@ -1,0 +1,15 @@
+Source: luxos-extras
+Section: admin
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: luxos-extras
+Architecture: all
+Depends: ${misc:Depends}, python3, python3-gi, gir1.2-gtk-3.0, pkexec, unzip, libnotify-bin
+Conflicts: comfyui, flutter, ghidra, luxos-android, luxos-cli-tools, luxos-vscode-extensions, moonlight, proton-ge
+Replaces: comfyui, flutter, ghidra, luxos-android, luxos-cli-tools, luxos-vscode-extensions, moonlight, proton-ge
+Description: what LuxOS offers but doesn't come with
+ Large things that not everybody wants, from where they are made. They can be
+ chosen while installing LuxOS, or later in the app "Extras".

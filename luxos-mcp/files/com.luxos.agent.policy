@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>LuxOS</vendor>
+
+  <action id="com.luxos.agent.packages-install">
+    <description>Install programs</description>
+    <message>An AI agent wants to install programs: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">package-install</annotate>
+  </action>
+
+  <action id="com.luxos.agent.packages-remove">
+    <description>Remove programs</description>
+    <message>An AI agent wants to remove programs: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">package-remove</annotate>
+  </action>
+
+  <action id="com.luxos.agent.packages-upgrade">
+    <description>Update the system</description>
+    <message>An AI agent wants to update the system: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">package-upgrade</annotate>
+  </action>
+
+  <action id="com.luxos.agent.service">
+    <description>Control system services</description>
+    <message>An AI agent wants to start or stop a system service: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">service</annotate>
+  </action>
+
+  <action id="com.luxos.agent.config-write">
+    <description>Change system settings</description>
+    <message>An AI agent wants to change a system settings file: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">config-write</annotate>
+  </action>
+
+  <action id="com.luxos.agent.config-restore">
+    <description>Undo a change to system settings</description>
+    <message>An AI agent wants to undo a change to a system settings file: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">config-restore</annotate>
+  </action>
+
+  <action id="com.luxos.agent.mode">
+    <description>Switch between gaming and AI</description>
+    <message>Switch the graphics card between gaming and AI: $(command_line)</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">mode</annotate>
+  </action>
+
+</policyconfig>

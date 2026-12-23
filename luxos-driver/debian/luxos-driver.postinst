@@ -5,22 +5,52 @@
 # system76-driver: Universal driver for System76 computers
 # Copyright (C) 2005-2014 System76, Inc.
 #
-# This file is part of `system76-driver`.
+# This file is part of `luxos-driver`.
 #
-# `system76-driver` is free software; you can redistribute it and/or modify
+# `luxos-driver` is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation; either version 2 of the License, or
 # (at your option) any later version.
 #
-# `system76-driver` is distributed in the hope that it will be useful,
+# `luxos-driver` is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with `system76-driver`; if not, write to the Free Software Foundation, Inc.,
+# with `luxos-driver`; if not, write to the Free Software Foundation, Inc.,
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #gsettings set org.gnome.shell enabled-extensions "['system76-power@system76.com']" ;;
 
 POWER_GSETTINGS_OVERRIDE="[org.gnome.shell]\nenabled-extensions = ['system76-power@system76.com']"
+gsetting_dir="/usr/share/glib-2.0/schemas"
+gsetting_power="/50_system76-power.gschema.override"
 
+lsb_description="$(grep DESCRIPTION /etc/lsb-release)"
+ubuntu="Ubuntu"
+
+case "$lsb_description" in 
+    *"$ubuntu"*) touch "$gsetting_dir$gsetting_power" && echo $POWER_GSETTINGS_OVERRIDE > $gsetting_dir$gsetting_power && glib-compile-schemas $gsetting_dir ;;
+    *);;
+esac
+
+lsb_description="$(grep DESCRIPTION /etc/lsb-release)"
+ubuntu="Ubuntu"
+
+case "$lsb_description" in 
+    *"$ubuntu"*) gsettings set org.gnome.shell enabled-extensions "['system76-power@system76.com']" ;;
+    *);;
+esac
+
+case $1 in
+    configure)
+        if [ -e /usr/bin/luxos-driver-cli ]; then
+            /usr/bin/luxos-driver-cli
+        fi
+esac
+
+if [ -f /lib/systemd/system-sleep/luxos-atlantic-reload ]; then
+    rm -f /lib/systemd/system-sleep/luxos-atlantic-reload
+fi
+
+#DEBHELPER#

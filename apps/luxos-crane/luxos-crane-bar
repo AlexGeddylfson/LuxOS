@@ -1,0 +1,509 @@
+#!/usr/bin/python3 -I
+"""The Crane bar: ask Crane something over whatever is on the screen. luxos-crane-bar.service keeps
+it ready; the key and the button open it with: gapplication action org.luxos.CraneBar toggle"""
+
+import html
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path[:0] = ['/usr/lib/luxos-crane', '/usr/lib/luxos']
+if os.environ.get('LUXOS_CRANE_LIB'):  # for the tests
+    sys.path[:0] = os.environ['LUXOS_CRANE_LIB'].split(':')
+import gi  # noqa: E402
+
+gi.require_version('Gdk', '3.0')
+gi.require_version('Gtk', '3.0')
+gi.require_version('GtkLayerShell', '0.1')
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+from luxos_crane.client import Crane, NoService, gaming  # noqa: E402
+from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
+
+WIDTH, HEIGHT = 720, 460
+NEW_AFTER = 30 * 60   # seconds of rest after which the next question starts a new chat
+LONG = 10             # seconds of work after which a hidden bar tells that it's done
+
+CSS = '''
+window {{ background: {back}; color: {text}; border: 1px solid {line}; border-radius: {round}px; font-family: "{font}"; }}
+entry {{ background: transparent; color: {text}; border: none; box-shadow: none; font-size: 20px; padding: 14px 18px; caret-color: {accent}; }}
+label {{ font-size: 15px; }}
+.said {{ color: {accent}; }} .quiet, .quiet label {{ color: mix({text}, {back}, .4); font-size: 12px; }}
+.wrong {{ color: #ff8a7a; }}
+.asks {{ background: {raised}; border: 1px solid {accent}; border-radius: {round}px; padding: 12px; }}
+.asks .what {{ font-family: "{mono}"; font-size: 13px; }}
+button {{ background: {raised}; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; text-shadow: none; padding: 5px 14px; }}
+button:hover, button:focus {{ border-color: {accent}; }}
+scrolledwindow, viewport {{ background: transparent; border: none; }}
+'''
+
+
+def look():
+    try:
+        with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
+            return LOOKS[file.read().strip()]
+    except (OSError, KeyError):
+        return LOOKS[DEFAULT]
+
+
+def markup(text):
+    """The Markdown that models write, as far as a label can show it."""
+    out = []
+    for number, part in enumerate(re.split(r'^```.*$\n?', text, flags=re.M)):
+        part = html.escape(part, quote=False)
+        if number % 2:
+            out.append('<tt>{}</tt>'.format(part.rstrip('\n') + '\n'))
+            continue
+        pieces = re.split(r'`([^`\n]+)`', part)
+        for i in range(0, len(pieces), 2):
+            pieces[i] = re.sub(r'^#{1,6} +(.+)$', r'<b>\1</b>', pieces[i], flags=re.M)
+            pieces[i] = re.sub(r'\*\*([^*<>\n]+)\*\*', r'<b>\1</b>', pieces[i])
+            pieces[i] = re.sub(r'^( *)[*-] +', '\\1• ', pieces[i], flags=re.M)
+        for i in range(1, len(pieces), 2):
+            pieces[i] = '<tt>{}</tt>'.format(pieces[i])
+        out.append(''.join(pieces))
+    return ''.join(out).strip('\n')
+
+
+def label(text='', *classes):
+    made = Gtk.Label(label=text, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True, can_focus=False)
+    for name in classes:
+        made.get_style_context().add_class(name)
+    return made
+
+
+def button(text, act):
+    made = Gtk.Button(label=text)
+    made.connect('clicked', lambda *_: act())
+    return made
+
+
+def fit(scroll, inside, width, most):
+    """As high as the text in it: GTK counts wrapped lines as one."""
+    scroll.set_min_content_height(-1)
+    scroll.set_max_content_height(most)
+    scroll.set_min_content_height(min(most, inside.get_preferred_height_for_width(width)[1]))
+
+
+class Bar(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id='org.luxos.CraneBar', flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.crane = self.watch = self.window = None
+        self.waiting = {}            # question to the service -> what to do with its answer
+        self.chat, self.used, self.running, self.since = None, 0, False, 0
+        self.stream, self.text, self.asks, self.pending, self.again = None, '', {}, None, None
+        for name, act in (('toggle', self.toggle), ('show', self.show)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect('activate', lambda *_, act=act: act())
+            self.add_action(action)
+
+    # ── the window ──
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()
+        self.style = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        window = self.window = Gtk.ApplicationWindow(application=self, title='Crane')
+        if GtkLayerShell.is_supported():
+            GtkLayerShell.init_for_window(window)
+            GtkLayerShell.set_namespace(window, 'luxos-crane')
+            GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
+            GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.TOP, True)
+            GtkLayerShell.set_margin(window, GtkLayerShell.Edge.TOP, 140)
+        visual = window.get_screen().get_rgba_visual()
+        if visual:
+            window.set_visual(visual)
+        window.set_size_request(WIDTH, -1)
+        window.set_resizable(False)
+        window.connect('key-press-event', self.key)
+        window.connect('delete-event', lambda *_: self.hide() or True)
+        self.entry = Gtk.Entry(placeholder_text='Ask Crane')
+        self.said = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=18, margin_top=0)
+        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, can_focus=False, max_content_height=HEIGHT)
+        self.scroll.add(self.said)
+        self.scroll.get_vadjustment().connect('changed', lambda at: at.set_value(at.get_upper()))
+        self.asking = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12, margin_top=0)
+        self.state = label('', 'quiet')
+        self.stop = button('Stop', lambda: self.request('stop'))
+        self.open = button('Open in Crane', self.open_app)
+        foot = self.foot = Gtk.Box(spacing=8, margin=12, margin_top=0)
+        foot.get_style_context().add_class('quiet')
+        foot.pack_start(self.state, True, True, 6)
+        for one in (self.stop, button('New chat', self.new), self.open):
+            foot.pack_start(one, False, False, 0)
+        whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for one in (self.entry, self.scroll, self.asking, foot):
+            whole.pack_start(one, False, False, 0)
+        window.add(whole)
+        whole.show_all()
+        self.new()
+        self.connect_crane()
+
+    def do_activate(self):
+        pass  # started by the service: stay out of sight
+
+    def keyboard(self, all_of_it):
+        """All of it, or only when clicked: a password window has to get it too."""
+        if GtkLayerShell.is_supported():
+            GtkLayerShell.set_keyboard_mode(self.window, GtkLayerShell.KeyboardMode.EXCLUSIVE if all_of_it else GtkLayerShell.KeyboardMode.ON_DEMAND)
+
+    def toggle(self):
+        if self.window.get_visible() and self.window.is_active():
+            self.hide()
+        else:
+            self.show()
+
+    def show(self):
+        now = look()
+        self.style.load_from_data(CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}).encode())
+        if self.chat and not self.running and not self.asks and time.monotonic() - self.used > NEW_AFTER:
+            self.new()
+        self.withdraw_notification('crane')
+        self.keyboard(True)
+        self.window.present()
+        self.entry.grab_focus()
+        if not self.crane:
+            self.connect_crane()
+
+    def hide(self):
+        self.window.hide()
+
+    def key(self, _, event):
+        control = event.state & Gdk.ModifierType.CONTROL_MASK
+        if event.keyval == Gdk.KEY_Escape:
+            self.hide()
+        elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self.window.get_focus() is self.entry:
+            self.ask()
+        elif control and event.keyval == Gdk.KEY_n:
+            self.new()
+        elif control and event.keyval == Gdk.KEY_o:
+            self.open_app()
+        else:
+            return False
+        return True
+
+    def refresh(self):
+        self.stop.set_visible(self.running)
+        self.open.set_visible(bool(self.chat))
+        self.scroll.set_visible(bool(self.said.get_children()))
+        self.asking.set_visible(bool(self.asking.get_children()))
+        fit(self.scroll, self.said, WIDTH - 2, HEIGHT)
+        self.window.resize(WIDTH, 1)
+
+    def add(self, *what):
+        made = label(*what)
+        made.show()
+        self.said.pack_start(made, False, False, 0)
+        self.refresh()
+        return made
+
+    def end_part(self):
+        self.stream, self.text = None, ''
+
+    def clear(self):
+        for one in self.said.get_children():
+            one.destroy()
+        self.end_part()
+        self.refresh()
+
+    def new(self):
+        if self.running or self.asks:
+            self.state.set_text('Crane is still working on this. Stop it first, or open it in Crane.')
+            return
+        self.chat = self.pending = None
+        self.state.set_text('Ctrl+N new chat   Esc hide')
+        for one in self.asking.get_children():
+            one.destroy()
+        self.clear()
+
+    def open_app(self):
+        if self.chat:
+            subprocess.Popen(['crane-app', '--chat', self.chat], start_new_session=True)
+            self.hide()
+
+    # ── asking ──
+
+    def ask(self, anyway=False):
+        text = self.entry.get_text().strip()
+        if not text or self.pending:
+            return
+        if gaming() and not anyway:
+            self.choose("Gaming mode is on, so this computer's AI model is unloaded. Asking may load it again, in the middle of your game.",
+                        ('Switch to AI mode', lambda: self.switch()), ('Ask anyway', lambda: self.ask(True)), ('Not now', lambda: None))
+            return
+        if not self.crane and not self.connect_crane():
+            return
+        self.pending, self.used = text, time.monotonic()
+        self.state.set_text('…')
+        if self.chat:
+            self.request('send', text, then=self.sent)
+        else:
+            self.clear()
+            self.request('new_chat', then=lambda chat, wrong: self.sent(None, wrong) if wrong else self.request('send', text, then=self.sent))
+
+    def sent(self, _, wrong):
+        text, self.pending = self.pending, None
+        if wrong:  # the question stays in the entry
+            self.trouble(wrong)
+        elif self.entry.get_text().strip() == text:
+            self.entry.set_text('')
+
+    def trouble(self, text):
+        self.state.set_text('')
+        last = self.said.get_children()[-1:]
+        if not (last and last[0].get_text() == text):  # it's tried again every few seconds
+            self.add(text, 'wrong')
+        self.choose(None, ('Open Crane\'s settings', lambda: (subprocess.Popen(['crane-app'], start_new_session=True), self.hide())), ('Close', lambda: None))
+
+    def switch(self):
+        self.state.set_text('Switching to AI mode…')
+        self.keyboard(False)
+        done = Gio.Subprocess.new(['luxos-mode', 'ai'], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+        done.wait_check_async(None, lambda which, result: self.switched(which, result))
+
+    def switched(self, which, result):
+        try:
+            which.wait_check_finish(result)
+        except GLib.Error:
+            self.state.set_text('Still in gaming mode.')
+            return
+        self.state.set_text('AI mode. The model may take a minute to load.')
+        self.keyboard(True)
+        self.ask()
+
+    def choose(self, text, *choices, box=None, key=None):
+        """A question with buttons, under the conversation."""
+        if box is None:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        if text:
+            box.pack_start(label(text), False, False, 0)
+        row = Gtk.Box(spacing=8)
+        for name, act in choices:
+            row.pack_start(button(name, lambda act=act: (box.destroy(), self.refresh(), self.entry.grab_focus(), act())), False, False, 0)
+        box.pack_start(row, False, False, 0)
+        box.get_style_context().add_class('asks')
+        if key is None:
+            for one in self.asking.get_children():
+                if one not in self.asks.values():
+                    one.destroy()
+        else:
+            self.asks[key] = box
+        self.asking.pack_start(box, False, False, 0)
+        box.show_all()
+        self.refresh()
+        return box
+
+    def answer(self, key, value, yes=False):
+        self.asks.pop(key, None)
+        self.request('answer', key, value)
+        if yes:
+            self.keyboard(False)  # what comes next may be a password window
+
+    def approval(self, about):
+        key, box = about['id'], Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        if about['kind'] == 'question':
+            self.questions(key, box, about['questions'])
+            return
+        screen = about['kind'] == 'permission'
+        chat = about.get('chat')
+        box.pack_start(label(about['title']), False, False, 0)
+        where = '   '.join(part for part in (about.get('where') and 'in ' + about['where'], chat and 'chat: ' + chat, about.get('reason')) if part)
+        if where:
+            box.pack_start(label(where, 'quiet'), False, False, 0)
+        # All of it: nobody should agree to what they can't see.
+        room = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, can_focus=False, max_content_height=220)
+        body = label(about['body'], 'what')
+        body.show()
+        room.add(body)
+        box.pack_start(room, False, False, 0)
+        once, always, no = ('allow_once', 'allow_always', 'deny') if screen else ('once', 'always', 'no')
+        self.choose(None, ('Once', lambda: self.answer(key, once, True)),
+                    ('Always: ' + (about.get('always') or 'this, until Crane restarts'), lambda: self.answer(key, always, True)),
+                    ('No', lambda: self.answer(key, no)), box=box, key=key)
+        fit(room, body, WIDTH - 52, 220)
+
+    def questions(self, key, box, questions):
+        found = []
+        for one in questions:
+            box.pack_start(label(one['question']), False, False, 0)
+            checks = [Gtk.CheckButton(label=option) for option in one['options']]
+            for check in checks:
+                box.pack_start(check, False, False, 0)
+                if not one['allow_multiple']:
+                    check.connect('toggled', lambda me, all_of_them=checks: me.get_active() and [other.set_active(False) for other in all_of_them if other is not me])
+            other = Gtk.Entry(placeholder_text='Something else')
+            box.pack_start(other, False, False, 0)
+            found.append((one['question'], checks, other))
+        self.choose(None, ('Answer', lambda: self.answer(key, [
+            {'question': question, 'value': ', '.join([c.get_label() for c in checks if c.get_active()] + [t for t in [texts[question]] if t])}
+            for question, checks, _ in found])), box=box, key=key)
+        texts = {question: '' for question, _, _ in found}
+        for question, _, other in found:
+            other.connect('changed', lambda me, question=question: texts.__setitem__(question, me.get_text().strip()))
+
+    def tell(self, title, text):
+        if self.window.get_visible():
+            return
+        message = Gio.Notification.new(title)
+        message.set_body(' '.join(text.split())[:200])
+        message.set_default_action('app.show')
+        self.send_notification('crane', message)
+
+    # ── the service ──
+
+    def connect_crane(self):
+        try:
+            self.crane = Crane()
+            self.request('hello', {'role': 'bar', 'folder': os.path.expanduser('~')})
+            if self.chat:
+                self.request('open_chat', self.chat)
+        except NoService as problem:
+            self.lost(problem)
+            return False
+        self.watch = GLib.io_add_watch(self.crane.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.arrived)
+        return True
+
+    def lost(self, problem):
+        self.crane, self.watch, self.pending, self.running = None, None, None, False
+        self.waiting.clear()
+        for box in self.asks.values():
+            box.destroy()
+        self.asks.clear()
+        if self.window.get_visible():
+            self.trouble(str(problem))
+        if not self.again:  # systemd brings the service back
+            self.again = GLib.timeout_add_seconds(10, self.retry)
+        self.refresh()
+
+    def retry(self):
+        self.again = None
+        if not self.crane:
+            self.connect_crane()
+        return False
+
+    def request(self, name, *args, then=None):
+        if not self.crane:
+            return
+        try:
+            number = self.crane.request(name, *args)
+        except NoService as problem:
+            GLib.source_remove(self.watch)
+            self.lost(problem)
+            return
+        self.waiting[number] = then
+
+    def arrived(self, *_):
+        try:
+            messages = self.crane.read()
+        except NoService as problem:
+            self.lost(problem)
+            return False
+        for message in messages:
+            if 'id' in message:
+                then = self.waiting.pop(message['id'], None)
+                if then:
+                    then(message.get('ok'), message.get('error'))
+            else:
+                act = getattr(self, 'on_' + message['type'], None)
+                if act:
+                    act(message['data'])
+        return self.crane is not None
+
+    def on_chat_open(self, data):
+        self.chat = data['id']
+
+    def on_chat_closed(self, _):
+        self.running, self.chat = False, None
+        self.clear()
+
+    def on_history(self, data):
+        self.clear()
+        for one in data['items']:
+            if one['kind'] == 'user':
+                self.add(one['content'], 'said')
+            elif one['kind'] == 'assistant':
+                self.on_done(one)
+
+    def on_replay(self, _):
+        """What is being answered comes again: keep up to the question."""
+        for one in reversed(self.said.get_children()):
+            if one.get_style_context().has_class('said'):
+                break
+            one.destroy()
+        self.end_part()
+
+    def on_user_msg(self, data):
+        self.end_part()
+        self.add(data['content'], 'said')
+
+    def on_token(self, data):
+        self.text += data['content']
+        if not self.stream:
+            self.stream = self.add('')
+            GLib.timeout_add(50, self.draw, self.stream)
+
+    def draw(self, stream):
+        """Twenty times a second is enough, however fast the words come."""
+        if stream is not self.stream:
+            return False
+        if self.text != getattr(stream, 'shown', None):
+            stream.shown = self.text
+            stream.set_markup(markup(self.text))
+            self.refresh()
+        return True
+
+    def on_done(self, data):
+        text = data['content'] or self.text
+        if text.strip():
+            (self.stream or self.add('')).set_markup(markup(text))
+        self.end_part()
+        self.refresh()
+        self.last = text
+
+    def on_tool_start(self, data):
+        if self.stream:
+            self.stream.set_markup(markup(self.text))
+        self.end_part()
+        about = data.get('args') or {}
+        about = next((str(about[k]) for k in ('command', 'path', 'pattern', 'query', 'args', 'url') if about.get(k)), '')
+        self.add('· {} {}'.format(data['name'].replace('mcp_luxos_', ''), ' '.join(about.split())[:90]).rstrip(), 'quiet')
+
+    def on_thinking(self, data):
+        self.state.set_text(data['label'])
+
+    def on_run(self, data):
+        self.used = time.monotonic()
+        if data['active'] and not self.running:
+            self.since, self.last = self.used, ''
+        elif not data['active'] and self.running:
+            self.state.set_text('')
+            if self.used - self.since > LONG:
+                self.tell('Crane is done', self.last or 'Open the bar to see it.')
+            self.keyboard(True)  # it may have been given up for a password window
+        self.running = data['active']
+        self.refresh()
+
+    def on_ask(self, data):
+        self.keyboard(True)
+        self.approval(data)
+        self.tell('Crane is waiting for you', data.get('title') or 'It has a question.')
+
+    def on_ask_gone(self, data):
+        box = self.asks.pop(data['id'], None)
+        if box:
+            box.destroy()
+            self.refresh()
+
+    def on_notify(self, data):
+        if data['level'] == 'error' and not self.pending:
+            self.add(data['text'], 'wrong')
+
+    def on_status(self, data):
+        self.state.set_text(data['text'])
+
+
+if __name__ == '__main__':
+    sys.exit(Bar().run(sys.argv))

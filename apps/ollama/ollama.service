@@ -1,0 +1,25 @@
+[Unit]
+Description=Ollama, for AI models
+Documentation=https://docs.ollama.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ollama
+Group=ollama
+SupplementaryGroups=video render
+# Its usual length is too short for agents: it would forget the start of a chat without saying so.
+Environment=OLLAMA_CONTEXT_LENGTH=32768
+Environment=HOME=/var/lib/ollama OLLAMA_MODELS=/var/lib/ollama/models
+# Settings of your own, such as OLLAMA_HOST or OLLAMA_CONTEXT_LENGTH.
+EnvironmentFile=-/etc/luxos/ollama.env
+ExecStart=/usr/bin/ollama serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

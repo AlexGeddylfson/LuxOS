@@ -9,7 +9,10 @@ Package: luxos-plymouth-theme
 Architecture: all
 # Note: pop-fonts is a real Pop!_OS package from apt.pop-os.org (upstream name kept)
 Depends: ${misc:Depends}, plymouth, plymouth-label, plymouth-theme-spinner, pop-fonts
-Replaces: plymouth-theme-luxos-basic (<< 2.0.2~)
+# Pop's own splash has the same files; its settings package asks for it by name.
+Conflicts: pop-plymouth-theme, plymouth-theme-pop-basic
+Provides: pop-plymouth-theme, plymouth-theme-pop-basic
+Replaces: plymouth-theme-luxos-basic (<< 2.0.2~), pop-plymouth-theme, plymouth-theme-pop-basic
 Breaks: plymouth-theme-luxos-basic (<< 2.0.2~)
 Description: graphical boot animation and logger
  Plymouth is an application that runs very early in the boot process

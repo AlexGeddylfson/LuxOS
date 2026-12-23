@@ -1,0 +1,12 @@
+[Unit]
+Description=The LuxOS look on the login screen
+After=local-fs.target systemd-user-sessions.service
+Before=display-manager.service cosmic-greeter.service cosmic-greeter-daemon.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/luxos/luxos-look-login
+TimeoutStartSec=90
+
+[Install]
+WantedBy=graphical.target

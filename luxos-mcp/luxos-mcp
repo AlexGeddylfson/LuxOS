@@ -1,36 +1,47 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
+"""luxos-mcp: lets AI agents look after and customize this computer.
 
-# luxos-mcp: MCP server exposing LuxOS system information to AI agents
-# Copyright (C) 2024-2025 LuxOS, Inc.
-#
-# This file is part of `luxos-mcp`.
-#
-# `luxos-mcp` is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# `luxos-mcp` is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License along
-# with `luxos-mcp`; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
-"""
-`luxos-mcp`: launch the stdio MCP server for LuxOS system information.
+  luxos-mcp                        the MCP server, on stdin and stdout
+  luxos-mcp setup [AGENT...]       tell installed agents about it
+  luxos-mcp tools                  what it can do
+  luxos-mcp call TOOL ['{JSON}']   use one tool, for agents without MCP
 """
 
+import json
 import sys
 
-from luxos_mcp.server import main
+from luxos_mcp import clients, server
+from luxos_mcp.registry import ToolError, available, call, find_session
+
+
+def main(arguments):
+    if arguments[:1] in ([], ['serve'], ['call']):
+        find_session()
+    if not arguments or arguments == ['serve']:
+        server.main()
+    elif arguments[0] == 'setup':
+        return clients.setup(arguments[1:])
+    elif arguments == ['tools']:
+        for name, entry in available().items():
+            spec = entry['spec']['inputSchema']
+            print('{}({})\n    {}'.format(name, ', '.join(
+                key if key in spec['required'] else key + '?' for key in spec['properties']),
+                entry['spec']['description']))
+    elif arguments[0] == 'call' and len(arguments) in (2, 3):
+        try:
+            result = call(arguments[1], json.loads(arguments[2]) if len(arguments) == 3 else {})
+        except (ToolError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(result if isinstance(result, str) else json.dumps(result, indent=1, ensure_ascii=False))
+    else:
+        print(__doc__.strip())
+        return 0 if arguments[0] in ('-h', '--help', 'help') else 2
+    return 0
 
 
 if __name__ == '__main__':
     try:
-        main()
-    except KeyboardInterrupt:  # pragma: no cover - interactive only
-        pass
-    sys.exit(0)
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

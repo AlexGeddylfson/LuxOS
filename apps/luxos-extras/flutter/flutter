@@ -1,0 +1,18 @@
+#!/bin/sh
+# Flutter changes its own folder as it works, and updates itself there, so each
+# person gets a copy the first time they start it. Also called as "dart".
+set -e
+place="$HOME/.local/share/flutter"
+if [ ! -x "$place/bin/flutter" ]; then
+    echo "Setting up Flutter in $place, once..." >&2
+    mkdir -p "$HOME/.local/share"
+    new="$(mktemp -d "$place.XXXXXX")"
+    trap 'rm -rf "$new"' EXIT
+    trap 'exit 1' INT TERM
+    tar -x -f /var/lib/luxos/extras/flutter/download -C "$new"
+    # Something else is there, or another terminal was first.
+    [ -e "$place" ] || mv -T "$new/flutter" "$place"
+    rm -rf "$new"
+    trap - EXIT INT TERM
+fi
+exec "$place/bin/${0##*/}" "$@"

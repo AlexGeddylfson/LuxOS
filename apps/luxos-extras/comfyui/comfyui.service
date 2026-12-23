@@ -1,0 +1,9 @@
+[Unit]
+Description=ComfyUI
+ConditionPathExists=/var/lib/luxos/extras/comfyui/comfyui/main.py
+
+[Service]
+ExecStart=/usr/local/bin/comfyui run
+KillSignal=SIGINT
+SuccessExitStatus=130 SIGINT
+TimeoutStopSec=20

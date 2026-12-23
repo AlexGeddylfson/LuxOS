@@ -1,0 +1,10 @@
+[Unit]
+Description=The first snapshot of the system
+ConditionPathExists=!/var/lib/luxos/snapshot
+ConditionPathExists=!/run/casper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/luxos-snapshot first
+Nice=19
+IOSchedulingClass=idle

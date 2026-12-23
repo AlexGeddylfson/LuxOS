@@ -210,6 +210,7 @@ string get_distribution_logo (Distinst.OsRelease os_release) {
             return "distributor-logo-manjaro";
         case "OpenSUSE":
             return "distributor-logo-opensuse";
+        case "LuxOS":
         case "Pop!_OS":
             return "distributor-logo-popos";
         case "Ubuntu MATE":

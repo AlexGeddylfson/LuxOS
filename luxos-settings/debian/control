@@ -1,0 +1,20 @@
+Source: luxos-settings
+Section: misc
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://git.obsrh.life/stephen/LuxOS
+
+Package: luxos-settings
+Architecture: all
+Pre-Depends: pop-default-settings
+Depends: ${misc:Depends}, oracle
+# Oracle takes the place of COSMIC Files, which cosmic-session asks for.
+Provides: cosmic-files
+Conflicts: cosmic-files
+Replaces: cosmic-files
+Description: Settings that make the system LuxOS
+ Gives the system its name, and keeps Pop!_OS updates from replacing the
+ packages that LuxOS builds itself. Makes Oracle the only file manager, and
+ Chrome the web browser. Everything else still comes from pop-default-settings.

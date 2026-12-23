@@ -1,3 +1,39 @@
+luxos-mcp (2.1.1) noble; urgency=medium
+
+  * An icon of its own for gaming mode.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:40:00 -0500
+
+luxos-mcp (2.1.0) noble; urgency=medium
+
+  * list_looks and set_look.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 20:00:00 -0500
+
+luxos-mcp (2.0.2) noble; urgency=medium
+
+  * Switching between gaming and AI also works over SSH.
+  * Find the desktop session when started without its environment.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 16:20:00 -0500
+
+luxos-mcp (2.0.0) noble; urgency=medium
+
+  * Tools to manage and customize LuxOS: programs, services, logs, settings
+    files, the COSMIC desktop and AI models, with a history and undo.
+  * What needs root goes through a small helper, which asks for a password.
+  * luxos-mode: share the graphics card between AI models and games, by hand
+    or when a game starts.
+  * No longer needs luxos-driver.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:35:00 -0500
+
+luxos-mcp (1.0.1) noble; urgency=medium
+
+  * Take the version number from the changelog.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+
 luxos-mcp (1.0.0-1) noble; urgency=medium
 
   * Initial LuxOS packaging: stdio MCP server exposing read-only system

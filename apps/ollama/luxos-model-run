@@ -1,0 +1,11 @@
+#!/bin/bash
+# Runs the model described in /etc/luxos/model.conf with the llama-server that
+# comes with Ollama.
+set -eu
+NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS=
+. /etc/luxos/model.conf
+more=()
+# The vision part stays in main memory: graphics memory is for the model.
+if [ -n "$MMPROJ" ]; then more+=(--mmproj "$MMPROJ" --no-mmproj-offload); fi
+# shellcheck disable=SC2086  # ARGS is several arguments
+exec /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" "${more[@]}" $ARGS

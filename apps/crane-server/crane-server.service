@@ -1,0 +1,12 @@
+[Unit]
+Description=The Crane server of this computer
+Documentation=https://git.obsrh.life/stephen/Crane
+
+[Service]
+# Settings of your own, such as LLM_URL.
+EnvironmentFile=-%E/crane/server.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/crane-server
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes

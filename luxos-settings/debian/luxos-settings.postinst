@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+# pop-default-settings points /etc/os-release and the rest at its own copies in
+# /etc/pop-os. Move those aside and put LuxOS's in their place, so that updates
+# to it keep working and don't bring the old name back.
+if [ "$1" = configure ]; then
+    for name in os-release lsb-release issue issue.net legal update-motd.d/10-help-text; do
+        file="/etc/pop-os/$name"
+        dpkg-divert --quiet --package luxos-settings --add --rename --divert "$file.pop" "$file"
+        ln -sfn "/usr/lib/luxos/$name" "$file"
+    done
+    # The apps in the dock, for people who haven't changed it.
+    file=/usr/share/cosmic/com.system76.CosmicAppList/v1/favorites
+    mkdir -p "${file%/*}"
+    dpkg-divert --quiet --package luxos-settings --add --rename --divert "$file.pop" "$file"
+    ln -sfn /usr/lib/luxos/dock-favorites "$file"
+fi
+
+#DEBHELPER#

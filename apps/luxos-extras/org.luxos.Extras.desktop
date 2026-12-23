@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Extras
+Comment=AI models for this computer, ComfyUI, Flutter, Ghidra: what LuxOS offers but doesn't come with
+Exec=luxos-extras
+Icon=system-software-install
+Terminal=false
+Categories=System;
+Keywords=comfyui;flutter;ghidra;ai;model;install;

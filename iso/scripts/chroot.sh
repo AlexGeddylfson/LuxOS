@@ -6,6 +6,13 @@ export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 export LC_ALL=C
 
+# While debootstrap runs without root, /dev/null can be a plain file. rsyslog fills this from it, and
+# then AppArmor fails to start.
+if [ -f /etc/apparmor.d/local/usr.sbin.rsyslogd ]
+then
+    truncate -s 0 /etc/apparmor.d/local/usr.sbin.rsyslogd
+fi
+
 # Generate a machine ID
 if [ -n "$(which dbus-uuidgen)" ]
 then
@@ -93,6 +100,13 @@ if [ -n "${INSTALL}" ]
 then
     echo "Installing packages: ${INSTALL}"
     apt-get install -y ${INSTALL}
+
+    # RustDesk's package lets others connect at any time, before anyone asked for
+    # that. The app works without it, and can turn it on.
+    if [ -e /usr/lib/systemd/system/rustdesk.service ] || [ -e /etc/systemd/system/rustdesk.service ]
+    then
+        systemctl disable rustdesk.service
+    fi
 fi
 
 if [ -n "${LANGUAGES}" ]
@@ -151,5 +165,18 @@ fi
 # Remove temporary files
 rm -rf /tmp/*
 
+# Ghidra brings Java 25 for itself. For everything else, stay with what Ubuntu 24.04 is made for
+if [ -d /usr/lib/jvm/java-1.21.0-openjdk-amd64 ] && command -v update-java-alternatives > /dev/null
+then
+    update-java-alternatives --jre --set java-1.21.0-openjdk-amd64 || true
+fi
+
 # Remove machine ID
 rm -f /var/lib/dbus/machine-id
+
+# The packages just made all caches. Without these marks, the first start does
+# it again, which takes long from a compressed disk: see systemd-update-done(8).
+ldconfig
+systemd-sysusers || true
+touch /usr
+touch -r /usr /etc/.updated /var/.updated

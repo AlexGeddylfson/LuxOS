@@ -1,0 +1,515 @@
+#!/usr/bin/python3 -I
+"""LuxOS's extras: what it offers but doesn't come with.
+
+  luxos-extras                 a window to choose them in
+  luxos-extras list            what there is, what is here, and which AI model suits this computer
+  luxos-extras add NAME...     get them, in the background
+  luxos-extras remove NAME...
+"""
+
+import configparser
+import glob
+import hashlib
+import io
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+SHARE = '/usr/share/luxos/extras'
+PLACE = '/var/lib/luxos/extras'      # one folder for each extra, with "done" in it when it's complete
+WANTED = PLACE + '/wanted'           # names, one on each line; the installer writes it too
+MODEL = PLACE + '/model'              # the model Crane starts with, by its name in Ollama
+STATUS = '/run/luxos-extras.json'    # what the service is doing, for anybody to read
+JAVA = 'java-1.21.0-openjdk-amd64'
+# What each one puts in the system, as links to files of this package.
+LINKS = {
+    'comfyui': {'/usr/local/bin/comfyui': 'comfyui/comfyui', '/usr/local/bin/hf': 'comfyui/hf',
+                '/usr/local/share/applications/comfyui.desktop': 'comfyui/comfyui.desktop',
+                **{'/etc/systemd/user/' + unit: 'comfyui/' + unit for unit in ('comfyui.service', 'comfyui-mode.path', 'comfyui-mode.service')},
+                '/etc/systemd/user/default.target.wants/comfyui-mode.path': 'comfyui/comfyui-mode.path'},
+    'flutter': {'/usr/local/bin/flutter': 'flutter/flutter', '/usr/local/bin/dart': 'flutter/flutter',
+                '/etc/profile.d/flutter.sh': 'flutter/flutter.sh'},
+    'ghidra': {'/usr/local/bin/ghidra': 'ghidra/ghidra', '/usr/local/share/applications/ghidra.desktop': 'ghidra/ghidra.desktop'},
+    'moonlight': {'/usr/local/bin/moonlight': 'moonlight/moonlight',
+                  '/usr/local/share/applications/com.moonlight_stream.Moonlight.desktop': 'moonlight/com.moonlight_stream.Moonlight.desktop'},
+    'android': {'/usr/local/bin/luxos-android': 'android/luxos-android'},
+    # These are links to what was unpacked.
+    'proton-ge': {'/usr/share/steam/compatibilitytools.d/GE-Proton': PLACE + '/proton-ge/proton-ge'},
+    'coding-agents': {'/usr/local/share/applications/org.neovim.nvim.desktop': PLACE + '/coding-agents/coding-agents/nvim/share/applications/org.neovim.nvim.desktop',
+                      '/usr/local/share/icons/hicolor/128x128/apps/nvim.png': PLACE + '/coding-agents/coding-agents/nvim/share/icons/hicolor/128x128/apps/nvim.png',
+                      **{'/usr/local/bin/' + program: PLACE + '/coding-agents/coding-agents/bin/' + program for program in
+                         ('bat', 'codex', 'eza', 'fd', 'lazydocker', 'lazygit', 'node', 'npm', 'npx', 'nvim', 'opencode', 'starship', 'uv', 'uvx')}},
+}
+
+
+def extras():
+    ini = configparser.ConfigParser(interpolation=None)
+    ini.read(SHARE + '/extras.ini')
+    return {name: ini[name] for name in ini.sections()}
+
+
+def graphics():
+    """The graphics card with the most memory, and its GB; None if there is none that a model fits in."""
+    cards = []
+    try:
+        told = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'],
+                              capture_output=True, text=True, timeout=20)
+        for line in told.stdout.splitlines() if told.returncode == 0 else []:
+            name, _, memory = line.rpartition(',')
+            if memory.strip().isdigit():
+                cards.append((round(int(memory) / 1024), name.strip()))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for file in glob.glob('/sys/class/drm/card*/device/mem_info_vram_total'):  # AMD's
+        try:
+            with open(file) as memory:
+                cards.append((round(int(memory.read()) / 2**30), 'AMD graphics card'))
+        except (OSError, ValueError):
+            pass
+    best = max(cards, default=(0, ''))
+    return best if best[0] >= 4 else None
+
+
+def suits():
+    """The models that fit this computer, best first, how many of them to recommend, and why."""
+    card = graphics()
+    if card:
+        room, why = card[0], '{}, {} GB'.format(card[1].replace('NVIDIA GeForce ', ''), card[0])
+    else:
+        with open('/proc/meminfo') as file:
+            memory = round(int(file.readline().split()[1]) / 2**20)
+        # On the processor a larger one would fit, but be too slow to talk to.
+        room, why = min(memory // 2, 6), 'no graphics card for AI, {} GB of memory'.format(memory)
+    fit = [name for name, extra in extras().items() if 'model' in extra and extra.getint('memory') <= room]
+    most = max((extras()[name].getint('memory') for name in fit), default=0)
+    return fit[::-1], sum(extras()[name].getint('memory') == most for name in fit), why
+
+
+def offer():
+    """For the installer: the list, without the models that don't fit."""
+    ini, (fit, best, why) = configparser.ConfigParser(interpolation=None), suits()
+    everything = extras()
+    for name in fit + [name for name in everything if 'model' not in everything[name]]:
+        ini[name] = {key: everything[name][key] for key in ('name', 'about', 'tier', 'size', 'model') if key in everything[name]}
+    for name in fit[:best]:
+        ini[name]['recommended'] = why
+    text = io.StringIO()
+    ini.write(text, space_around_delimiters=False)
+    return text.getvalue()
+
+
+def here(name):
+    return os.path.exists('{}/{}/done'.format(PLACE, name))
+
+
+def wanted():
+    try:
+        with open(WANTED) as file:
+            names = file.read().split()
+    except OSError:
+        return []
+    return [name for name in dict.fromkeys(names) if name in extras()]
+
+
+def want(names):
+    if not names:
+        if os.path.exists(WANTED):
+            os.remove(WANTED)
+        return
+    os.makedirs(PLACE, exist_ok=True)
+    with open(WANTED + '.new', 'w') as file:
+        file.write('\n'.join(names) + '\n')
+    os.rename(WANTED + '.new', WANTED)
+
+
+def status():
+    try:
+        with open(STATUS) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {}
+
+
+def tell(name, state, part=None):
+    with open(STATUS + '.new', 'w') as file:
+        json.dump({'name': name, 'state': state, 'part': part}, file)
+    os.chmod(STATUS + '.new', 0o644)
+    os.rename(STATUS + '.new', STATUS)
+
+
+def size(extra):
+    megabytes = extra.getint('size')
+    return '{:.1f} GB'.format(megabytes / 1000) if megabytes >= 1000 else '{} MB'.format(megabytes)
+
+
+# The service's part, as root
+
+def download(name, url, right, file, which=''):
+    """Goes on where it stopped, and only keeps what has the right hash."""
+    digest = hashlib.sha256()
+    have = os.path.getsize(file) if os.path.exists(file) else 0
+    ask = urllib.request.Request(url, headers={'User-Agent': 'luxos-extras'})
+    if have:
+        ask.add_header('Range', 'bytes={}-'.format(have))
+    try:
+        answer = urllib.request.urlopen(ask, timeout=60)
+    except urllib.error.HTTPError as problem:
+        if problem.code != 416:  # there is nothing after what is here
+            raise
+        answer = None
+    if answer is not None:
+        with answer:
+            more = answer.status == 206
+            total = int(answer.headers.get('Content-Length') or 0) + (have if more else 0)
+            done, told = (have if more else 0), 0
+            with open(file, 'ab' if more else 'wb') as out:
+                while block := answer.read(1 << 20):
+                    out.write(block)
+                    done += len(block)
+                    if time.monotonic() - told > 1:
+                        told = time.monotonic()
+                        tell(name, 'Downloading' + which, done / total if total else None)
+            if total and done < total:
+                raise OSError('the download stopped early')
+    tell(name, 'Checking')
+    with open(file, 'rb') as whole:
+        while block := whole.read(1 << 20):
+            digest.update(block)
+    if digest.hexdigest() != right:
+        os.remove(file)
+        raise OSError('the download is not what it should be')
+
+
+def pull(name, extra):
+    good, parts = False, {}
+    ask = urllib.request.Request('http://127.0.0.1:11434/api/pull', json.dumps({'model': extra['model']}).encode(), {'Content-Type': 'application/json'})
+    with urllib.request.urlopen(ask, timeout=600) as lines:
+        for line in lines:
+            word = json.loads(line)
+            if 'error' in word:
+                raise OSError(word['error'])
+            good = word.get('status') == 'success'
+            if word.get('total'):
+                parts[word['digest']] = (word.get('completed', 0), word['total'])
+                tell(name, 'Downloading', min(1, sum(part[0] for part in parts.values()) / max(extra.getint('size') * 1e6, sum(part[1] for part in parts.values()))))
+    if not good:
+        raise OSError('the download stopped early')
+    use(extra['model'])
+
+
+def use(model):
+    """Crane's model from now on, unless a person has chosen another in Crane's settings."""
+    if model:
+        with open(MODEL, 'w') as file:
+            file.write(model + '\n')
+    elif os.path.exists(MODEL):
+        os.remove(MODEL)
+    for_everybody('try-restart', 'crane-server.service')
+
+
+def for_everybody(*words):
+    for person in glob.glob('/run/user/[1-9][0-9][0-9][0-9]*'):  # those who are signed in
+        subprocess.run(['systemctl', '--user', '--machine={}@'.format(os.path.basename(person)), *words])
+
+
+def people():
+    """Who can sign in: the name and the numbers of each."""
+    return [person for person in pwd.getpwall() if 1000 <= person.pw_uid < 60000 and os.path.isdir(person.pw_dir)]
+
+
+def link(name):
+    for new, file in LINKS.get(name, {}).items():
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        if ours(new):
+            os.remove(new)
+        if not os.path.lexists(new):  # something of the person's own stays
+            os.symlink(os.path.join(SHARE, file), new)
+
+
+def ours(file):
+    return os.path.islink(file) and os.readlink(file).startswith((SHARE + '/', PLACE + '/'))
+
+
+def libraries(place, file):
+    for old in ('lib', 'tmp'):
+        shutil.rmtree('{}/{}'.format(place, old), ignore_errors=True)
+    os.makedirs(place + '/tmp')
+    # What it has downloaded stays until it's done, for when the internet stops.
+    subprocess.run(['python3', '-m', 'pip', 'install', '--quiet', '--cache-dir', place + '/cache', '--no-compile', '--require-hashes', '--no-deps',
+                    '--only-binary', ':all:', '--root-user-action=ignore', '--target', place + '/lib', '-r', '{}/{}'.format(SHARE, file)],
+                   check=True, env={**os.environ, 'TMPDIR': place + '/tmp', 'HOME': '/root'})
+    for old in ('lib/bin', 'tmp', 'cache'):
+        shutil.rmtree('{}/{}'.format(place, old), ignore_errors=True)
+
+
+def unpack(how, files, new):
+    """Into the folder new, which is what they have inside if that is only one folder."""
+    middle = new + '.new'
+    shutil.rmtree(middle, ignore_errors=True)
+    os.makedirs(middle)
+    if how == 'script':
+        subprocess.run([SHARE + '/cli-tools/unpack', os.path.dirname(files[0]), middle], check=True)
+    elif how == 'appimage':
+        os.chmod(files[0], 0o755)
+        subprocess.run([files[0], '--appimage-extract'], check=True, cwd=middle, stdout=subprocess.DEVNULL)
+        subprocess.run(['chmod', '-R', 'u+w,a+rX', middle], check=True)
+    elif how == 'zip':
+        subprocess.run(['unzip', '-q', files[0], '-d', middle], check=True)
+    else:
+        subprocess.run(['tar', '-x', '-f', files[0], '-C', middle, '--no-same-owner'], check=True)
+    inside = os.listdir(middle)
+    shutil.rmtree(new, ignore_errors=True)
+    os.rename(os.path.join(middle, inside[0]) if len(inside) == 1 else middle, new)
+    shutil.rmtree(middle, ignore_errors=True)
+
+
+def get(name, extra):
+    place, files = '{}/{}'.format(PLACE, name), []
+    os.makedirs(place + '/downloads', exist_ok=True)
+    downloads = [line.split() for line in extra.get('downloads', '').splitlines() if line.strip()]
+    for number, (right, url) in enumerate(downloads, 1):
+        files.append('{}/downloads/{}'.format(place, os.path.basename(url)))
+        download(name, url, right, files[-1], ' {} of {}'.format(number, len(downloads)) if len(downloads) > 1 else '')
+    if 'model' in extra:
+        pull(name, extra)
+    packages = extra.get('packages', '').split() + [file for file in files if file.endswith('.deb')]
+    if packages:
+        tell(name, 'Installing')
+        apt = ['apt-get', '-y', '-q', '-o', 'DPkg::Lock::Timeout=900', '-o', 'APT::Sandbox::User=root']
+        env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'NEEDRESTART_SUSPEND': '1'}
+        subprocess.run(apt + ['update'], check=True, env=env)
+        subprocess.run(apt + ['install', '--no-install-recommends'] + packages, check=True, env=env)
+    if 'libraries' in extra:
+        tell(name, 'Getting its libraries')
+        libraries(place, extra['libraries'])
+    if 'unpack' in extra:
+        tell(name, 'Unpacking')
+        unpack(extra['unpack'], files, '{}/{}'.format(place, name))
+    if name == 'ghidra' and os.path.isdir('/usr/lib/jvm/' + JAVA):  # its newer Java is only for this one
+        subprocess.run(['update-java-alternatives', '--jre', '--set', JAVA])
+    if name == 'flutter':  # each person unpacks it when they first use it
+        os.replace(files[0], place + '/download')
+    if name == 'machines':
+        for person in people():
+            subprocess.run(['usermod', '-aG', 'libvirt', person.pw_name], check=True)
+    if name == 'rustdesk':  # the app is enough; its service would let others in from the start
+        subprocess.run(['systemctl', 'disable', '--now', 'rustdesk.service'])
+    if name == 'vscode':
+        shutil.copy(files[1], place + '/continue.vsix')
+        for person in people():
+            subprocess.run(['/usr/bin/code', '--install-extension', place + '/continue.vsix'], user=person.pw_uid, group=person.pw_gid, extra_groups=[],
+                           cwd='/', timeout=300, env={'HOME': person.pw_dir, 'USER': person.pw_name, 'PATH': '/usr/bin:/bin'})
+    link(name)
+    if name == 'comfyui':
+        for_everybody('daemon-reload')
+        for_everybody('start', 'comfyui-mode.path')
+    shutil.rmtree(place + '/downloads')
+    with open(place + '/done', 'w'):
+        pass
+
+
+def work():
+    """The service: everything that is wanted, one after the other. It fails if something is left, and is started again later."""
+    tried, problems = set(), 0
+    while left := [name for name in wanted() if name not in tried]:
+        name = left[0]
+        tried.add(name)
+        try:
+            if not here(name):
+                get(name, extras()[name])
+            want([other for other in wanted() if other != name])
+            print('{}: here'.format(name), flush=True)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as problem:
+            problems += 1
+            print('{}: {}'.format(name, problem), file=sys.stderr, flush=True)
+    if problems:
+        tell(None, 'Waiting to try again')
+    elif os.path.exists(STATUS):
+        os.remove(STATUS)
+    return 1 if problems else 0
+
+
+def remove(names):
+    want([name for name in wanted() if name not in names])
+    if status().get('name') in names:
+        subprocess.run(['systemctl', 'stop', 'luxos-extras.service'])
+    for name in names:
+        extra = extras()[name]
+        if name == 'comfyui' and here(name):
+            for_everybody('stop', 'comfyui-mode.path', 'comfyui.service')
+        for file in LINKS.get(name, {}):
+            if ours(file):
+                os.remove(file)
+        if 'remove' in extra and here(name):
+            subprocess.run(['apt-get', '-y', '-q', '-o', 'DPkg::Lock::Timeout=900', 'remove'] + extra['remove'].split(),
+                           env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
+        if 'model' in extra and here(name):
+            subprocess.run(['ollama', 'rm', extra['model']], env={**os.environ, 'HOME': '/root'})
+        shutil.rmtree('{}/{}'.format(PLACE, name), ignore_errors=True)
+        if 'model' in extra and os.path.exists(MODEL):
+            with open(MODEL) as file:
+                was = file.read().strip()
+            if was == extra['model']:
+                use(next((other['model'] for key, other in extras().items() if 'model' in other and here(key)), None))
+    if wanted():
+        subprocess.run(['systemctl', 'restart', '--no-block', 'luxos-extras.service'])
+    return 0
+
+
+def add(names):
+    want(list(dict.fromkeys(wanted() + [name for name in names if not here(name)])))
+    return subprocess.run(['systemctl', 'restart' if not status().get('name') else 'start', '--no-block', 'luxos-extras.service']).returncode
+
+
+# The person's part
+
+BRAIN = ('Without a model here, Crane needs another language model to do everything it can: one with an API like OpenAI\'s, '
+         'on this computer or somewhere else. Its address goes in Crane\'s settings.')
+
+def as_root(*words):
+    return ['pkexec', '/usr/bin/luxos-extras', *words]
+
+
+def say(name):
+    now = status()
+    if here(name):
+        return 'Here'
+    if name not in wanted():
+        return ''
+    if now.get('name') != name:
+        return now['state'] if now and not now.get('name') else 'Waiting'
+    return now['state'] + ('' if now.get('part') is None else ' {:.0%}'.format(now['part']))
+
+
+def window():
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import GLib, Gtk
+    app = Gtk.Application(application_id='org.luxos.Extras')
+
+    def show(_):
+        if app.get_active_window():
+            app.get_active_window().present()
+            return
+        top = Gtk.ApplicationWindow(application=app, title='Extras', default_width=720, default_height=720)
+        whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+        fit, best, why = suits()
+        everything, parts = extras(), {}
+        models = fit + [name for name in everything if 'model' in everything[name] and name not in fit and (here(name) or name in wanted())]
+
+        def press(_, name):
+            going = here(name) or name in wanted()
+            if going and name in models and not any(here(other) for other in models if other != name) and not sure(top):
+                return
+            subprocess.Popen(as_root('remove' if going else 'add', name))
+
+        for title, names in (("Crane's brain", models),
+                             ('Crane recommends these!', [name for name in everything if name not in models and 'model' not in everything[name] and everything[name]['tier'] == 'recommended']),
+                             ('If you want them', [name for name in everything if everything[name]['tier'] == 'optional'])):
+            heading = Gtk.Label(xalign=0)
+            heading.set_markup('<big><b>{}</b></big>'.format(title))
+            whole.add(heading)
+            if names is models:
+                whole.add(Gtk.Label(label=BRAIN if not models else 'The AI models that suit this computer: {}.'.format(why), xalign=0, wrap=True))
+            rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            for name in names:
+                extra = everything[name]
+                row = Gtk.Box(spacing=12, margin=12)
+                words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                line = Gtk.Label(xalign=0)
+                line.set_markup('<b>{}</b>  {}'.format(GLib.markup_escape_text(extra['name']), size(extra)))
+                state = Gtk.Label(xalign=0, no_show_all=True)
+                words.add(line)
+                words.add(Gtk.Label(label=extra['about'] + (' Recommended.' if name in fit[:best] else ''), xalign=0, wrap=True, max_width_chars=60))
+                words.add(state)
+                button = Gtk.Button(valign=Gtk.Align.CENTER)
+                button.connect('clicked', press, name)
+                row.pack_start(words, True, True, 0)
+                row.pack_end(button, False, False, 0)
+                rows.add(row)
+                parts[name] = state, button
+            whole.add(rows)
+
+        def sure(top):
+            ask = Gtk.MessageDialog(transient_for=top, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                    text="This is Crane's brain! Are you sure you have another one lying around?!", secondary_text=BRAIN)
+            ask.add_buttons('Keep it', Gtk.ResponseType.CANCEL, 'Remove it', Gtk.ResponseType.OK)
+            answer = ask.run()
+            ask.destroy()
+            return answer == Gtk.ResponseType.OK
+
+        def look():
+            for name, (state, button) in parts.items():
+                state.set_text(say(name))
+                state.set_visible(bool(say(name)))
+                button.set_label('Remove' if here(name) else 'Cancel' if name in wanted() else 'Get')
+            return True
+        look()
+        GLib.timeout_add_seconds(1, look)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(whole)
+        top.add(scroll)
+        top.show_all()
+
+    app.connect('activate', show)
+    return app.run()
+
+
+def watch():
+    """Says when what was chosen in the installer is there. Started with the desktop."""
+    left, names = wanted(), {name: extra['name'] for name, extra in extras().items()}
+    if not left:
+        return 0
+
+    def notify(title, text):
+        subprocess.run(['notify-send', '--app-name=Extras', '--icon=system-software-install', title, text])
+    notify('Getting your extras', ', '.join(names[name] for name in left) + '. They need the internet, and can take a while.')
+    while left:
+        time.sleep(10)
+        for name in left[:]:
+            if here(name):
+                notify('{} is ready'.format(names[name]), 'You chose it when you installed LuxOS.')
+            if here(name) or name not in wanted():
+                left.remove(name)
+    return 0
+
+
+def main(words):
+    if not words:
+        return window()
+    word, names = words[0], words[1:]
+    if word == 'list':
+        fit, best, why = suits()
+        for name, extra in extras().items():
+            note = '' if 'model' not in extra else ' Recommended here: {}.'.format(why) if name in fit[:best] else '' if name in fit else ' Too large for this computer.'
+            print('{:<30} {:>7}  {:<12} {}{}'.format(name, size(extra), say(name), extra['about'], note))
+        return 0
+    if word == 'offer':
+        print(offer(), end='')
+        return 0
+    if word == 'watch':
+        return watch()
+    if word == 'work' and os.geteuid() == 0:
+        return work()
+    if word in ('add', 'remove') and names:
+        wrong = [name for name in names if name not in extras()]
+        if wrong:
+            print('There is no extra called {}. "luxos-extras list" shows them.'.format(re.sub(r'[^\w-]', '?', wrong[0])), file=sys.stderr)
+            return 2
+        if os.geteuid() != 0:
+            return subprocess.run(as_root(word, *names)).returncode
+        return add(names) if word == 'add' else remove(names)
+    print(__doc__.strip())
+    return 0 if word in ('help', '--help', '-h') else 2
+
+
+if __name__ == '__main__':
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    sys.exit(main(sys.argv[1:]))

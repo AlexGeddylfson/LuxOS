@@ -1,0 +1,5 @@
+files/os-release files/lsb-release files/issue files/issue.net files/legal files/dock-favorites usr/lib/luxos/
+files/cosmic-mimeapps.list etc/xdg/
+files/org.freedesktop.FileManager1.service usr/share/dbus-1/services/
+files/luxos-logo.svg usr/share/icons/hicolor/scalable/apps/
+files/10-help-text usr/lib/luxos/update-motd.d/

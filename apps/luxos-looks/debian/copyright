@@ -1,0 +1,21 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Files: *
+Copyright: LuxOS Team
+License: GPL-3.0
+ See /usr/share/common-licenses/GPL-3.
+
+Files: blueprint/wallpaper.png blueprint/preview.png
+Copyright: 2023-2025 FloraFallenrose
+ 2026 LuxOS Team
+License: CC-BY-SA-4.0
+ https://creativecommons.org/licenses/by-sa/4.0/
+Comment: The Starship is "Starship Super Heavy V3 illustration (2025-11-21).png" by FloraFallenrose,
+ https://commons.wikimedia.org/wiki/File:Starship_Super_Heavy_V3_illustration_(2025-11-21).png
+ Changed: turned on its side and made into white line art on a blueprint. The wallpaper and its
+ preview are under the same license. FloraFallenrose has no part in LuxOS and doesn't endorse it.
+
+Files: D-DIN*.otf
+Copyright: 2017 Datto Inc.
+License: OFL-1.1
+ https://openfontlicense.org

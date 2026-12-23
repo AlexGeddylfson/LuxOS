@@ -98,10 +98,56 @@ pub static NO_EFI_VARIABLES: AtomicBool = AtomicBool::new(false);
 /// 1 GiB EFI partition in 512-byte sectors
 pub const DEFAULT_ESP_SECTORS: u64 = 2_097_152;
 
-/// 4 GiB recovery partition in 512-byte sectors
+/// The least a recovery partition gets: 4 GiB in 512-byte sectors
 pub const DEFAULT_RECOVER_SECTORS: u64 = 8_388_608;
 
-pub const DEFAULT_SWAP_SECTORS: u64 = DEFAULT_RECOVER_SECTORS;
+pub const DEFAULT_SWAP_SECTORS: u64 = 8_388_608;
+
+/// The size of the recovery partition in 512-byte sectors.
+///
+/// It gets a copy of what the installer runs from, so it's that size, and an eighth and 1 GiB more
+/// for the file system and for a somewhat larger release later.
+pub fn recovery_sectors() -> u64 { recovery_sectors_for(used_bytes("/cdrom").unwrap_or(0)) }
+
+fn recovery_sectors_for(medium: u64) -> u64 {
+    // Whole mebibytes, so that what comes after it stays aligned.
+    let mebibytes = (medium + medium / 8) / (1024 * 1024) + 1024;
+    (mebibytes * 2048).max(DEFAULT_RECOVER_SECTORS)
+}
+
+/// How much of the file system mounted at `path` is in use.
+fn used_bytes(path: &str) -> Option<u64> {
+    let path = std::ffi::CString::new(path).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // Safe because `path` is a C string, and `stat` is only read once statvfs has filled it in.
+    let stat = unsafe {
+        if libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
+            return None;
+        }
+        stat.assume_init()
+    };
+    Some((stat.f_blocks as u64).saturating_sub(stat.f_bfree as u64) * stat.f_frsize as u64)
+}
+
+#[cfg(test)]
+mod recovery_size {
+    use super::*;
+
+    #[test]
+    fn fits_what_is_copied() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(recovery_sectors_for(0), DEFAULT_RECOVER_SECTORS);
+        assert_eq!(recovery_sectors_for(2 * GIB), DEFAULT_RECOVER_SECTORS);
+        assert_eq!(recovery_sectors_for(16 * GIB), 19 * GIB / 512);
+        assert_eq!(recovery_sectors_for(16 * GIB + 12_345) % 2048, 0);
+    }
+
+    #[test]
+    fn reads_the_mounted_size() {
+        assert!(used_bytes("/").unwrap() > 0);
+        assert!(used_bytes("/nowhere").is_none());
+    }
+}
 
 /// Checks if the given name already exists as a device in the device map list.
 pub fn device_map_exists(name: &str) -> bool {
@@ -128,7 +174,7 @@ pub fn minimum_disk_size(default: u64) -> u64 {
 
     // EFI installs will contain an EFI partition with a recovery partition.
     let bootloader = if Bootloader::detect() == Bootloader::Efi {
-        DEFAULT_ESP_SECTORS + DEFAULT_RECOVER_SECTORS
+        DEFAULT_ESP_SECTORS + recovery_sectors()
     } else {
         0
     };

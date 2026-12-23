@@ -42,7 +42,7 @@ public class RefreshNotFoundView: OptionsView {
 
         base.clear_options();
 
-        var description = new Gtk.Label(_("Pop!_OS was not found and Refresh Install is unavailable."));
+        var description = new Gtk.Label(_("LuxOS was not found and Refresh Install is unavailable."));
         description.wrap = true;
         description.hexpand = true;
         description.max_width_chars = 60;

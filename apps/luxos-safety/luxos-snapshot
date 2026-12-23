@@ -1,0 +1,126 @@
+#!/usr/bin/python3 -I
+"""Snapshots of the system, with Timeshift, to go back to when an update goes wrong.
+
+  luxos-snapshot list
+  luxos-snapshot now [WHY]      make one
+  luxos-snapshot restore        choose one and go back to it; people's own files stay as they are
+
+One is made before programs are installed or updated, once a day at most, and the last three of those
+are kept. The first is made some time after LuxOS is installed, and takes as much room as the system.
+There are none on disks that are too small. The app Timeshift shows them too.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+CONFIG = '/etc/timeshift/timeshift.json'
+STAMP = '/var/lib/luxos/snapshot'     # when the last one was made, and that there is a first one
+WHY = 'Before an update'
+KEEP = 3
+ROOM = 1.6                            # times the size of the system has to be free for the first one
+LEAVE = 10 * 2**30                    # and this much has to stay free
+# Not the system, or large and easy to get again.
+EXCLUDE = ['/home/**', '/root/**', '/var/lib/ollama/**', '/usr/share/ollama/**', '/var/lib/luxos/models/**', '/var/lib/luxos/extras/**',
+           '/var/lib/docker/**', '/var/lib/containerd/**', '/var/lib/libvirt/images/**', '/var/lib/flatpak/**', '/recovery/**', '/swapfile']
+
+
+def device():
+    done = subprocess.run(['findmnt', '-no', 'UUID,FSTYPE,SOURCE', '/'], capture_output=True, text=True, check=True).stdout.split()
+    return done if len(done) == 3 else [None, None, None]
+
+
+def set_up():
+    uuid, kind, source = device()
+    if not uuid or kind not in ('ext4', 'btrfs', 'xfs'):
+        return False
+    if not os.path.exists(CONFIG):
+        with open('/etc/timeshift/default.json') as file:
+            settings = json.load(file)
+        parent = ''
+        kinds = subprocess.run(['lsblk', '-sno', 'FSTYPE,UUID', source], capture_output=True, text=True).stdout
+        if found := re.search(r'crypto_LUKS\s+(\S+)', kinds):
+            parent = found[1]
+        settings.update({'backup_device_uuid': uuid, 'parent_device_uuid': parent, 'do_first_run': 'false', 'btrfs_mode': 'false', 'exclude': EXCLUDE})
+        with open(CONFIG, 'w') as file:
+            json.dump(settings, file, indent=2)
+    return True
+
+
+def timeshift(*words):
+    env = {**os.environ, 'LC_ALL': 'C'}
+    return subprocess.run(['timeshift', *words, '--scripted'], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env)
+
+
+def snapshots():
+    """Their names and why they were made, oldest first."""
+    found = re.findall(r'^\d+\s+>\s+(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)\s+(\S+)?[ \t]*(.*)$', timeshift('--list').stdout, re.M)
+    return [(name, why.strip()) for name, _, why in found]
+
+
+def make(why):
+    if not set_up():
+        print('This disk has no room of its own for snapshots.', file=sys.stderr)
+        return 1
+    done = timeshift('--create', '--comments', why)
+    if done.returncode or not snapshots():
+        print((done.stdout + done.stderr)[-1500:], file=sys.stderr)
+        return 1
+    os.makedirs(os.path.dirname(STAMP), exist_ok=True)
+    with open(STAMP, 'w') as file:
+        file.write(why + '\n')
+    for name, _ in [one for one in snapshots() if one[1] == WHY][:-KEEP]:
+        timeshift('--delete', '--snapshot', name)
+    return 0
+
+
+def first():
+    """The service: the first one, if the disk is large enough."""
+    if os.path.exists(STAMP):
+        return 0
+    used = int(subprocess.run(['du', '-sxB1', *['--exclude=' + path.replace('/**', '') for path in EXCLUDE], '/'], capture_output=True, text=True).stdout.split()[0])
+    if shutil.disk_usage('/').free < used * ROOM + LEAVE:
+        print('No snapshots: they need {:.0f} GB free.'.format((used * ROOM + LEAVE) / 1e9))
+        return 0
+    return make('After installing LuxOS')
+
+
+def before_update():
+    """What apt calls. It never stops an update."""
+    if not os.path.exists(STAMP) or not os.path.isdir('/run/systemd/system') or time.time() - os.path.getmtime(STAMP) < 86400:
+        return 0
+    if shutil.disk_usage('/').free < LEAVE:
+        print('No snapshot: the disk is nearly full.', file=sys.stderr)
+        return 0
+    print('Making a snapshot of the system first...', flush=True)
+    if make(WHY):
+        print('That did not work; going on without.', file=sys.stderr)
+    return 0
+
+
+def main(words):
+    word = words[0] if words else 'help'
+    if word in ('help', '--help', '-h') or word not in ('list', 'now', 'restore', 'first', 'before-update'):
+        print(__doc__.strip())
+        return 0 if 'help' in word or word == '-h' else 2
+    if os.geteuid() != 0:
+        os.execvp('sudo', ['sudo', '/usr/bin/luxos-snapshot', *words])
+    if word == 'list':
+        print('\n'.join('{}  {}'.format(*one) for one in snapshots()) or 'There are none yet.')
+        return 0
+    if word == 'now':
+        return make(' '.join(words[1:]) or 'Made by hand')
+    if word == 'first':
+        return first()
+    if word == 'before-update':
+        return before_update()
+    os.execvp('timeshift', ['timeshift', '--restore'])
+
+
+if __name__ == '__main__':
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    sys.exit(main(sys.argv[1:]))

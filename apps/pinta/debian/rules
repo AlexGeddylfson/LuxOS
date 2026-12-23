@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+export TargetFramework = net10.0
+export DOTNET_CLI_TELEMETRY_OPTOUT = 1
+export DOTNET_NOLOGO = 1
+export DOTNET_CLI_HOME = $(CURDIR)/home
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir upstream && tar -x -f dl/pinta-2.1.2.tar.gz -C upstream --strip-components=1
+	cd upstream && ./configure --prefix=/usr
+	# It would choose .NET 8.
+	sed -i s/TargetFramework=net8.0/TargetFramework=net10.0/ upstream/Makefile
+
+override_dh_auto_build:
+	$(MAKE) -C upstream
+
+override_dh_auto_test:
+	cd upstream && dotnet test tests/Pinta.Core.Tests -c Release
+
+override_dh_auto_install:
+	$(MAKE) -C upstream install DESTDIR=$(CURDIR)/debian/pinta
+
+override_dh_dwz override_dh_strip override_dh_makeshlibs override_dh_shlibdeps:

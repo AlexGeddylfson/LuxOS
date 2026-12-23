@@ -1,0 +1,12 @@
+[Unit]
+Description=Switch to gaming mode while a game runs
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/luxos-mode watch
+Restart=on-failure
+Slice=background.slice
+
+[Install]
+WantedBy=graphical-session.target

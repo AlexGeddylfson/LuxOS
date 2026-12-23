@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  adduser --quiet --system --group --home /var/lib/ollama --no-create-home ollama
+  for group in video render; do
+    if getent group $group >/dev/null; then adduser --quiet ollama $group; fi
+  done
+  install -d -o ollama -g ollama -m 755 /var/lib/ollama /var/lib/ollama/models
+  install -d -m 755 /var/lib/luxos
+  install -d -o ollama -g ollama -m 755 /var/lib/luxos/models
+fi
+#DEBHELPER#

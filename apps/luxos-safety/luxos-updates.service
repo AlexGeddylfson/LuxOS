@@ -1,0 +1,9 @@
+[Unit]
+Description=Look whether LuxOS's own updates are there
+Wants=network-online.target
+After=network-online.target
+Before=apt-daily.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/luxos/luxos-updates

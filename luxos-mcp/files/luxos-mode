@@ -1,0 +1,185 @@
+#!/usr/bin/python3 -I
+"""luxos-mode: shares the graphics card between AI models and games.
+
+  luxos-mode                 which mode it is
+  luxos-mode gaming          unload the AI models and get ready to play
+  luxos-mode ai              bring the models back
+  luxos-mode toggle          the other one
+  luxos-mode auto on|off     whether starting a game switches by itself
+  luxos-mode watch           what does that (luxos-gamewatch.service runs it)
+
+A mode chosen by hand stays until you choose again. One that a game switched on
+goes when the game does.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+STATE = '/run/luxos/mode.json'
+CONFIG = '/etc/luxos/mode.conf'
+HELPER = '/usr/lib/luxos/luxos-helper'
+SERVICE = 'luxos-gamewatch.service'
+EVERY = 2         # seconds between looks
+AFTER = 15        # seconds without a game before the models return: games restart themselves
+
+
+def state():
+    try:
+        with open(STATE) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {'mode': 'ai'}
+
+
+def free_memory():
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'],
+                             capture_output=True, text=True, timeout=10).stdout
+        free, total = (int(part) / 1024 for part in out.splitlines()[0].split(','))
+        return ' {:.1f} of {:.0f} GB graphics memory is free.'.format(free, total)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return ''
+
+
+def tell(title, text):
+    print(title + '. ' + text)
+    try:
+        subprocess.run(['notify-send', '--app-name=LuxOS', '--icon=luxos-gaming-mode', title, text],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def switch(mode, by='manual'):
+    before = state()['mode']
+    command = [HELPER, 'mode', mode, by]
+    done = subprocess.run(command if os.geteuid() == 0 else ['pkexec', *command], capture_output=True, text=True)
+    if done.returncode:
+        tell('Could not switch', done.stderr.strip() or 'The system did not allow it.')
+        return 1
+    result = json.loads(done.stdout)
+    if result['mode'] == before:
+        print('It is in {} mode{}.'.format(before, ', until you switch it back' if result.get('by') == 'manual' else ''))
+    elif mode == 'gaming':
+        tell('Gaming mode', ('The AI models are unloaded.' if result.get('stopped') else 'No AI model was loaded.') + free_memory())
+    else:
+        tell('AI mode', 'The models are loading again.' if result.get('started') else 'There were no models to bring back.')
+    return 0
+
+
+def extra_games():
+    """Names of programs that count as games too, from the configuration."""
+    try:
+        with open(CONFIG) as file:
+            for line in file:
+                if line.startswith('GAMES='):
+                    return set(line.split('=', 1)[1].strip().strip('"').split())
+    except OSError:
+        pass
+    return set()
+
+
+def is_game(command, names):
+    """Steam runs every game, native or Proton, under a program called reaper
+    whose arguments say so. umu does the same job for Heroic and Lutris."""
+    if not command or not command[0]:
+        return False
+    program = os.path.basename(command[0])
+    if program == 'reaper' and 'SteamLaunch' in command[:3]:
+        # AppId=0 is Steam setting something up.
+        return any(re.match(r'^AppId=[1-9]\d*$', part) for part in command[:5])
+    if program.startswith('python') and len(command) > 1:
+        program = os.path.basename(command[1])
+    return program == 'umu-run' or program in names
+
+
+def gamemode_in_use():
+    """Whether a game has asked GameMode for more speed."""
+    try:
+        out = subprocess.run(['busctl', '--user', '--auto-start=no', 'get-property', 'com.feralinteractive.GameMode',
+                              '/com/feralinteractive/GameMode', 'com.feralinteractive.GameMode', 'ClientCount'],
+                             capture_output=True, text=True, timeout=5).stdout.split()
+        return len(out) == 2 and int(out[1]) > 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def game_running(names, proc='/proc'):
+    me = os.getuid()
+    gamemode = False
+    with os.scandir(proc) as entries:
+        entries = list(entries)
+    for entry in entries:
+        if entry.name.isdigit():
+            try:
+                if entry.stat().st_uid != me:
+                    continue
+                with open(os.path.join(entry.path, 'cmdline'), 'rb') as file:
+                    command = file.read(4096).decode(errors='replace').split('\0')
+            except OSError:
+                continue
+            if is_game(command, names):
+                return True
+            gamemode = gamemode or os.path.basename(command[0]) == 'gamemoded'
+    return gamemode and gamemode_in_use()
+
+
+class Watcher:
+    """Decides when to switch. Only when a game starts or ends, so that a mode
+    chosen by hand while it runs is respected."""
+
+    def __init__(self, now, state=state, switch=switch):
+        self.state, self.switch, self.last = state, switch, now
+        # Started again in the middle of a game.
+        self.playing = state()['mode'] == 'gaming' and state().get('by') == 'auto'
+
+    def look(self, now, game):
+        if game:
+            self.last = now
+            if not self.playing:
+                self.playing = True
+                if self.state()['mode'] != 'gaming':
+                    self.switch('gaming', 'auto')
+        elif self.playing and now - self.last > AFTER:
+            self.playing = False
+            if self.state()['mode'] == 'gaming' and self.state().get('by') == 'auto':
+                self.switch('ai', 'auto')
+
+
+def watch():
+    watcher = Watcher(time.monotonic())
+    while True:
+        watcher.look(time.monotonic(), game_running(extra_games()))
+        time.sleep(EVERY)
+
+
+def main(arguments):
+    if not arguments:
+        now = state()
+        auto = subprocess.run(['systemctl', '--user', 'is-active', SERVICE], capture_output=True, text=True).stdout.strip()
+        print('{} mode.{} Games switch it by themselves: {}.'.format(
+            'Gaming' if now['mode'] == 'gaming' else 'AI', free_memory(), 'yes' if auto == 'active' else 'no'))
+        return 0
+    if arguments in (['gaming'], ['ai']):
+        return switch(arguments[0])
+    if arguments == ['toggle']:
+        return switch('ai' if state()['mode'] == 'gaming' else 'gaming')
+    if arguments in (['auto', 'on'], ['auto', 'off']):
+        # "mask" because it is on for everyone by default.
+        steps = [['unmask'], ['start']] if arguments[1] == 'on' else [['mask', '--now']]
+        for step in steps:
+            subprocess.run(['systemctl', '--user', *step, SERVICE], check=True)
+        print('Starting a game {} gaming mode.'.format('now switches to' if arguments[1] == 'on' else 'no longer switches to'))
+        return 0
+    if arguments == ['watch']:
+        watch()
+    print(__doc__.strip())
+    return 0 if arguments[0] in ('-h', '--help') else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

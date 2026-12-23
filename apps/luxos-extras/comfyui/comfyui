@@ -1,0 +1,171 @@
+#!/usr/bin/python3 -I
+"""comfyui: makes pictures and video on this computer.
+
+  comfyui start | stop | status     in the background; then http://localhost:8188
+  comfyui open                      start it if needed, and show it in the browser
+  comfyui use FOLDER                where the models, add-ons and workflows are, such
+                                    as a ComfyUI folder on another drive
+  comfyui nodes                     install what the add-ons in that folder need
+  comfyui run [OPTIONS]             in this terminal, with ComfyUI's own options
+
+Gaming mode stops it, and brings it back afterwards.
+"""
+
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+import venv
+
+APP = '/var/lib/luxos/extras/comfyui/comfyui'
+LIBRARIES = '/var/lib/luxos/extras/comfyui/lib'
+HOME = os.path.expanduser('~')
+CONFIG = os.path.join(os.environ.get('XDG_CONFIG_HOME') or HOME + '/.config', 'comfyui.json')
+# The person's own Python libraries, on top of the ones that come with it.
+OWN = os.path.join(os.environ.get('XDG_DATA_HOME') or HOME + '/.local/share', 'comfyui/python')
+PAUSED = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/run/user/{}'.format(os.getuid()), 'comfyui-paused')
+UNIT = 'comfyui.service'
+ADDRESS = 'http://localhost:8188'
+
+
+def settings():
+    try:
+        with open(CONFIG) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {}
+
+
+def is_comfy(folder):
+    return os.path.isdir(folder + '/models') and (os.path.isdir(folder + '/custom_nodes') or os.path.isfile(folder + '/main.py'))
+
+
+def folder():
+    chosen = settings().get('folder')
+    if chosen:
+        if not os.path.isdir(chosen):
+            sys.exit('{} is not there. If it is on another drive, open that drive first.'.format(chosen))
+        return chosen
+    found = [place for pattern in ('/media/{}/*/ComfyUI'.format(os.path.basename(HOME)), '/run/media/{}/*/ComfyUI'.format(os.path.basename(HOME)), '/mnt/*/ComfyUI')
+             for place in sorted(glob.glob(pattern)) if is_comfy(place)]
+    if found:
+        return found[0]
+    for part in ('custom_nodes', 'input', 'models', 'output', 'user'):
+        os.makedirs(HOME + '/ComfyUI/' + part, exist_ok=True)
+    return HOME + '/ComfyUI'
+
+
+def python():
+    path = OWN + '/bin/python'
+    if not os.path.exists(path):
+        venv.create(OWN, with_pip=True)
+    # What add-ons install goes in OWN and comes first.
+    site = glob.glob(OWN + '/lib/python3*/site-packages')[0]
+    with open(site + '/comfyui.pth', 'w') as file:
+        file.write(LIBRARIES + '\n')
+    return path
+
+
+def run(options):
+    base = folder()
+    os.environ.setdefault('PYTORCH_CUDA_ALLOC_CONF', 'expandable_segments:True')
+    os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+    print('Using', base, flush=True)
+    program = python()
+    os.chdir(base)
+    os.execv(program, [program, APP + '/main.py', '--base-directory', base, *settings().get('options', ['--enable-manager', '--vram-headroom', '4']), *options])
+
+
+def nodes():
+    base, program = folder(), python()
+    failed = []
+    for file in sorted(glob.glob(glob.escape(base) + '/custom_nodes/*/requirements.txt')):
+        name = os.path.basename(os.path.dirname(file))
+        print('==', name, flush=True)
+        if subprocess.run([program, '-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', file]).returncode:
+            failed.append(name)
+    print('Could not install what these need: ' + ', '.join(failed) if failed else 'The add-ons have what they need.')
+    return bool(failed)
+
+
+def systemctl(*words):
+    return subprocess.run(['systemctl', '--user', *words]).returncode
+
+
+def active():
+    return subprocess.run(['systemctl', '--user', 'is-active', '--quiet', UNIT]).returncode == 0
+
+
+def answers():
+    try:
+        urllib.request.urlopen(ADDRESS, timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
+def start():
+    folder()
+    if systemctl('start', UNIT):
+        return 1
+    for _ in range(90):
+        if answers():
+            print('ComfyUI is ready:', ADDRESS)
+            return 0
+        if not active():
+            break
+        time.sleep(1)
+    print('It did not start. To see why: journalctl --user -u comfyui -e', file=sys.stderr)
+    return 1
+
+
+def mode_changed():
+    """comfyui-mode.path calls this when LuxOS switches between gaming and AI."""
+    try:
+        with open('/run/luxos/mode.json') as file:
+            mode = json.load(file)['mode']
+    except (OSError, ValueError, KeyError):
+        return 0
+    if mode == 'gaming' and active():
+        open(PAUSED, 'w').close()
+        return systemctl('stop', UNIT)
+    if mode == 'ai' and os.path.exists(PAUSED):
+        os.remove(PAUSED)
+        return systemctl('start', '--no-block', UNIT)
+    return 0
+
+
+def main(words):
+    command, rest = (words[0], words[1:]) if words else ('', [])
+    if command == 'run':
+        run(rest)
+    if command == 'start':
+        return start()
+    if command == 'stop':
+        return systemctl('stop', UNIT)
+    if command == 'status':
+        print('Running: ' + ADDRESS if active() else 'Stopped.', '\nFolder: ' + folder())
+        return 0
+    if command == 'open':
+        return start() or subprocess.run(['xdg-open', ADDRESS]).returncode
+    if command == 'nodes':
+        return nodes()
+    if command == 'mode-changed':
+        return mode_changed()
+    if command == 'use' and len(rest) == 1:
+        chosen = os.path.realpath(rest[0])
+        if not os.path.isdir(chosen):
+            sys.exit(chosen + ' is not a folder.')
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, 'w') as file:
+            json.dump({**settings(), 'folder': chosen}, file, indent=2)
+        print('Using {}. If it has add-ons, run: comfyui nodes'.format(chosen))
+        return 0
+    print(__doc__.strip())
+    return 0 if command in ('', 'help', '--help', '-h') else 2
+
+
+sys.exit(main(sys.argv[1:]))

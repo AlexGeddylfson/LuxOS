@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 
-# luxos-mcp: MCP server exposing LuxOS system information to AI agents
+# luxos-mcp: lets AI agents manage and customize LuxOS
 # Copyright (C) 2024-2025 LuxOS, Inc.
 #
 # This file is part of `luxos-mcp`.
@@ -35,7 +35,7 @@ import luxos_mcp
 setup(
     name='luxos-mcp',
     version=luxos_mcp.__version__,
-    description='MCP server exposing LuxOS system information to AI agents',
+    description='lets AI agents manage and customize LuxOS',
     url='https://git.obsrh.life/stephen/LuxOS',
     author='LuxOS, Inc.',
     author_email='dev@luxos.com',

@@ -1,0 +1,252 @@
+#!/usr/bin/python3 -I
+"""luxos-helper: the only part of luxos-mcp that runs as root, through pkexec.
+/usr/share/polkit-1/actions/com.luxos.agent.policy says who may use each action
+and when they are asked for a password. Everything is checked here again,
+because anyone can call this directly."""
+
+import difflib
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HISTORY = '/var/lib/luxos/history'
+STATE = '/run/luxos/mode.json'
+MODE_CONFIG = '/etc/luxos/mode.conf'
+LIMIT = 1024 * 1024
+PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]*[a-z0-9+](:[a-z0-9]+)?$')
+UNIT = re.compile(r'^[A-Za-z0-9@_.:\\][A-Za-z0-9@_.:\\-]*$')
+
+# Without these there is no desktop, no network or no way back.
+PROTECTED = re.compile(r'^(apt|dpkg|systemd|sudo|pkexec|polkitd|network-manager|pop-desktop|pop-default-settings|'
+                       r'cosmic-(session|comp|greeter|panel|settings-daemon)|linux-system76|kernelstub|luxos-.+)$')
+VITAL_UNITS = re.compile(r'^(dbus(-broker)?|polkit|systemd-.+|user@.+|cosmic-greeter(-daemon)?)(\.service|\.socket)?$')
+# Files that decide who gets in, who becomes root, or what agents may do.
+FORBIDDEN = re.compile(r'^/etc/(shadow|gshadow|passwd|group|subuid|subgid|sudoers|pam\.|security/|polkit-1|ssh/|doas|'
+                       r'ld\.so|crypttab|luxos/agent\.json|cron|anacrontab|profile|bash\.bashrc|environment|'
+                       r'apt/(trusted|auth|keyrings)|dbus-1/)')
+
+
+def stop(text):
+    print(text, file=sys.stderr)
+    sys.exit(1)
+
+
+def run(command, check=True, **options):
+    env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8', 'DEBIAN_FRONTEND': 'noninteractive', 'HOME': '/root'}
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors='replace', env=env, **options)
+    if check and done.returncode:
+        stop(done.stdout[-3000:].strip() or '{} failed'.format(command[0]))
+    return done.stdout
+
+
+# ---- packages
+
+APT = ['apt-get', '-y', '-o', 'DPkg::Lock::Timeout=120', '-o', 'Dpkg::Options::=--force-confdef',
+       '-o', 'Dpkg::Options::=--force-confold']
+
+
+def packages(action, names):
+    for name in names:
+        # apt takes what isn't a name as a pattern, and "name-" as "remove name".
+        if not PACKAGE.match(name) or not re.search('^' + re.escape(name) + ':$', run(['apt-cache', 'policy', name]), re.M):
+            stop('There is no package named {!r}.'.format(name))
+    if action != 'full-upgrade' and not names:
+        stop('Name at least one package.')
+    if action != 'remove':
+        run(['apt-get', 'update', '-q'])
+    command = [action] + (['--', *names] if names else [])
+    plan = run(['apt-get', '-s', *command])
+    removes = re.findall(r'^(?:Remv|Purg) (\S+)', plan, re.M)
+    kept = [name for name in removes if PROTECTED.match(name.split(':')[0])]
+    if kept:
+        stop('Not done: it would remove {}, which this computer needs.'.format(', '.join(kept)))
+    installs = re.findall(r'^Inst (\S+)', plan, re.M)
+    if installs or removes:
+        run([*APT, *command])
+    return {'installed_or_updated': installs, 'removed': removes}
+
+
+# ---- services
+
+def service(action, name):
+    if action not in ('start', 'stop', 'restart', 'enable', 'disable') or not UNIT.match(name):
+        stop('That is not something that can be done to a service.')
+    if action in ('stop', 'restart', 'disable') and VITAL_UNITS.match(name):
+        stop('{} has to keep running.'.format(name))
+    run(['systemctl', action, '--', name])
+    return {}
+
+
+# ---- settings files
+
+def place(path):
+    """Refuses files that aren't plainly in /etc: links could lead elsewhere."""
+    if not path.startswith('/etc/') or os.path.normpath(path) != path or '\0' in path:
+        stop('Only files in /etc can be written.')
+    if FORBIDDEN.match(path):
+        stop('{} decides who may do what on this computer, so agents cannot change it.'.format(path))
+    if os.path.realpath(path) != path:
+        stop('{} is a link to {}.'.format(path, os.path.realpath(path)))
+    if os.path.exists(path) and not os.path.isfile(path):
+        stop('{} is not a file.'.format(path))
+    return path
+
+
+def read(path):
+    try:
+        with open(path) as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        stop('{} is not a text file.'.format(path))
+
+
+def put(path, content, mode=0o644, owner=(0, 0)):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.luxos-')
+    try:
+        with os.fdopen(handle, 'w') as file:
+            file.write(content)
+            os.fchown(file.fileno(), *owner)
+            os.fchmod(file.fileno(), mode)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+
+
+def change(path, content, why):
+    before = read(path)
+    if path == '/etc/fstab' and content is not None:
+        with tempfile.NamedTemporaryFile('w', suffix='.fstab') as file:
+            file.write(content)
+            file.flush()
+            run(['findmnt', '--verify', '--tab-file', file.name])
+    os.makedirs(HISTORY, exist_ok=True)
+    name = 'system-{}-{}'.format(time.strftime('%Y%m%d-%H%M%S'), os.urandom(2).hex())
+    put(os.path.join(HISTORY, name + '.json'), json.dumps({'path': path, 'before': before}), 0o600)
+    index = os.path.join(HISTORY, 'index.json')
+    entries = json.loads(read(index) or '[]')
+    put(index, json.dumps([{'id': name, 'path': path, 'why': why}] + entries[:499]))
+    if content is None:
+        os.remove(path)
+    else:
+        old = os.stat(path) if before is not None else None
+        put(path, content, *((old.st_mode & 0o7777, (old.st_uid, old.st_gid)) if old else ()))
+    # A file that not everyone may read shouldn't be shown by way of its changes.
+    private = os.path.exists(path) and not os.stat(path).st_mode & 0o004
+    lines = [] if private else difflib.unified_diff((before or '').splitlines(True), (content or '').splitlines(True), 'before', 'after')
+    return {'id': name, 'path': path, 'diff': ''.join(lines)[:8000]}
+
+
+def config_write(path):
+    request = json.loads(sys.stdin.read(2 * LIMIT))
+    content, why = request['content'], str(request.get('why', ''))[:300]
+    if not isinstance(content, str) or len(content.encode()) > LIMIT:
+        stop('That is not the content of a settings file.')
+    return change(place(path), content, why)
+
+
+def config_restore(name):
+    if not re.match(r'^system-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$', name):
+        stop('That is not the id of a change.')
+    saved = read(os.path.join(HISTORY, name + '.json'))
+    if saved is None:
+        stop('There is no change with the id {}.'.format(name))
+    saved = json.loads(saved)
+    path = place(saved['path'])
+    if saved['before'] is None and not os.path.exists(path):
+        stop('It has been undone already.')
+    return change(path, saved['before'], 'Undo ' + name)
+
+
+# ---- gaming and AI
+
+def units():
+    for line in (read(MODE_CONFIG) or '').splitlines():
+        if line.startswith('AI_SERVICES='):
+            return [name for name in line.split('=', 1)[1].strip().strip('"').split() if UNIT.match(name)]
+    return ['luxos-model.service', 'ollama.service']
+
+
+def profile(name=None):
+    """The power profile, on computers where system76-power runs."""
+    try:
+        out = run(['system76-power', 'profile'] + ([name] if name else []), check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = re.search(r'Power Profile: (\w+)', out)
+    return found and found.group(1).lower()
+
+
+def active(name):
+    return run(['systemctl', 'is-active', '--', name], check=False).strip() in ('active', 'activating', 'reloading')
+
+
+def mode(wanted, by='manual'):
+    if wanted not in ('gaming', 'ai') or by not in ('manual', 'auto'):
+        stop('The modes are gaming and ai.')
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + '.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = json.loads(read(STATE) or '{"mode": "ai"}')
+        if by == 'auto' and wanted == 'ai' and now.get('by') == 'manual':
+            return dict(now, note='Left as it is: gaming mode was chosen by hand.')
+        if now['mode'] == wanted:
+            # Choosing by hand what was automatic makes it stay.
+            if by == 'manual' and now.get('by') == 'auto':
+                now['by'] = by
+                put(STATE, json.dumps(now))
+            return now
+        if wanted == 'gaming':
+            stopped = [name for name in units() if active(name)]
+            new = {'mode': 'gaming', 'by': by, 'stopped': stopped, 'profile': profile()}
+            # First, so that they can be brought back if this is interrupted.
+            put(STATE, json.dumps(new))
+            if stopped:
+                run(['systemctl', 'stop', '--', *stopped])
+            profile('performance')
+            return new
+        if now.get('profile') in ('battery', 'balanced', 'performance'):
+            profile(now['profile'])
+        if now.get('stopped'):
+            run(['systemctl', 'start', '--no-block', '--', *now['stopped']])
+        new = {'mode': 'ai', 'by': by, 'started': now.get('stopped', [])}
+        put(STATE, json.dumps(new))
+        return new
+
+
+ACTIONS = {
+    'package-install': lambda *names: packages('install', names),
+    'package-remove': lambda *names: packages('remove', names),
+    'package-upgrade': lambda: packages('full-upgrade', ()),
+    'service': service,
+    'config-write': config_write,
+    'config-restore': config_restore,
+    'mode': mode,
+}
+
+
+def main(arguments):
+    if os.geteuid() != 0:
+        stop('This has to run as root, through pkexec.')
+    os.umask(0o022)
+    if not arguments or arguments[0] not in ACTIONS:
+        stop('Unknown action.')
+    try:
+        print(json.dumps(ACTIONS[arguments[0]](*arguments[1:])))
+    except TypeError:
+        stop('Wrong number of arguments.')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

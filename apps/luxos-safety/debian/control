@@ -1,0 +1,13 @@
+Source: luxos-safety
+Section: admin
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: luxos-safety
+Architecture: all
+Depends: ${misc:Depends}, python3, timeshift, ufw, unattended-upgrades, ca-certificates
+Description: keeps LuxOS up to date and safe
+ LuxOS's own updates, security updates that install themselves, a snapshot of
+ the system before each update, and a firewall that is on.

@@ -1,0 +1,73 @@
+#!/bin/bash
+# luxos-model: the main AI model that LuxOS keeps running.
+set -euo pipefail
+
+usage() {
+  cat <<'TEXT'
+luxos-model                                     what it is and whether it is ready
+sudo luxos-model import FILE.gguf [options]     copy a model here and keep it running
+    --mmproj FILE.gguf   its vision part, if it has one
+    --name NAME          what programs call it (default: the file's name)
+    --in-place           use the file where it is, instead of copying it. The disk
+                         has to be mounted at startup, and readable for everyone
+sudo luxos-model off                            stop running a model, but keep the file
+TEXT
+}
+
+CONFIG=/etc/luxos/model.conf
+PLACE=/var/lib/luxos/models
+case "${1:-status}" in
+status)
+  NAME= PORT=1234; . "$CONFIG"
+  echo "Model: ${NAME:-none yet, see luxos-model --help}"
+  if [ -n "$NAME" ]; then
+    echo "Service: $(systemctl is-active luxos-model || true), $(luxos-mode)"
+    curl --noproxy '*' -s -m 3 "http://127.0.0.1:$PORT/health" || true; echo
+  fi ;;
+import)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  shift; model= mmproj= name= copy=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --mmproj) mmproj="${2:?}"; shift ;;
+    --name) name="${2:?}"; shift ;;
+    --in-place) copy= ;;
+    -*) usage >&2; exit 2 ;;
+    *) model="$1" ;;
+    esac; shift
+  done
+  [ -n "$model" ] || { usage >&2; exit 2; }
+  for file in "$model" ${mmproj:+"$mmproj"}; do
+    [ "$(head -c 4 -- "$file")" = GGUF ] || { echo "$file is not a GGUF model." >&2; exit 1; }
+  done
+  name="${name:-$(basename -- "$model" .gguf)}"
+  [[ "$name" =~ ^[A-Za-z0-9._:/-]+$ ]] || { echo "A name is letters, digits and . _ : / -" >&2; exit 1; }
+  install -d -o ollama -g ollama -m 755 "$PLACE"
+  bring() {
+    local from to; from="$(realpath -- "$1")"
+    [[ "$from" != *[\"\$\`\\]* ]] || { echo "Rename $from first: it has characters that settings can't have." >&2; return 1; }
+    if [ -z "$copy" ]; then
+      runuser -u ollama -- test -r "$from" || { echo "The model service may not read $from." >&2; return 1; }
+      echo "$from"; return
+    fi
+    to="$PLACE/$(basename -- "$from")"
+    if [ "$from" != "$to" ]; then
+      echo "Copying $(basename -- "$from") ($(du -hL -- "$from" | cut -f1))..." >&2
+      cp --reflink=auto -- "$from" "$to.part"; chown ollama:ollama "$to.part"; mv -- "$to.part" "$to"
+    fi
+    echo "$to"
+  }
+  model="$(bring "$model")"; if [ -n "$mmproj" ]; then mmproj="$(bring "$mmproj")"; fi
+  new="$(mktemp "$CONFIG.XXXX")"
+  grep -vE '^(NAME|MODEL|MMPROJ)=' "$CONFIG" > "$new"
+  printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\n' "$name" "$model" "$mmproj" >> "$new"
+  chmod 644 "$new"; mv "$new" "$CONFIG"
+  touch "$PLACE/.ready"
+  systemctl enable luxos-model
+  systemctl restart luxos-model
+  echo "$name is loading. See how it goes with: luxos-model" ;;
+off)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  systemctl disable --now luxos-model ;;
+*) usage; [[ "$1" = -h || "$1" = --help ]] || exit 2 ;;
+esac

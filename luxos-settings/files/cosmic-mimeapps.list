@@ -1,0 +1,14 @@
+# Folders open in Oracle and web pages in Chrome, for people who haven't chosen
+# otherwise. This comes before COSMIC's own list in /usr/share/applications,
+# which has the rest.
+[Default Applications]
+inode/directory=oracle.desktop;
+inode/mount-point=oracle.desktop;
+text/html=google-chrome.desktop;firefox.desktop;
+application/xhtml+xml=google-chrome.desktop;firefox.desktop;
+application/rss+xml=google-chrome.desktop;firefox.desktop;
+application/rdf+xml=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/http=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/https=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/about=google-chrome.desktop;firefox.desktop;
+x-scheme-handler/unknown=google-chrome.desktop;firefox.desktop;

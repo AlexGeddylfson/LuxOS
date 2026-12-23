@@ -1134,7 +1134,7 @@ class touchpad_use_areas(FileAction):
         cmd_compile_schemas = ['glib-compile-schemas', gsettings_dir + '/']
         SubProcess.check_call(cmd_compile_schemas)
         # Check if we're on COSMIC and apply the config change if so
-        touchpad_config_file = "/usr/share/cosmic/com.luxos.CosmicComp/v1/input_touchpad"
+        touchpad_config_file = "/usr/share/cosmic/com.system76.CosmicComp/v1/input_touchpad"
         if path.isfile(touchpad_config_file):
             with open(touchpad_config_file, 'r') as file:
                 data = file.read()

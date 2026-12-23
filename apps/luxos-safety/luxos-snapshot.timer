@@ -1,0 +1,8 @@
+[Unit]
+Description=The first snapshot of the system, when it has been on for a while
+
+[Timer]
+OnBootSec=20min
+
+[Install]
+WantedBy=timers.target

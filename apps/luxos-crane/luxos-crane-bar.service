@@ -1,0 +1,16 @@
+[Unit]
+Description=The Crane bar, ready for its key
+PartOf=graphical-session.target
+After=graphical-session.target crane.service
+Wants=crane.service
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/luxos-crane-bar
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target
