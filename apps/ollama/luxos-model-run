@@ -7,5 +7,13 @@ NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS=
 more=()
 # The vision part stays in main memory: graphics memory is for the model.
 if [ -n "$MMPROJ" ]; then more+=(--mmproj "$MMPROJ" --no-mmproj-offload); fi
+# Ollama tells the engine where its part for NVIDIA cards is. Without that it runs on the processor
+# only, which is far too slow.
+if [ -e /proc/driver/nvidia/version ]; then
+  for gpu in /usr/lib/ollama/cuda_v*; do
+    [ -e "$gpu/libggml-cuda.so" ] || continue
+    export LD_LIBRARY_PATH="$gpu:/usr/lib/ollama" GGML_BACKEND_PATH="$gpu/libggml-cuda.so"
+  done
+fi
 # shellcheck disable=SC2086  # ARGS is several arguments
 exec /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" "${more[@]}" $ARGS
