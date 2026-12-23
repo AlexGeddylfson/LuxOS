@@ -58,6 +58,7 @@ def timeshift(*words):
 
 def snapshots():
     """Their names and why they were made, oldest first."""
+    set_up()     # before Timeshift writes settings of its own
     found = re.findall(r'^\d+\s+>\s+(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)\s+(\S+)?[ \t]*(.*)$', timeshift('--list').stdout, re.M)
     return [(name, why.strip()) for name, _, why in found]
 
@@ -82,6 +83,10 @@ def first():
     """The service: the first one, if the disk is large enough."""
     if os.path.exists(STAMP):
         return 0
+    if there := snapshots():     # after going back to the very first one, which is from before the note
+        with open(STAMP, 'w') as file:
+            file.write(there[-1][1] + '\n')
+        return 0
     used = int(subprocess.run(['du', '-sxB1', *['--exclude=' + path.replace('/**', '') for path in EXCLUDE], '/'], capture_output=True, text=True).stdout.split()[0])
     if shutil.disk_usage('/').free < used * ROOM + LEAVE:
         print('No snapshots: they need {:.0f} GB free.'.format((used * ROOM + LEAVE) / 1e9))
@@ -102,6 +107,37 @@ def before_update():
     return 0
 
 
+def restore():
+    """Asks which one, then goes back to it. Timeshift's own questions are skipped: it
+    recommends to install GRUB, and LuxOS starts with systemd-boot."""
+    there = snapshots()
+    if not there:
+        print('There are no snapshots yet.')
+        return 1
+    for number, one in enumerate(there, 1):
+        print('{:3}  {}  {}'.format(number, *one))
+    try:
+        answer = input('\nGo back to which one? Its number, or Enter to leave everything as it is: ').strip()
+        if not answer:
+            return 0
+        if not answer.isdigit() or not 1 <= int(answer) <= len(there):
+            print('There is no such number.')
+            return 2
+        name = there[int(answer) - 1][0]
+        print('\nPrograms and settings of the system go back to {}. Your own files stay as they '
+              'are.\nThe computer restarts when it is done, so save your work first.'.format(name))
+        if input('Go back now? (yes/no): ').strip().lower() not in ('y', 'yes'):
+            print('Nothing was changed.')
+            return 0
+    except (EOFError, KeyboardInterrupt):
+        print('\nNothing was changed.')
+        return 1
+    print('Going back. This takes some minutes; leave the computer on.', flush=True)
+    # It still wants Enter once, even without questions.
+    return subprocess.run(['timeshift', '--restore', '--snapshot', name, '--target-device', device()[2],
+                           '--skip-grub', '--yes', '--scripted'], input='\n', text=True).returncode
+
+
 def main(words):
     word = words[0] if words else 'help'
     if word in ('help', '--help', '-h') or word not in ('list', 'now', 'restore', 'first', 'before-update'):
@@ -118,7 +154,7 @@ def main(words):
         return first()
     if word == 'before-update':
         return before_update()
-    os.execvp('timeshift', ['timeshift', '--restore'])
+    return restore()
 
 
 if __name__ == '__main__':

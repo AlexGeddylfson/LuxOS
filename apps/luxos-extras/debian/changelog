@@ -1,3 +1,9 @@
+luxos-extras (1.2) noble; urgency=medium
+
+  * ComfyUI is only offered by itself on computers with an NVIDIA card.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 22:13:55 -0500
+
 luxos-extras (1.1) noble; urgency=medium
 
   * Finds AI models, Steam games and ComfyUI on other drives, and uses them
