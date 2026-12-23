@@ -76,9 +76,12 @@ build_source() {
 build_oracle() {
   [ -f /oracle/build.sh ] || { echo "No Oracle source. Set LUXOS_ORACLE_SRC." >&2; return 1; }
   rm -rf "$WORK/oracle"; mkdir -p "$WORK/oracle/src"
-  # What's committed, not whatever is being worked on.
-  git -c safe.directory='*' -C /oracle archive HEAD | tar -x -C "$WORK/oracle/src"
-  git -c safe.directory='*' -C /oracle log -1 --format='Oracle %h %s'
+  # The commit build-tools/oracle-commit names, so each LuxOS commit says which Oracle it ships.
+  local commit; commit="$(cat /src/build-tools/oracle-commit)"
+  git -c safe.directory='*' -C /oracle cat-file -e "$commit^{commit}" 2>/dev/null || {
+    echo "Oracle $commit is not in the Oracle checkout: pull it." >&2; return 1; }
+  git -c safe.directory='*' -C /oracle archive "$commit" | tar -x -C "$WORK/oracle/src"
+  git -c safe.directory='*' -C /oracle log -1 --format='Oracle %h %s' "$commit"
   ORACLE_BUILD_DIR="$WORK/oracle/build" NUGET_PACKAGES=/out/nuget "$WORK/oracle/src/build.sh" linux-x64
   mkdir "$WORK/oracle/debs"; mv "$WORK/oracle/build"/oracle_*.deb "$WORK/oracle/debs/"
   collect "$WORK/oracle/debs"
