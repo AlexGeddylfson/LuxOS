@@ -207,11 +207,47 @@ def list_apps(search=''):
     return result
 
 
-@tool('Opens an app on the desktop.', {'app': {'type': 'string', 'description': 'An id from list_apps.'}},
+def _window_names(app, path):
+    """The names an app's windows go by: its id and the window class its .desktop file gives."""
+    names = {app.lower()}
+    try:
+        with open(path, errors='replace') as file:
+            found = re.search(r'^StartupWMClass=(.+)$', file.read().split('\n[', 1)[0], re.M)
+    except OSError:
+        found = None
+    if found:
+        names.add(found.group(1).strip().lower())
+    return names
+
+
+def _bring_forward(app, path):
+    """Focuses an open window of the app. Its title, or None if none is open (or COSMIC won't say)."""
+    from . import cosmic
+    names = _window_names(app, path)
+    try:
+        open_now = [w for w in cosmic.windows() if w['app'].lower() in names]
+        if not open_now:
+            return None
+        window = next((w for w in open_now if w['active']), None) or next(
+            (w for w in open_now if not w['minimized']), open_now[0])
+        return None if cosmic.activate(window['id']) else (window['title'] or app)
+    except (cosmic.Unavailable, OSError, RuntimeError):
+        return None
+
+
+@tool('Opens an app on the desktop. If it is open already, its window is brought forward and gets the '
+      'keyboard instead, unless new_window is true.',
+      {'app': {'type': 'string', 'description': 'An id from list_apps.'},
+       'new_window': {'type': 'boolean', 'description': 'Open another window even if one is open.'}},
       ['app'], changes=True)
-def open_app(app):
-    if app not in _desktop_files():
+def open_app(app, new_window=False):
+    path = _desktop_files().get(app)
+    if path is None:
         raise ToolError('There is no app {!r}. See list_apps.'.format(app))
+    if not new_window:
+        title = _bring_forward(app, path)
+        if title:
+            return 'It was open already: brought {!r} forward. Keys and typing go to it now.'.format(title)
     run(['gtk-launch', app], timeout=20)
     return 'Opened.'
 

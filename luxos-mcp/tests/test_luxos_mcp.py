@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
-from luxos_mcp import clients, config, desktop, history, registry, server  # noqa: E402
+from luxos_mcp import clients, config, cosmic, desktop, history, registry, server  # noqa: E402
 
 
 def load(name):
@@ -47,6 +47,52 @@ class Home(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w') as file:
             file.write(text)
+
+
+class Apps(Home):
+    def setUp(self):
+        super().setUp()
+        place = self.home + '/.local/share/applications'
+        os.makedirs(place)
+        for app, extra in (('google-chrome', ''), ('steam', 'StartupWMClass=Steam\n')):
+            with open('{}/{}.desktop'.format(place, app), 'w') as file:
+                file.write('[Desktop Entry]\nName={}\n{}[Desktop Action new]\nStartupWMClass=nope\n'.format(app, extra))
+        self.launched, self.focused = [], []
+        for patch in (mock.patch.object(desktop, 'run', lambda command, timeout: self.launched.append(command[1])),
+                      mock.patch.object(desktop, '_desktop_files', lambda: {
+                          n: '{}/{}.desktop'.format(place, n) for n in ('google-chrome', 'steam')}),
+                      mock.patch('luxos_mcp.cosmic.activate', lambda wid: self.focused.append(wid))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def windows(self, *found):
+        patch = mock.patch('luxos_mcp.cosmic.windows', lambda: [dict(
+            {'id': '', 'title': '', 'app': '', 'active': False, 'minimized': False}, **w) for w in found])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_an_open_app_is_brought_forward(self):
+        self.windows({'id': 'a', 'title': 'Old', 'app': 'google-chrome', 'minimized': True},
+                     {'id': 'b', 'title': 'Home / X', 'app': 'google-chrome'}, {'id': 'c', 'app': 'other'})
+        self.assertIn("brought 'Home / X' forward", desktop.open_app('google-chrome'))
+        self.assertEqual((self.focused, self.launched), (['b'], []))
+        self.assertEqual(desktop.open_app('google-chrome', new_window=True), 'Opened.')
+        self.assertEqual(self.launched, ['google-chrome'])
+
+    def test_the_window_class_counts_and_closed_apps_open(self):
+        self.windows({'id': 's', 'title': 'Steam', 'app': 'Steam'})
+        desktop.open_app('steam')
+        self.assertEqual(self.focused, ['s'])
+        self.assertEqual(desktop.open_app('google-chrome'), 'Opened.')
+        self.assertEqual(self.launched, ['google-chrome'])
+
+    def test_without_a_desktop_it_just_opens(self):
+        def gone():
+            raise cosmic.Unavailable('no desktop')
+        with mock.patch('luxos_mcp.cosmic.windows', gone):
+            self.assertEqual(desktop.open_app('google-chrome'), 'Opened.')
+        with self.assertRaises(registry.ToolError):
+            desktop.open_app('nothing')
 
 
 class Protocol(unittest.TestCase):
