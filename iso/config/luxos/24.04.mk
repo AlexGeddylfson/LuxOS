@@ -176,6 +176,9 @@ MAIN_POOL=\
 	python3-evdev \
 	python3-systemd \
 	luxos-driver \
+	ncurses-term \
+	openssh-server \
+	openssh-sftp-server \
 	system76-firmware-daemon \
 	system76-wallpapers \
 	xbacklight

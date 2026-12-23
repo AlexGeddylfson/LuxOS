@@ -8,6 +8,10 @@ public class UserView : AbstractInstallerView {
     private ValidatedEntry confirm_entry;
     private ValidatedEntry pw_entry;
     private Gtk.LevelBar pw_levelbar;
+    private Gtk.CheckButton ssh;
+
+    /** For distinst: it installs SSH, and luxos-firewall lets this network reach it. */
+    private const string SSH_WANTED = "/run/luxos/ssh-wanted";
 
     public Gtk.Stack stack;
     public Gtk.Container password_section;
@@ -68,6 +72,13 @@ public class UserView : AbstractInstallerView {
         password_section.add (confirm_entry);
         password_section.add (confirm_entry_revealer);
 
+        // For those who log in to their computers from others.
+        ssh = new Gtk.CheckButton () { margin_top = 12 };
+        var ssh_text = new Gtk.Label (null) { max_width_chars = 44, wrap = true, xalign = 0 };
+        ssh_text.set_markup (_("<b>Log in from other computers with SSH</b>\n<small>With this account and password, from computers on this network only. You can turn it off later: sudo systemctl disable --now ssh</small>"));
+        ssh.add (ssh_text);
+        password_section.add (ssh);
+
         user_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 3) { valign = Gtk.Align.CENTER };
         user_section.add (user_icon);
         user_section.add (username);
@@ -102,6 +113,7 @@ public class UserView : AbstractInstallerView {
             config.realname = username.get_real_name ();
             config.password = pw_entry.get_text ();
             config.profile_icon = user_icon.icon_path;
+            save_ssh ();
             next_step ();
         });
 
@@ -135,6 +147,20 @@ public class UserView : AbstractInstallerView {
         });
 
         show_all ();
+    }
+
+    private void save_ssh () {
+        // A mistake here isn't worth an installation: SSH can be installed later.
+        try {
+            if (ssh.active) {
+                DirUtils.create_with_parents ("/run/luxos", 0755);
+                FileUtils.set_contents (SSH_WANTED, "yes\n");
+            } else if (FileUtils.test (SSH_WANTED, FileTest.EXISTS)) {
+                FileUtils.remove (SSH_WANTED);
+            }
+        } catch (Error e) {
+            warning ("could not save the SSH choice: %s", e.message);
+        }
     }
 
     private bool check_password () {

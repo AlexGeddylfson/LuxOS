@@ -1,3 +1,9 @@
+luxos-safety (1.2) noble; urgency=medium
+
+  * The firewall lets local networks reach SSH, if it is installed.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 09:10:41 -0500
+
 luxos-safety (1.1) noble; urgency=medium
 
   * luxos-snapshot restore asks which one itself, and leaves the boot loader alone.

@@ -13,6 +13,12 @@ for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
     ufw allow from $net to any port 27040 proto tcp comment 'Steam: games from other computers'
 done
 ufw allow in on virbr0 comment 'Virtual machines'
+# SSH, if it was chosen in the installer (or installed before the first start): also only from those networks.
+if [ -x /usr/sbin/sshd ]; then
+    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+        ufw allow from $net to any port 22 proto tcp comment 'SSH'
+    done
+fi
 ufw --force enable
 mkdir -p /var/lib/luxos
 touch /var/lib/luxos/firewall

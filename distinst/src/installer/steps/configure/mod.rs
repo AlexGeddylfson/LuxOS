@@ -99,6 +99,12 @@ pub fn configure<D: InstallerDiskOps, P: AsRef<Path>, S: AsRef<str>, F: FnMut(i3
         }
     }
 
+    // "Log in from other computers with SSH", on the installer's account page. The package is in
+    // the ISO's pool, so no internet is needed; luxos-firewall opens its port to local networks.
+    if Path::new("/run/luxos/ssh-wanted").exists() {
+        install_pkgs.push("openssh-server");
+    }
+
     let lvm_autodetection = || {
         // Ubuntu's LVM auto-detection doesn't seem to work for activating root volumes.
         info!("applying LVM initramfs autodetect workaround");
