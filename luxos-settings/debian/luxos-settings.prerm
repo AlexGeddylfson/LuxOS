@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ]; then
+    for name in os-release lsb-release issue issue.net legal update-motd.d/10-help-text; do
+        file="/etc/pop-os/$name"
+        if [ -L "$file" ]; then rm "$file"; fi
+        dpkg-divert --quiet --package luxos-settings --remove --rename --divert "$file.pop" "$file"
+    done
+    file=/usr/share/cosmic/com.system76.CosmicAppList/v1/favorites
+    if [ -L "$file" ]; then rm "$file"; fi
+    dpkg-divert --quiet --package luxos-settings --remove --rename --divert "$file.pop" "$file"
+fi
+
+#DEBHELPER#

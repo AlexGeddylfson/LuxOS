@@ -20,7 +20,7 @@ VAPI=ffi/$(PACKAGE).vapi
 
 DEBUG ?= 0
 ifeq (0,$(DEBUG))
-	ARGSD += --release
+	ARGSD += --release --locked
 	RELEASE = release
 endif
 

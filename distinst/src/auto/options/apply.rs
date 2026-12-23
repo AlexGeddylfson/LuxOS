@@ -159,9 +159,9 @@ fn alongside_config(
 
         start = esp_end;
 
-        let recovery_end = start + DEFAULT_RECOVER_SECTORS;
+        let recovery_end = start + recovery_sectors();
         device.add_partition(
-            PartitionBuilder::new(start, recovery_end, Fat32)
+            PartitionBuilder::new(start, recovery_end, Ext4)
                 .mount("/recovery".into())
                 .name("recovery".into()),
         )?;
@@ -422,7 +422,7 @@ fn erase_config(
 
     let start_sector = Sector::Start;
     let boot_sector = Sector::Unit(DEFAULT_ESP_SECTORS);
-    let recovery_sector = Sector::Unit(DEFAULT_ESP_SECTORS + DEFAULT_RECOVER_SECTORS);
+    let recovery_sector = Sector::Unit(DEFAULT_ESP_SECTORS + recovery_sectors());
     let swap_sector = Sector::UnitFromEnd(DEFAULT_SWAP_SECTORS);
     let end_sector = Sector::End;
 
@@ -456,7 +456,7 @@ fn erase_config(
                         let start = device.get_sector(boot_sector);
                         let end = device.get_sector(recovery_sector);
                         device.add_partition(
-                            PartitionBuilder::new(start, end, Fat32)
+                            PartitionBuilder::new(start, end, Ext4)
                                 .name("recovery".into())
                                 .mount("/recovery".into()),
                         )

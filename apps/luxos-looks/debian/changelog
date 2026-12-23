@@ -1,0 +1,14 @@
+luxos-looks (1.2) noble; urgency=medium
+
+  * A button for the Crane bar in every look, and what Crane is doing in the status strip.
+  * The login screen has the first look before anybody has signed in.
+  * The looks open once, after COSMIC's first setup.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:20:00 -0500
+
+luxos-looks (1.1) noble; urgency=medium
+
+  * The first look's wallpaper is the default, also at the login screen.
+  * Mission control, Dragon, Launch, Webcast, Starship, Mars, Blueprint and Starlink.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 20:00:00 -0500

@@ -1,0 +1,12 @@
+// Security updates install themselves, once a day. The rest waits for you.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern { "origin=Ubuntu,archive=noble-security"; };
+// These need a restart to work again, so they aren't changed behind your back.
+Unattended-Upgrade::Package-Blacklist { "nvidia"; "libnvidia"; "linux-"; };
+Unattended-Upgrade::Automatic-Reboot "false";
+// A snapshot before programs are installed or updated, once a day at most.
+DPkg::Pre-Invoke { "if [ -x /usr/bin/luxos-snapshot ]; then /usr/bin/luxos-snapshot before-update || true; fi"; };

@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_install:
+	dh_install
+	install -Dm644 files/apt-preferences debian/luxos-settings/etc/apt/preferences.d/luxos-settings
+	# Updates for Claude Code and gh. The other apps' packages add their own, or come with LuxOS.
+	install -Dm644 -t debian/luxos-settings/etc/apt/sources.list.d files/apt/*.sources
+	install -Dm644 -t debian/luxos-settings/usr/share/keyrings files/apt/*.asc
+	install -Dm644 files/crane.json debian/luxos-settings/etc/crane/config.json

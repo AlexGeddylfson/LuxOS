@@ -1,0 +1,13 @@
+Source: dotool
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13), golang-go, libxkbcommon-dev, scdoc
+Standards-Version: 4.6.2
+Homepage: https://git.sr.ht/~geb/dotool
+
+Package: dotool
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: moves the mouse and types, also on Wayland
+ Reads what to do from its input. Crane uses it to control the screen.

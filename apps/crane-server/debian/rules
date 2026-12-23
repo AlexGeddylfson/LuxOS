@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+P = debian/crane-server
+PLACE = $(P)/usr/lib/crane-server
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_clean:
+
+# With its Python libraries, in a folder of its own.
+override_dh_auto_install:
+	mkdir -p $(PLACE)
+	python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+		--root-user-action=ignore --target $(PLACE) -r requirements.txt
+	rm -rf $(PLACE)/bin
+	cp -r checkout.d/app checkout.d/static $(PLACE)/
+	install -Dm755 crane-server $(P)/usr/bin/crane-server
+	install -Dm644 -t $(P)/usr/lib/systemd/user crane-server.socket crane-server.service
+	mkdir -p $(P)/usr/lib/systemd/user/sockets.target.wants
+	ln -s ../crane-server.socket $(P)/usr/lib/systemd/user/sockets.target.wants/
+
+override_dh_installsystemduser:
+
+override_dh_shlibdeps override_dh_makeshlibs override_dh_strip override_dh_dwz:

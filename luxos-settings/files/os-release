@@ -1,0 +1,12 @@
+NAME="LuxOS"
+VERSION="24.04 LTS"
+ID=luxos
+ID_LIKE="pop ubuntu debian"
+PRETTY_NAME="LuxOS 24.04 LTS"
+VERSION_ID="24.04"
+HOME_URL="https://git.obsrh.life/stephen/LuxOS"
+SUPPORT_URL="https://git.obsrh.life/stephen/LuxOS"
+BUG_REPORT_URL="https://git.obsrh.life/stephen/LuxOS/issues"
+VERSION_CODENAME=noble
+UBUNTU_CODENAME=noble
+LOGO=luxos-logo

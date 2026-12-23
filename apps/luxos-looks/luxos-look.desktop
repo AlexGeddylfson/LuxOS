@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Looks
+Comment=Choose how the desktop looks
+Exec=luxos-look
+Icon=preferences-desktop-theme
+Categories=Settings;
+Keywords=theme;wallpaper;colors;
+StartupWMClass=life.obsrh.luxos.look

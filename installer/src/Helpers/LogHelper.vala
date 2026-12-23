@@ -62,6 +62,6 @@ public class LogHelper : GLib.Object {
             string new_line = "\n" + level_name (level) + ": " + message;
             buffer.insert (ref end_iter, new_line, new_line.length);
             return GLib.Source.REMOVE;
-        });
+        }, Priority.DEFAULT);
     }
 }

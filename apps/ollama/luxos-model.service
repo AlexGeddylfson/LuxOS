@@ -1,0 +1,23 @@
+[Unit]
+Description=The main AI model
+Documentation=file:///etc/luxos/model.conf
+After=network.target nvidia-persistenced.service
+# Until a model is imported there is nothing to run.
+ConditionPathExists=/var/lib/luxos/models/.ready
+
+[Service]
+User=ollama
+Group=ollama
+SupplementaryGroups=video render
+ExecStart=/usr/lib/luxos/luxos-model-run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+OOMScoreAdjust=300
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

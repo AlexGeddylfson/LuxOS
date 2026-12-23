@@ -12,22 +12,24 @@ The ISO build system is responsible for assembling the final live/install image.
 
 ### Key Files
 - **`Makefile`** — Entry point. Orchestrates base image extraction, package installation, overlay mounting, and ISO finalization.
-- **`distro-config/`** — Distribution-specific configuration: release name, version, default packages, and repository sources.
-- **`boot-config/`** — GRUB and syslinux boot configuration for the live environment.
+- **`config/luxos/`** — Default packages and repository sources.
+- **`data/grub/`**, **`data/isolinux/`** — Boot configuration for the live environment.
+- **`scripts/local-repo.sh`** — Offers the packages built from this repository to the image while it's being made.
 
 ### Build Flow
 ```
-Ubuntu base tarball → Extract → Install Pop!\_OS packages → Mount overlay → Apply customizations → Squashfs → ISO image
+debootstrap → chroot (Pop!_OS + LuxOS packages) → live (+ installer) → squashfs → ISO image
+                                               ↘ pool (packages the installer may need)
 ```
 
 ### Customization
-To change the distribution name, version, or default package set, edit files in `distro-config/`. Boot splash and menu behavior lives in `boot-config/`.
+The default packages are in `config/luxos/24.04.mk`, the name and version in `../luxos-settings/files/`, and the live boot menu in `data/grub/`.
 
 ---
 
 ## 2. Installer (`distinst/` + `installer/`)
 
-The installer is a two-component Rust application.
+The installer has two parts.
 
 ### distinst (Backend)
 - Written in Rust. Handles low-level operations: disk detection, partitioning, formatting, package selection, and writing the OS to disk.
@@ -35,7 +37,7 @@ The installer is a two-component Rust application.
 - Key source: `distinst/src/`
 
 ### installer (Frontend)
-- GTK-based Rust application. Provides the graphical installation wizard.
+- GTK 3 application in Vala. Provides the graphical installation wizard.
 - Connects to distinst over D-Bus to execute installation steps.
 - Key source: `installer/src/`
 

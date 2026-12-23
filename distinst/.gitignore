@@ -9,7 +9,8 @@
 /tests/filesystem.squashfs
 /tests/filesystem.manifest-remove
 /tests/loopback.bin
-debian/
+debian/*
+!debian/rules
 !debian/source
 !debian/changelog
 !debian/compat

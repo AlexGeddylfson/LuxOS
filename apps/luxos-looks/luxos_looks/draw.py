@@ -1,0 +1,260 @@
+"""Draws what COSMIC doesn't have: status cards, strips, gauges, tiles and home screens.
+
+Each piece in PIECES says where it goes on the screen and how to draw it. Drawing
+returns the places that react to a click, as (x, y, width, height, what).
+"""
+
+import math
+import time
+
+import cairo
+
+APPS = [('Chrome', 'google-chrome'), ('Oracle', 'oracle'), ('Crane', 'crane-app'), ('Steam', 'steam')]
+
+
+def rgb(color):
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+class Pen:
+    def __init__(self, context, look):
+        self.c, self.look = context, look
+        self.text, self.accent, self.back, self.line = (rgb(look[k]) for k in ('text', 'accent', 'back', 'line'))
+        self.quiet = tuple(a * .6 + b * .4 for a, b in zip(self.text, self.back))
+
+    def say(self, x, y, words, size, color=None, at='left', bold=False, spread=0.0, mono=False):
+        c = self.c
+        c.select_font_face(self.look['mono' if mono else 'font'], cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        c.set_font_size(size)
+        width = c.text_extents(words).x_advance + spread * max(0, len(words) - 1)
+        x -= {'left': 0, 'center': width / 2, 'right': width}[at]
+        c.set_source_rgb(*(color or self.text))
+        if not spread:
+            c.move_to(x, y)
+            c.show_text(words)
+        else:
+            for letter in words:
+                c.move_to(x, y)
+                c.show_text(letter)
+                x += c.text_extents(letter).x_advance + spread
+        return width
+
+    def label(self, x, y, words, at='left', size=11):
+        return self.say(x, y, words.upper(), size, self.quiet, at, spread=1.4)
+
+    def box(self, x, y, w, h, fill=None, line=None, radius=0, alpha=1.0, thick=1):
+        c = self.c
+        if radius:
+            c.new_sub_path()
+            for cx, cy, start in ((x + w - radius, y + radius, -90), (x + w - radius, y + h - radius, 0), (x + radius, y + h - radius, 90), (x + radius, y + radius, 180)):
+                c.arc(cx, cy, radius, math.radians(start), math.radians(start + 90))
+            c.close_path()
+        else:
+            c.rectangle(x, y, w, h)
+        if fill:
+            c.set_source_rgba(*fill, alpha)
+            c.fill_preserve() if line else c.fill()
+        if line:
+            c.set_source_rgb(*line)
+            c.set_line_width(thick)
+            c.stroke()
+
+    def bar(self, x, y, w, share, h=3):
+        self.box(x, y, w, h, self.line)
+        if share:
+            self.box(x, y, w * min(1, share), h, self.accent)
+
+    def rule(self, *points, color=None, thick=1.0):
+        self.c.move_to(*points[0])
+        for point in points[1:]:
+            self.c.line_to(*point)
+        self.c.set_source_rgb(*(color or self.line))
+        self.c.set_line_width(thick)
+        self.c.stroke()
+
+    def arc(self, x, y, radius, start, end, color, thick):
+        self.c.new_sub_path()
+        self.c.arc(x, y, radius, start, end)
+        self.c.set_source_rgb(*color)
+        self.c.set_line_width(thick)
+        self.c.stroke()
+
+
+def number(value, form='{:.0f}', none='--'):
+    return none if value is None else form.format(value)
+
+
+def share(part, whole):
+    return part / whole if part is not None and whole else 0
+
+
+def mode(data):
+    return 'Gaming' if data.get('mode') == 'gaming' else 'AI'
+
+
+def model(data):
+    return data.get('model') or ('Unloaded' if data.get('mode') == 'gaming' else 'None loaded')
+
+
+def crane(data):
+    return {'idle': 'Ready', 'working': 'Working', 'waiting': 'Needs you'}.get(data.get('crane'), 'Offline')
+
+
+def fit(words, most):
+    return words if len(words) <= most else words[:most - 1] + '…'
+
+
+def card(pen, w, h, data):
+    pen.box(.5, .5, w - 1, h - 1, pen.back, pen.line, min(16, pen.look['corners'][2] or 0), .88)
+    x, y, width = 20, 32, w - 40
+    pen.label(x, y, 'Graphics memory')
+    used = pen.say(x, y + 32, number(data.get('vram'), '{:.1f}'), 30)
+    pen.say(x + used + 6, y + 32, 'of {} GB'.format(number(data.get('vram_total'))), 14, pen.quiet)
+    pen.bar(x, y + 44, width, share(data.get('vram'), data.get('vram_total')))
+    pen.label(x, y + 76, 'Model')
+    pen.say(x, y + 98, fit(model(data), 24), 16)
+    pen.label(x, y + 130, 'GPU')
+    pen.say(x, y + 156, number(data.get('gpu_temp'), '{:.0f}°'), 22)
+    pen.label(x + width / 2, y + 130, 'CPU')
+    pen.say(x + width / 2, y + 156, number(data.get('cpu'), '{:.0f}%'), 22)
+    pen.rule((x, y + 174), (x + width, y + 174))
+    pen.label(x, y + 200, 'Mode')
+    pen.say(x + width, y + 201, mode(data), 16, pen.accent, 'right', True)
+    return [(0, h - 56, w, 56, 'mode')]
+
+
+def strip(pen, w, h, data):
+    pen.box(0, 0, w, h, pen.back)
+    x, spots = 14, []
+    for name, value, color, what in (
+            ('Mode', mode(data), pen.accent, 'mode'), ('Crane', crane(data), pen.accent if data.get('crane') in ('working', 'waiting') else None, 'crane'),
+            ('Model', fit(model(data), 22), None, None),
+            ('VRAM', '{} / {}'.format(number(data.get('vram'), '{:.1f}'), number(data.get('vram_total'))), None, None),
+            ('GPU', number(data.get('gpu_temp'), '{:.0f}°'), None, None), ('Load', number(data.get('gpu'), '{:.0f}%'), None, None),
+            ('CPU', number(data.get('cpu'), '{:.0f}%'), None, None), ('RAM', number(data.get('ram'), '{:.0f} GB'), None, None)):
+        width = max(pen.label(x, h / 2 - 4, name, size=9), pen.say(x, h / 2 + 11, value, 14, color))
+        if what:
+            spots.append((x - 14, 0, width + 28, h, what))
+        x += width + 26
+    return spots
+
+
+def gauge(pen, x, y, r, part, value, name):
+    pen.arc(x, y, r, math.pi, 2 * math.pi, pen.line, 5)
+    if part:
+        pen.arc(x, y, r, math.pi, math.pi * (1 + min(1, part)), pen.accent, 5)
+    pen.say(x, y - 6, value, 24, at='center', bold=True)
+    pen.label(x, y + 16, name, 'center', 10)
+
+
+def telemetry(pen, w, h, data):
+    c = pen.c
+    fade = cairo.LinearGradient(0, 0, 0, h)
+    fade.add_color_stop_rgba(0, *pen.back, .55)
+    fade.add_color_stop_rgba(.5, *pen.back, .95)
+    c.set_source(fade)
+    c.paint()
+    y, r = h - 34, 46
+    gap = min(130, (w / 2 - 170) / 2)
+    gauge(pen, 40 + r, y, r, share(data.get('vram'), data.get('vram_total')), number(data.get('vram'), '{:.1f}'), 'VRAM GB')
+    gauge(pen, 40 + r + gap, y, r, share(data.get('gpu_temp'), 100), number(data.get('gpu_temp'), '{:.0f}°'), 'GPU')
+    gauge(pen, w - 40 - r - gap, y, r, share(data.get('cpu'), 100), number(data.get('cpu')), 'CPU %')
+    gauge(pen, w - 40 - r, y, r, share(data.get('ram'), data.get('ram_total')), number(data.get('ram')), 'RAM GB')
+    mid, half = w / 2, min(260, w / 2 - 330 if w > 1100 else 110)
+    pen.say(mid, h - 66, time.strftime('%H:%M:%S'), 34, at='center', bold=True)
+    pen.rule((mid - half, h - 46), (mid + half, h - 46), thick=2)
+    # The day as a flight: midnight to midnight.
+    now = time.localtime()
+    at = mid - half + 2 * half * (now.tm_hour * 60 + now.tm_min) / 1440
+    pen.rule((mid - half, h - 46), (at, h - 46), color=pen.accent, thick=2)
+    for i in range(5):
+        spot = mid - half + half * i / 2
+        pen.arc(spot, h - 46, 4, 0, 7, pen.accent if spot <= at else pen.line, 2)
+    pen.label(mid, h - 18, '{} mode   {}'.format(mode(data), fit(model(data), 24)), 'center')
+    return [(mid - half, h - 110, 2 * half, 110, 'mode')]
+
+
+def home(pen, w, h, data):
+    left, y, spots = w * .06, h * .40, []
+    pen.say(left, y, time.strftime('%H:%M'), 112, bold=True)
+    pen.say(left + 4, y + 40, time.strftime('%A, %B ') + str(time.localtime().tm_mday), 22, pen.quiet)
+    pen.box(left + 4, y + 84, 220, 50, None, pen.text, thick=2)
+    pen.say(left + 114, y + 115, 'OPEN LAUNCHER', 14, at='center', bold=True, spread=2)
+    spots.append((left + 4, y + 84, 220, 50, 'launcher'))
+    x, base = left + 4, h - 56
+    for name, app in APPS:
+        width = pen.say(x, base, name.upper(), 15, spread=2)
+        spots.append((x - 12, base - 28, width + 24, 44, 'app:' + app))
+        x += width + 44
+    width = pen.say(w - left, base, '{} MODE   {}'.format(mode(data).upper(), fit(model(data), 24)), 14, pen.quiet, 'right', spread=1.4)
+    spots.append((w - left - width - 12, base - 28, width + 24, 44, 'mode'))
+    return spots
+
+
+def tiles(pen, w, h, data):
+    unit = min(230, (w - 160) / 5, (h - 160) / 3.2)
+    gap, x, y, spots = 10, 80, h * .16, []
+    steel, light, dark, ink = (rgb(k) for k in ('#a9b0b6', '#d5dade', '#3c4247', '#111111'))
+    white = (1, 1, 1)
+    plan = [(0, 0, 2, 'Chrome', 'app:google-chrome', steel, ink), (2, 0, 1, 'Oracle', 'app:oracle', light, ink), (3, 0, 1, 'Steam', 'app:steam', dark, white),
+            (0, 1, 1, 'Crane', 'app:crane-app', dark, white), (1, 1, 1, 'Terminal', 'app:com.system76.CosmicTerm', light, ink), (2, 1, 2, None, 'mode', rgb('#16181a'), white)]
+    for column, row, wide, name, what, fill, color in plan:
+        tx, ty, tw = x + column * (unit + gap), y + row * (unit + gap), wide * unit + (wide - 1) * gap
+        pen.box(tx, ty, tw, unit, fill)
+        if name:
+            pen.say(tx + 18, ty + 40, name.upper(), 25 if wide == 2 else 20, color, bold=True, spread=1)
+        else:
+            pen.say(tx + 18, ty + 38, '{} MODE'.format(mode(data).upper()), 20, color, bold=True, spread=1)
+            pen.say(tx + 18, ty + 64, fit(model(data), 30), 15, steel)
+            pen.say(tx + 18, ty + unit - 34, '{} GB'.format(number(data.get('vram'), '{:.1f}')), 30, color, bold=True)
+            pen.say(tx + tw - 18, ty + unit - 34, 'GPU ' + number(data.get('gpu_temp'), '{:.0f}°'), 18, steel, 'right')
+            pen.box(tx + 18, ty + unit - 22, tw - 36, 6, dark)
+            pen.box(tx + 18, ty + unit - 22, (tw - 36) * min(1, share(data.get('vram'), data.get('vram_total'))), 6, light)
+        spots.append((tx, ty, tw, unit, what))
+    return spots
+
+
+def clock(pen, w, h, data):
+    pen.say(w / 2, h - 64, time.strftime('%H:%M'), 120, at='center')
+    pen.say(w / 2, h - 18, time.strftime('%A, %B ') + str(time.localtime().tm_mday), 22, pen.quiet, 'center')
+    return []
+
+
+def dial(pen, w, h, data):
+    x, y, r = w / 2, h / 2 - 34, w * .34
+    pen.box(.5, .5, w - 1, h - 1, None, pen.text)
+    pen.arc(x, y, r, 0, 7, pen.line, 1)
+    pen.arc(x, y, r * .72, 0, 7, pen.line, 1)
+    part = share(data.get('vram'), data.get('vram_total'))
+    if part:
+        pen.arc(x, y, r * .86, -math.pi / 2, -math.pi / 2 + 2 * math.pi * min(1, part), pen.accent, r * .12)
+    for i in range(36):
+        a, long = math.radians(i * 10), 10 if i % 9 == 0 else 5
+        pen.rule((x + r * math.cos(a), y + r * math.sin(a)), (x + (r + long) * math.cos(a), y + (r + long) * math.sin(a)))
+    pen.c.set_dash([8, 5])
+    pen.rule((12, y), (x - r * .66, y))
+    pen.rule((x + r * .66, y), (w - 12, y))
+    pen.c.set_dash([])
+    pen.say(x, y + 8, number(100 * part if part else None, '{:.0f}%'), 26, at='center')
+    pen.label(x, y + 28, 'VRAM', 'center', 10)
+    pen.rule((0, h - 86), (w, h - 86), color=pen.text)
+    pen.rule((w / 2, h - 86), (w / 2, h), color=pen.text)
+    pen.rule((0, h - 43), (w, h - 43), color=pen.text)
+    for column, row, name, value in ((0, 0, 'Mode', mode(data)), (1, 0, 'Model', fit(model(data), 13)), (0, 1, 'GPU', number(data.get('gpu_temp'), '{:.0f}°')), (1, 1, 'CPU', number(data.get('cpu'), '{:.0f}%'))):
+        px, py = column * w / 2 + 10, h - 86 + row * 43
+        pen.label(px, py + 15, name, size=9)
+        pen.say(px, py + 34, value, 14)
+    return [(0, h - 86, w / 2, 43, 'mode')]
+
+
+# layer, edges, width, height (0: the whole side), margins (top, right, bottom, left), room kept free, how to draw
+PIECES = {
+    'card': ('bottom', 'top right', 240, 250, (24, 24, 0, 0), 0, card),
+    # On COSMIC's top bar, which is empty there.
+    'strip': ('top', 'top left', 760, 40, (0, 0, 0, 0), -1, strip),
+    'telemetry': ('top', 'bottom left right', 0, 118, (0, 0, 0, 0), 118, telemetry),
+    'home': ('bottom', 'top bottom left right', 0, 0, (0, 0, 0, 0), -1, home),
+    'tiles': ('bottom', 'top bottom left right', 0, 0, (0, 0, 0, 0), -1, tiles),
+    'clock': ('bottom', 'top', 700, 210, (80, 0, 0, 0), 0, clock),
+    'dial': ('bottom', 'top right', 280, 390, (32, 32, 0, 0), 0, dial),
+}

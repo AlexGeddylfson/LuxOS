@@ -1,3 +1,9 @@
+luxos-grub-theme (2.1.0) noble; urgency=medium
+
+  * LuxOS's own logo and colors.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 22:50:00 -0500
+
 luxos-grub-theme (2.0.0) noble; urgency=medium
 
   * Rebranded from pop-grub-theme to luxos-grub-theme

@@ -1,0 +1,44 @@
+#!/usr/bin/python3 -I
+"""Gives the first look to people who have never signed in, before the login screen starts: it shows
+each person's own look, and has COSMIC's for whoever has none. luxos-look-login.service runs it."""
+
+import glob
+import os
+import pwd
+import subprocess
+import sys
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_looks.looks import DEFAULT  # noqa: E402
+
+STATE = '.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers'
+
+
+def screens():
+    """What is connected, as COSMIC calls it: card1-DP-1 is DP-1."""
+    found = []
+    for path in glob.glob('/sys/class/drm/card*-*/status'):
+        with open(path) as file:
+            if file.read().strip() != 'disconnected':
+                found.append(os.path.basename(os.path.dirname(path)).split('-', 1)[1])
+    return sorted(found)
+
+
+def main():
+    for person in pwd.getpwall():
+        home = person.pw_dir
+        if not 1000 <= person.pw_uid < 60000 or not os.path.isdir(home) or os.path.exists(home + '/.config/luxos/look'):
+            continue
+        # All of it with that person's own rights: the folder is theirs.
+        run = dict(user=person.pw_uid, group=person.pw_gid, extra_groups=[], cwd='/', timeout=60,
+                   env={'HOME': home, 'USER': person.pw_name, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'})
+        paper = '/usr/share/luxos/looks/{}/wallpaper.png'.format(DEFAULT)
+        state = '[\n{}]'.format(''.join('    ("{}", Path("{}")),\n'.format(screen, paper) for screen in screens()))
+        try:
+            subprocess.run(['luxos-look', 'first-run'], check=True, **run)
+            subprocess.run(['sh', '-c', '[ -e "$1" ] || { mkdir -p "${1%/*}" && printf %s "$2" > "$1"; }', 'sh', os.path.join(home, STATE), state], check=True, **run)
+        except (OSError, subprocess.SubprocessError) as problem:
+            print(person.pw_name, problem, file=sys.stderr)
+
+
+main()

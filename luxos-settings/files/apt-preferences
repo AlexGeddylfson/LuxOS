@@ -1,0 +1,9 @@
+# LuxOS builds these itself. Pop's settings give Pop's repository a priority high
+# enough to replace them with its own, so its copies are ruled out here.
+Package: pop-gtk-theme pop-gnome-shell-theme pop-sound-theme
+Pin: release o=pop-os-release
+Pin-Priority: -1
+
+Package: pop-plymouth-theme plymouth-theme-pop-basic system76-driver system76-driver-nvidia
+Pin: release o=pop-os-release
+Pin-Priority: -1

@@ -1,0 +1,13 @@
+crane-server (0.1.0+luxos2) noble; urgency=medium
+
+  * Say what its license is: MIT.
+  * Not for the login screen, which kept the port from the person signing in.
+  * Start with the AI model from LuxOS's Extras, if there is one.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:55:00 -0500
+
+crane-server (0.1.0+luxos1) noble; urgency=medium
+
+  * First LuxOS package.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 19:30:00 -0500

@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+
+export GETTEXT_SYSTEM = 1
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+
+# The version of Rust is set by rust-toolchain.toml. Crates are downloaded, and
+# checked against Cargo.lock.
+override_dh_auto_build:
+	make all prefix=/usr
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	dh_auto_install -- prefix=/usr

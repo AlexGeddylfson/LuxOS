@@ -12,6 +12,9 @@ ISO_NAME?=$(DISTRO_CODE)_$(DISTRO_VERSION)_$(DISTRO_ARCH)
 
 GPG_NAME?=`id -un`
 
+# Packages built from this repository, see build-tools/build-packages.sh
+LOCAL_REPO?=/out/repo
+
 PROPOSED?=0
 NVIDIA?=0
 HP?=0

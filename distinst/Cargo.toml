@@ -59,7 +59,7 @@ sys-mount = "1.2.1"
 tempdir = "0.3.7"
 bitflags = "1.2.1"
 err-derive = "0.3"
-apt-cli-wrappers = { git = "https://github.com/luxos/apt-cli-wrappers" }
+apt-cli-wrappers = { git = "https://github.com/pop-os/apt-cli-wrappers" }
 systemd-boot-conf = "0.2.1"
 derive_more = "0.99.5"
 anyhow = "1.0.28"

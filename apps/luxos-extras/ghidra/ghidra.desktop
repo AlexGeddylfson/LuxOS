@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ghidra
+Comment=Take programs apart to see how they work
+Exec=ghidra
+Icon=/var/lib/luxos/extras/ghidra/ghidra/docs/images/GHIDRA_1.png
+Categories=Development;
+StartupWMClass=ghidra-Ghidra

@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""The Crane server of this computer, for one person. crane-server.socket starts it when something
+connects to http://localhost:8888, and keeps it from everybody else: see CRANE_* in Crane's README."""
+
+import json
+import os
+import sys
+
+PLACE = os.environ.get('CRANE_SERVER_PLACE', '/usr/lib/crane-server')
+PORT = 8888
+
+
+def folder(name, usual, last):
+    return os.path.join(os.environ.get(name) or os.path.expanduser(usual), 'crane', last).rstrip('/')
+
+
+def main():
+    if os.environ.get('LISTEN_FDS') != '1':
+        print('Start it with: systemctl --user start crane-server.socket', file=sys.stderr)
+        return 1
+    os.umask(0o077)
+    data = folder('XDG_DATA_HOME', '~/.local/share', 'server')
+    # LuxOS's main model if there is one (luxos-model), else what Ollama has.
+    main_model = os.path.exists('/var/lib/luxos/models/.ready')
+    model = 'http://127.0.0.1:1234/v1' if main_model else 'http://127.0.0.1:11434/v1'
+    for name, value in (('LLM_URL', model), ('CRANE_DATA_DIR', data), ('CRANE_WORKSPACE', os.path.join(data, 'workspace')),
+                        ('CRANE_CACHE_DIR', folder('XDG_CACHE_HOME', '~/.cache', 'server')), ('LOCALCODE_LOG_DIR', folder('XDG_STATE_HOME', '~/.local/state', 'logs')),
+                        ('CRANE_KEY_FILE', folder('XDG_STATE_HOME', '~/.local/state', 'key')), ('CRANE_HOSTS', 'localhost,127.0.0.1')):
+        os.environ.setdefault(name, value)
+    if not main_model and os.path.exists('/var/lib/luxos/extras/model'):  # chosen in LuxOS's Extras
+        with open('/var/lib/luxos/extras/model') as file:
+            os.environ.setdefault('LLM_MODEL', file.read().strip())
+    settings = os.path.join(os.environ['CRANE_DATA_DIR'], 'settings.json')
+    if not os.path.exists(settings):  # no second model until the person chooses one
+        os.makedirs(os.path.dirname(settings), exist_ok=True)
+        with open(settings, 'w') as file:
+            json.dump({'small_model': '', 'consultant_model': '', 'crane_public_url': 'http://localhost:%d' % PORT}, file, indent=2)
+    os.chdir(PLACE)
+    sys.path.insert(0, PLACE)
+    import uvicorn
+    uvicorn.run('app.main:app', fd=3, log_level='warning')
+    return 0
+
+
+sys.exit(main())

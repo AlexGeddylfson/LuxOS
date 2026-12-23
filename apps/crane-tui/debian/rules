@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+PLACE = debian/crane-tui/usr/lib/crane-tui
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_clean:
+
+# With its Python libraries, in a folder of its own: Ubuntu's are too old for it.
+override_dh_auto_install:
+	mkdir -p $(PLACE)
+	python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps \
+		--no-build-isolation --root-user-action=ignore --target $(PLACE) -r requirements.txt
+	rm -rf $(PLACE)/bin
+	cp -r checkout.d/crane $(PLACE)/
+	install -Dm755 crane debian/crane-tui/usr/bin/crane
+	# Fails if a library is missing or doesn't fit this Python.
+	cd $(PLACE) && PYTHONDONTWRITEBYTECODE=1 python3 -c "import crane.__main__"
+
+override_dh_shlibdeps override_dh_makeshlibs override_dh_strip override_dh_dwz:

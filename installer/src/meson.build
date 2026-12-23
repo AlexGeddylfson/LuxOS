@@ -21,6 +21,7 @@ vala_files = [
     'Views/EncryptedPartitionView.vala',
     'Views/EncryptView.vala',
     'Views/ErrorView.vala',
+    'Views/ExtrasView.vala',
     'Views/KeyboardLayoutView.vala',
     'Views/LanguageView.vala',
     'Views/OptionsView.vala',

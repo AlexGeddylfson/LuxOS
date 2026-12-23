@@ -1,0 +1,27 @@
+#!/usr/bin/make -f
+
+# Its tests look for their files where they were built.
+export DEB_BUILD_MAINT_OPTIONS = reproducible=-fixfilepath,-fixdebugpath
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir upstream && tar -x -f dl/v0.3.2.tar.gz -C upstream --strip-components=1
+	# Ubuntu 24.04's Poppler can't say why signing failed, and its qpdf isn't const.
+	sed -i '/using SR = /,/^        }$$/c\        return {false, false, tr("signing failed")};' upstream/src/signer.cpp
+	sed -i '/tr("signing failed")};/{n;d}' upstream/src/signer.cpp
+	python3 without-reasons.py upstream/src/i18n/*.json
+	sed -i 's/const auto rotate = page/auto rotate = page/' upstream/src/stamper.cpp
+	sed -i -e 's/validateAsync(.*ValidateOptions()).first/validate(Poppler::FormFieldSignature::ValidateOptions())/' -e '/signature.validateResult();/d' upstream/tests/signed_tests.cpp
+	cmake -S upstream -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+
+override_dh_auto_build:
+	cmake --build build -j4
+
+override_dh_auto_test:
+	mkdir -p -m 700 run && cd build && XDG_RUNTIME_DIR=$(CURDIR)/run ctest --output-on-failure
+
+override_dh_auto_install:
+	DESTDIR=$(CURDIR)/debian/signed cmake --install build
+	test -x debian/signed/usr/bin/signed || { install -Dm755 build/signed debian/signed/usr/bin/signed; find upstream -name '*.desktop' -exec install -Dm644 -t debian/signed/usr/share/applications {} +; }

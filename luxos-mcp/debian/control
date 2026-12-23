@@ -12,9 +12,12 @@ Homepage: https://git.obsrh.life/stephen/LuxOS
 
 Package: luxos-mcp
 Architecture: all
-Depends: luxos-driver, ${python3:Depends}, ${misc:Depends}
-Description: MCP server exposing LuxOS system information to AI agents
- luxos-mcp is a Model Context Protocol (MCP) server that exposes read-only
- LuxOS system information (hardware, power, firmware status, and related
- diagnostics) over stdio so that AI agents and LLM-based tools can query the
- state of a LuxOS computer.
+Depends: ${python3:Depends}, ${misc:Depends}, pkexec, libnotify-bin
+Recommends: ollama, flatpak, cosmic-screenshot, libgtk-3-bin
+Description: lets AI agents manage and customize LuxOS
+ luxos-mcp is a Model Context Protocol (MCP) server with which AI agents on
+ this computer can look after it: programs, services, logs, settings and the
+ COSMIC desktop. Changes to the system ask the person for their password, and
+ changes to settings can be undone.
+ .
+ It includes luxos-mode, which frees the graphics card of AI models for games.

@@ -1,3 +1,15 @@
+luxos-plymouth-theme (3.0.0+lux2) noble; urgency=medium
+
+  * LuxOS's own logo and colors.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 22:50:00 -0500
+
+luxos-plymouth-theme (3.0.0+lux1) noble; urgency=medium
+
+  * Take the place of Pop's splash theme.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+
 luxos-plymouth-theme (3.0.0) noble; urgency=medium
 
   * Rebranded from pop-plymouth-theme to luxos-plymouth-theme

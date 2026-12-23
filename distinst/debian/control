@@ -1,0 +1,60 @@
+Source: distinst
+Section: admin
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends:
+  debhelper (>=9),
+  cargo | rustup,
+  clang,
+  gettext,
+  libclang-dev,
+  libdbus-1-dev,
+  libparted-dev
+Standards-Version: 4.1.1
+Homepage: https://git.obsrh.life/stephen/LuxOS
+
+Package: distinst
+Architecture: linux-any
+Depends:
+  libdistinst (= ${binary:Version}),
+  ${misc:Depends},
+  ${shlibs:Depends}
+Description: Distribution Installer CLI
+
+Package: libdistinst
+Architecture: linux-any
+Depends:
+  apt,
+  btrfs-progs,
+  coreutils,
+  cryptsetup,
+  dmsetup,
+  dosfstools,
+  e2fsprogs,
+  f2fs-tools,
+  fatresize,
+  gettext,
+  grub2-common,
+  iso-codes,
+  kpartx,
+  libparted-fs-resize0t64 | libparted-fs-resize0,
+  locales,
+  lvm2,
+  mount,
+  ntfs-3g,
+  parted,
+  rsync,
+  squashfs-tools,
+  systemd-container,
+  util-linux,
+  xfsprogs,
+  ${misc:Depends},
+  ${shlibs:Depends}
+Description: Distribution Installer Library
+
+Package: libdistinst-dev
+Architecture: linux-any
+Depends:
+  libdistinst (= ${binary:Version}),
+  ${misc:Depends}
+Description: Distribution Installer Development Files

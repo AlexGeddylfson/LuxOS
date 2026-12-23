@@ -1,0 +1,9 @@
+[Unit]
+Description=Look whether LuxOS's own updates are there
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

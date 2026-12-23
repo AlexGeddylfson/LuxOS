@@ -50,7 +50,7 @@ checksum = "afddf7f520a80dbf76e6f50a35bca42a2331ef227a28b3b6dc5c2e2338d114b1"
 [[package]]
 name = "apt-cli-wrappers"
 version = "0.1.0"
-source = "git+https://github.com/luxos/apt-cli-wrappers#8eb24ae0fc14c6c116bca28dca30261a8b4e01f7"
+source = "git+https://github.com/pop-os/apt-cli-wrappers#8eb24ae0fc14c6c116bca28dca30261a8b4e01f7"
 dependencies = [
  "exit-status-ext",
  "libc",
@@ -673,7 +673,7 @@ dependencies = [
 [[package]]
 name = "exit-status-ext"
 version = "0.1.0"
-source = "git+https://github.com/luxos/exit-status-ext#467007352e1e1869b9888fc195a35f9b2ad1ba48"
+source = "git+https://github.com/pop-os/exit-status-ext#467007352e1e1869b9888fc195a35f9b2ad1ba48"
 
 [[package]]
 name = "failure"

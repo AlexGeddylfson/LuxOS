@@ -1,15 +1,15 @@
 Package: *
-Pin: release o=luxos-release
+Pin: release o=pop-os-release
 Pin-Priority: 1001
 
 Package: *
-Pin: release o=luxos-staging-master
+Pin: release o=pop-os-staging-master
 Pin-Priority: 1001
 
 Package: *
-Pin: release o=LP-PPA-luxos-pop
+Pin: release o=LP-PPA-system76-pop
 Pin-Priority: 1001
 
 Package: *
-Pin: release o=LP-PPA-luxos-proposed
+Pin: release o=LP-PPA-system76-proposed
 Pin-Priority: 1001

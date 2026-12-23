@@ -1,0 +1,4 @@
+{
+  "server_url": "http://localhost:8888",
+  "mcp_servers": { "luxos": { "command": "/usr/bin/luxos-mcp" } }
+}

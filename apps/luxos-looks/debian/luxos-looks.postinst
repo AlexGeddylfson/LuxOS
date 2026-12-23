@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+# The wallpaper of the first look instead of COSMIC's: the login screen shows
+# it, and a new person's desktop until the look is there.
+if [ "$1" = configure ]; then
+    for part in CosmicBackground CosmicBackground.Dark CosmicBackground.Light; do
+        file="/usr/share/cosmic/com.system76.$part/v1/all"
+        mkdir -p "${file%/*}"
+        dpkg-divert --quiet --package luxos-looks --add --rename --divert "$file.cosmic" "$file"
+        ln -sfn /usr/lib/luxos/first-wallpaper "$file"
+    done
+fi
+
+#DEBHELPER#

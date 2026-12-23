@@ -206,6 +206,12 @@ impl<'a> ChrootConfigurator<'a> {
             }
 
             command.arg(user).run()?;
+
+            // For virtual machines without a password each time, where they're installed.
+            let groups = fs::read_to_string(self.chroot.path.join("etc/group")).unwrap_or_default();
+            if groups.lines().any(|line| line.starts_with("libvirt:")) {
+                self.chroot.command("usermod", &["-aG", "libvirt", user]).run()?;
+            }
         }
 
         // Set the password for the newly-created user.
@@ -244,7 +250,7 @@ impl<'a> ChrootConfigurator<'a> {
         
         // Create a config for COSMIC if cosmic-comp is installed.
         if Path::new("/bin/cosmic-comp").exists() {
-            let config_path = ["home/", user, "/.config/cosmic/com.luxos.CosmicComp/v1/xkb_config"].concat();
+            let config_path = ["home/", user, "/.config/cosmic/com.system76.CosmicComp/v1/xkb_config"].concat();
             set_cosmic_xkb_config(config, self.chroot.path.join(config_path))?;
         }
 
@@ -334,7 +340,7 @@ impl<'a> ChrootConfigurator<'a> {
         
         // Create a config for COSMIC if cosmic-comp is installed.
         if Path::new("/bin/cosmic-comp").exists() {
-            set_cosmic_xkb_config(config, self.chroot.path.join("etc/cosmic/com.luxos.CosmicComp/v1/xkb_config"))?;
+            set_cosmic_xkb_config(config, self.chroot.path.join("etc/cosmic/com.system76.CosmicComp/v1/xkb_config"))?;
         }
 
         // This used to use localectl set-x11-keymap, but that doesn't work on some

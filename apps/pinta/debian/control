@@ -1,0 +1,12 @@
+Source: pinta
+Section: graphics
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13), dotnet-sdk-10.0, autotools-dev, intltool, pkgconf, gettext
+Standards-Version: 4.6.2
+
+Package: pinta
+Architecture: all
+Depends: ${misc:Depends}, dotnet-runtime-10.0, libgtk-3-0t64
+Description: simple drawing and photo editing
+ The last version for GTK 3. Later ones need a newer GTK 4 than this system has.

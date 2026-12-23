@@ -1,0 +1,12 @@
+Source: luxos-webapps
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: luxos-webapps
+Architecture: all
+Depends: ${misc:Depends}, google-chrome-stable
+Description: websites as apps
+ YouTube, X, and Google Maps, Messages and Photos, in windows of their own.

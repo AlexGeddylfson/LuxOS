@@ -1,0 +1,5 @@
+#!/bin/sh
+
+echo
+echo " * Homepage: https://git.obsrh.life/stephen/LuxOS"
+echo

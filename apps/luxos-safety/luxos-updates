@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -I
+"""Turns the source of LuxOS's own updates on when there is something in it, and off when there isn't:
+apt takes an empty source for a mistake, and then no update works. luxos-updates.timer runs this."""
+
+import re
+import sys
+import urllib.error
+import urllib.request
+
+FILE = '/etc/apt/sources.list.d/luxos.sources'
+
+
+def main():
+    with open(FILE) as file:
+        text = file.read()
+    found = dict(re.findall(r'^(\w+): (.*)$', text, re.M))
+    ask = urllib.request.Request('{}/dists/{}/InRelease'.format(found['URIs'], found['Suites']), headers={'User-Agent': 'luxos-updates'})
+    try:
+        urllib.request.urlopen(ask, timeout=30).close()
+        there = 'yes'
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            return 0
+        there = 'no'
+    except OSError:  # no internet: apt only warns about that
+        return 0
+    if found['Enabled'] != there:
+        with open(FILE, 'w') as file:
+            file.write(re.sub(r'^Enabled: .*$', 'Enabled: ' + there, text, flags=re.M))
+        print("LuxOS's own updates:", 'on' if there == 'yes' else 'off, there is nothing yet')
+    return 0
+
+
+sys.exit(main())

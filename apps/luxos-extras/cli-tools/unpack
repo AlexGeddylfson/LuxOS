@@ -1,0 +1,20 @@
+#!/bin/sh
+# From the downloads in $1, the folder $2 with "bin", which luxos-extras links to.
+set -e
+mkdir -p "$2/bin" "$2/node" "$2/nvim" "$2/x"
+for f in "$1"/lazygit* "$1"/lazydocker* "$1"/starship* "$1"/eza* "$1"/opencode* "$1"/codex*; do
+    tar -x -f "$f" -C "$2/x" --no-same-owner
+done
+tar -x -f "$1"/uv-*.tar.gz -C "$2/x" --strip-components=1 --no-same-owner
+mv "$2/x/codex-x86_64-unknown-linux-musl" "$2/x/codex"
+for f in lazygit lazydocker starship eza opencode uv uvx codex; do install -m755 "$2/x/$f" "$2/bin/$f"; done
+rm -rf "$2/x"
+tar -x -f "$1"/nvim-*.tar.gz -C "$2/nvim" --strip-components=1 --no-same-owner
+tar -x -f "$1"/node-*.tar.xz -C "$2/node" --strip-components=1 --no-same-owner
+ln -s ../nvim/bin/nvim "$2/bin/nvim"
+for f in node npm npx; do ln -s "../node/bin/$f" "$2/bin/$f"; done
+# "npm install -g" goes to the person's own folder, not here.
+echo 'prefix=${HOME}/.local' > "$2/node/lib/node_modules/npm/npmrc"
+# Ubuntu gives these other names.
+ln -s /usr/bin/batcat "$2/bin/bat"
+ln -s /usr/bin/fdfind "$2/bin/fd"

@@ -1,0 +1,40 @@
+#!/bin/sh
+# Android's SDK, to build Android apps with Flutter or Gradle.
+#   luxos-android setup          download it to ~/Android/Sdk; asks about Google's license
+#   luxos-android use FOLDER     use one that is already there, such as on another drive
+set -e
+sum=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
+url=https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+settings="$HOME/.config/environment.d/60-android.conf"
+
+use() {
+    [ -d "$1/platforms" ] || [ -d "$1/cmdline-tools" ] || { echo "$1 is not an Android SDK." >&2; exit 1; }
+    mkdir -p "${settings%/*}"
+    printf 'ANDROID_HOME="%s"\n' "$1" > "$settings"
+    if [ -x "$HOME/.local/share/flutter/bin/flutter" ] || command -v flutter >/dev/null; then
+        flutter config --android-sdk "$1" --jdk-dir /usr/lib/jvm/java-17-openjdk-amd64 >/dev/null
+    fi
+    echo "Using $1. Programs you start after signing in again know it too."
+}
+
+case "$1" in
+setup)
+    sdk="$HOME/Android/Sdk"
+    export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+    if [ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then
+        new="$(mktemp -d)"; trap 'rm -rf "$new"' EXIT
+        curl -fL --progress-bar "$url" -o "$new/tools.zip"
+        echo "$sum  $new/tools.zip" | sha256sum -c --quiet
+        unzip -q "$new/tools.zip" -d "$new"
+        mkdir -p "$sdk/cmdline-tools"
+        mv -T "$new/cmdline-tools" "$sdk/cmdline-tools/latest"
+    fi
+    "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses
+    "$sdk/cmdline-tools/latest/bin/sdkmanager" platform-tools 'platforms;android-36' 'build-tools;36.0.0'
+    use "$sdk" ;;
+use)
+    [ -n "$2" ] || { echo "Which folder?" >&2; exit 2; }
+    use "$(realpath "$2")" ;;
+*)
+    sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

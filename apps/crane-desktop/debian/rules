@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+PLACE = debian/crane-desktop/usr/lib/crane-desktop
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_clean:
+
+# With its Python libraries, in a folder of its own: Ubuntu's are too old for it.
+override_dh_auto_install:
+	mkdir -p $(PLACE)
+	python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps \
+		--no-build-isolation --root-user-action=ignore --target $(PLACE) -r requirements.txt
+	rm -rf $(PLACE)/bin
+	cp -r checkout.d/crane_app $(PLACE)/
+	install -Dm755 crane-app debian/crane-desktop/usr/bin/crane-app
+	# Fails if a library is missing or doesn't fit this Python.
+	cd $(PLACE) && PYTHONDONTWRITEBYTECODE=1 python3 -c "import crane_app.app"
+	# "crane-app --service", for the bar and the terminal.
+	install -Dm644 -t debian/crane-desktop/usr/lib/systemd/user checkout.d/packaging/crane.service
+	mkdir -p debian/crane-desktop/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../crane.service debian/crane-desktop/usr/lib/systemd/user/graphical-session.target.wants/
+	install -Dm644 crane-app.desktop debian/crane-desktop/usr/share/applications/crane-app.desktop
+	for size in 32 64 128 256 512; do \
+		install -Dm644 checkout.d/crane_app/icons/crane-$$size.png \
+			debian/crane-desktop/usr/share/icons/hicolor/$${size}x$$size/apps/crane-app.png; \
+	done
+
+override_dh_shlibdeps override_dh_makeshlibs override_dh_strip override_dh_dwz:
+
+override_dh_installsystemduser:

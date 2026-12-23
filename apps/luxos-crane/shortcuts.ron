@@ -1,0 +1,3 @@
+{
+    (modifiers: [Super], key: "c", description: Some("Ask Crane")): Spawn("gapplication action org.luxos.CraneBar toggle"),
+}

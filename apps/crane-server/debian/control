@@ -1,0 +1,19 @@
+Source: crane-server
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://git.obsrh.life/stephen/Crane
+
+Package: crane-server
+Architecture: amd64
+Depends: ${misc:Depends}, python3 (>= 3.12), python3 (<< 3.13), git, curl
+Recommends: ollama
+Description: the Crane server, on this computer
+ What the Crane app, the terminal client and the Crane bar talk to, for people
+ who don't have a Crane server elsewhere. It uses the AI model of this computer
+ and answers only programs on it.
+ .
+ It starts when something connects to it, so it doesn't run for people whose
+ Crane server is elsewhere.

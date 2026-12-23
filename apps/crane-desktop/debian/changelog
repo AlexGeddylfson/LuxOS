@@ -1,0 +1,30 @@
+crane-desktop (0.1.0+luxos5) noble; urgency=medium
+
+  * Say what its license is: MIT.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:55:00 -0500
+
+crane-desktop (0.1.0+luxos4) noble; urgency=medium
+
+  * Runs in the background, for the Crane bar and "ask".
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:20:00 -0500
+
+crane-desktop (0.1.0+luxos3) noble; urgency=medium
+
+  * Controls the screen on COSMIC, and can use MCP servers on this computer.
+  * Its windows belong to its icon in the dock.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 17:30:00 -0500
+
+crane-desktop (0.1.0+luxos2) noble; urgency=medium
+
+  * Recommend what it can use on COSMIC.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 16:20:00 -0500
+
+crane-desktop (0.1.0+luxos1) noble; urgency=medium
+
+  * First LuxOS package.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 15:00:00 -0500

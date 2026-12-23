@@ -1,0 +1,17 @@
+Source: ollama
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://ollama.com
+
+Package: ollama
+Architecture: amd64
+Depends: ${misc:Depends}, adduser, curl, libc6 (>= 2.35), libstdc++6, libgomp1, libvulkan1
+Description: runs AI models on this computer
+ Ollama, as its makers build it, with a service that starts it. For NVIDIA
+ graphics it needs driver 580 or newer; others use Vulkan.
+ .
+ It includes luxos-model, which keeps one main model running with Ollama's
+ llama-server, tuned by /etc/luxos/model.conf.

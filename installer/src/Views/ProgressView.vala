@@ -123,7 +123,7 @@ public class ProgressView : AbstractInstallerView {
 
         var config = Distinst.Config ();
         config.flags = Distinst.MODIFY_BOOT_ORDER | Distinst.INSTALL_HARDWARE_SUPPORT;
-        config.hostname = "pop-os";
+        config.hostname = "luxos";
 
         var casper = casper_dir ();
         config.remove = casper + "/filesystem.manifest-remove";
@@ -183,7 +183,7 @@ public class ProgressView : AbstractInstallerView {
                 Idle.add (() => {
                     on_error ();
                     return Source.REMOVE;
-                });
+                }, Priority.DEFAULT);
             }
             return null;
         });
@@ -295,6 +295,8 @@ public class ProgressView : AbstractInstallerView {
     }
 
     private void installation_status_callback (Distinst.Status status) {
+        // Not at idle priority: on a slow computer, drawing and timers take all the time, and the
+        // progress would never show.
         Idle.add (() => {
             if (status.percent == 100 && status.step == Distinst.Step.BOOTLOADER) {
                 on_success ();
@@ -326,14 +328,14 @@ public class ProgressView : AbstractInstallerView {
             progressbar_label.label +=  " (%d%%)".printf (status.percent);
             progressbar.fraction = fraction;
             return GLib.Source.REMOVE;
-        });
+        }, Priority.DEFAULT);
     }
 
     private void installation_error_callback (Distinst.Error error) {
         Idle.add (() => {
             on_error ();
             return GLib.Source.REMOVE;
-        });
+        }, Priority.DEFAULT);
     }
 
     private Distinst.UserAccountCreate user_callback () {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Starts Crane's own server when it's needed
+# The login screen is a user with services too, and would take the port just before somebody signs in.
+ConditionUser=!@system
+
+[Socket]
+ListenStream=127.0.0.1:8888
+
+[Install]
+WantedBy=sockets.target

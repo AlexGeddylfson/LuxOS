@@ -56,7 +56,7 @@ fn hp_vendor(os_release: &OsRelease) -> Option<&'static str> {
         let board = fs::read_to_string("/sys/class/dmi/id/board_name").ok()?;
         // HP Dev One
         if board.trim() == "8A78" {
-            return Some("luxos-hp-vendor");
+            return Some("pop-hp-vendor");
         }
     }
     None

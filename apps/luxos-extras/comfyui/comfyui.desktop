@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ComfyUI
+Comment=Make pictures and video on this computer
+Exec=comfyui open
+Icon=applications-graphics
+Categories=Graphics;
+StartupNotify=false

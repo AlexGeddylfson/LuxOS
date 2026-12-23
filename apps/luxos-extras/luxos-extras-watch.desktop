@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Extras
+Exec=luxos-extras watch
+NoDisplay=true
+Terminal=false

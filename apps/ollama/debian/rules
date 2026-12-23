@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+D = debian/ollama
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p $D/usr/bin $D/usr/lib
+	# Without the libraries for NVIDIA drivers older than 580: 1.5 GB.
+	tar -x --zstd -f dl/ollama-linux-amd64.tar.zst -C $D/usr --no-same-owner --exclude='lib/ollama/cuda_v12*' bin lib/ollama
+	install -Dm755 luxos-model $D/usr/bin/luxos-model
+	install -Dm755 luxos-model-run $D/usr/lib/luxos/luxos-model-run
+	install -Dm644 model.conf $D/etc/luxos/model.conf
+	install -Dm644 ollama.service $D/usr/lib/systemd/system/ollama.service
+	install -Dm644 luxos-model.service $D/usr/lib/systemd/system/luxos-model.service
+
+override_dh_installsystemd:
+	dh_installsystemd --name=ollama ollama.service
+	dh_installsystemd --name=luxos-model --no-start luxos-model.service
+
+# They are ready-made programs.
+override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_makeshlibs:
+
+override_dh_builddeb:
+	dh_builddeb -- -Zzstd -z3

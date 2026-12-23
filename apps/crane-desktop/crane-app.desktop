@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Crane
+Comment=Crane AI agent
+Exec=crane-app
+Icon=crane-app
+Terminal=false
+Categories=Development;
+StartupWMClass=crane-app

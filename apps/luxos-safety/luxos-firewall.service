@@ -1,0 +1,12 @@
+[Unit]
+Description=Turn the firewall on, the first time
+ConditionPathExists=!/var/lib/luxos/firewall
+ConditionPathExists=!/run/casper
+After=local-fs.target ufw.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/luxos/luxos-firewall
+
+[Install]
+WantedBy=multi-user.target

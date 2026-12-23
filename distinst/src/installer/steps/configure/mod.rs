@@ -88,6 +88,15 @@ pub fn configure<D: InstallerDiskOps, P: AsRef<Path>, S: AsRef<str>, F: FnMut(i3
 
     callback(5);
 
+    // What was chosen on the installer's page "Extras", for luxos-extras to get once the system has started.
+    let extras = Path::new("/run/luxos/extras-wanted");
+    if extras.exists() {
+        let place = mount_dir.join("var/lib/luxos/extras");
+        if let Err(why) = fs::create_dir_all(&place).and_then(|_| fs::copy(extras, place.join("wanted"))) {
+            warn!("could not keep the choice of extras: {}", why);
+        }
+    }
+
     let lvm_autodetection = || {
         // Ubuntu's LVM auto-detection doesn't seem to work for activating root volumes.
         info!("applying LVM initramfs autodetect workaround");

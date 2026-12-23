@@ -22,6 +22,7 @@ public class Installer.MainWindow : Gtk.Dialog {
     private DiskView disk_view;
     private EncryptView encrypt_view;
     private ErrorView error_view;
+    private ExtrasView extras_view;
     private Installer.CheckView check_view;
     private KeyboardLayoutView keyboard_layout_view;
     private LanguageView language_view;
@@ -69,7 +70,9 @@ public class Installer.MainWindow : Gtk.Dialog {
             height_request: 700,
             icon_name: "system-os-installer",
             resizable: true,
-            width_request: 950,
+            default_width: 950,
+            // COSMIC opens windows no wider than two thirds of the screen: 853 of 1280.
+            width_request: 840,
             use_header_bar: 1
         );
 
@@ -672,7 +675,7 @@ public class Installer.MainWindow : Gtk.Dialog {
                 unowned Configuration config = Configuration.get_default ();
                 config.luks = (owned) partitioning_view.luks;
                 config.mounts = (owned) partitioning_view.mounts;
-                load_user_view (partitioning_view, load_try_install_view, load_progress_view);
+                load_user_view (partitioning_view, load_try_install_view, load_extras_view);
             });
 
             stack.add (partitioning_view);
@@ -687,7 +690,7 @@ public class Installer.MainWindow : Gtk.Dialog {
             encrypt_view = new EncryptView ();
             encrypt_view.previous_view = disk_view;
             stack.add (encrypt_view);
-            encrypt_view.next_step.connect (() => load_progress_view ());
+            encrypt_view.next_step.connect (() => load_extras_view ());
         }
 
         if (Configuration.get_default ().password != null) {
@@ -698,6 +701,22 @@ public class Installer.MainWindow : Gtk.Dialog {
 
         stack.visible_child = encrypt_view;
         encrypt_view.reset ();
+    }
+
+    private void load_extras_view () {
+        if (!FileUtils.test (ExtrasView.LIST, FileTest.EXISTS)) {
+            load_progress_view ();
+            return;
+        }
+
+        if (extras_view == null) {
+            extras_view = new ExtrasView ();
+            extras_view.next_step.connect (() => load_progress_view ());
+            stack.add (extras_view);
+        }
+
+        extras_view.previous_view = stack.visible_child;
+        stack.visible_child = extras_view;
     }
 
     private void load_progress_view () {
@@ -726,7 +745,8 @@ public class Installer.MainWindow : Gtk.Dialog {
             progress_view.test_label.set_text (_("Test Mode") + " 0.00");
         }
 
-        var time_source = GLib.Timeout.add (10, () => {
+        // Seldom enough to leave a slow computer time for everything else.
+        var time_source = GLib.Timeout.add (100, () => {
             end_date = new DateTime.now_local ();
             if (progress_view.test_label != null) {
                 var time_span = end_date.difference (start_date);

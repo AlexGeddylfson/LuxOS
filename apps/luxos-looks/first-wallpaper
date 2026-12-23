@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Writes COSMIC's setting for the first look's wallpaper:  first-wallpaper FILE"""
+import sys
+
+from luxos_looks.looks import DEFAULT
+
+with open(sys.argv[1], 'w') as file:
+    file.write('''(
+    output: "all",
+    source: Path("/usr/share/luxos/looks/{}/wallpaper.png"),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    transition_duration: 500,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)
+'''.format(DEFAULT))

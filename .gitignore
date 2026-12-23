@@ -9,3 +9,5 @@ NOTES-luxos-mcp.md
 # Build artifacts
 *.deb
 luxos-mcp/debian/luxos-mcp/
+
+__pycache__/

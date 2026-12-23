@@ -1,0 +1,254 @@
+#!/usr/bin/python3 -I
+"""Ask Crane something from the terminal.
+
+  ask how do I find big files
+  make 2>&1 | ask                 what a command printed
+  git diff | ask "is this safe?"
+  ask why                         why the last command failed
+
+Crane works in the folder you're in. Whatever changes something asks you first; without a terminal
+to ask in, it's declined. Exit status: 0 answered, 1 failed, 2 no connection to Crane.
+"""
+
+import os
+import select
+import signal
+import stat
+import sys
+import time
+
+sys.path.insert(0, '/usr/lib/luxos-crane')
+if os.environ.get('LUXOS_CRANE_LIB'):  # for the tests
+    sys.path.insert(0, os.environ['LUXOS_CRANE_LIB'])
+from luxos_crane.client import Crane, Failed, NoService, gaming  # noqa: E402
+
+START, END = 20_000, 60_000  # characters kept of what is piped in
+BACK_WITHIN = 25             # seconds to wait for a lost connection
+
+
+def note(text, color='2'):
+    print('\033[%sm%s\033[0m' % (color, text) if sys.stderr.isatty() else text, file=sys.stderr, flush=True)
+
+
+def piped():
+    """What another command printed, if anything is connected."""
+    try:
+        kind = os.fstat(0).st_mode
+    except OSError:
+        return ''
+    if not (stat.S_ISFIFO(kind) or stat.S_ISREG(kind) or stat.S_ISSOCK(kind)):
+        return ''
+    text = sys.stdin.buffer.read().decode(errors='replace')
+    if len(text) > START + END:
+        text = '{}\n\n[... {} characters left out ...]\n\n{}'.format(text[:START], len(text) - START - END, text[-END:])
+    return text.strip('\n')
+
+
+class Terminal:
+    """Where to ask. Not standard input: that may be the output of another command."""
+
+    def __init__(self):
+        try:
+            self.file = os.open('/dev/tty', os.O_RDWR | os.O_NOCTTY)
+            # In the background, reading from it would stop us.
+            if os.tcgetpgrp(self.file) != os.getpgrp() and not sys.stdout.isatty():
+                raise OSError
+        except OSError:
+            self.file = None
+
+    def say(self, text):
+        os.write(self.file, text.encode())
+
+    def line(self, crane=None):
+        """A line, or None if Crane has something to say first."""
+        while True:
+            ready = select.select([self.file] + ([crane] if crane else []), [], [])[0]
+            if self.file in ready:
+                return os.read(self.file, 4096).decode(errors='replace').strip()
+            crane.ready += crane.read()
+            if any(m.get('type') == 'ask_gone' for m in crane.ready):
+                return None
+
+
+def why():
+    command, code = os.environ.get('LUXOS_LAST_COMMAND', '').strip(), os.environ.get('LUXOS_LAST_CODE', '')
+    if not command:
+        raise Failed('"ask why" needs to know your last command, and this shell doesn\'t say. In zsh, add this to ~/.zshrc:\n'
+                     '  source /usr/share/luxos-crane/ask.zsh')
+    if code == '0':
+        note('The last command, "{}", did not fail.'.format(command))
+        return None
+    return ('This command failed with exit status {}:\n\n{}\n\nWhy, most likely, and what should I do? '
+            "Don't run it again; I haven't shown you what it printed.".format(code, command))
+
+
+def answer(crane, terminal, question):
+    """Asks the person what Crane asks, in the terminal."""
+    kind, crane_id = question['kind'], question['id']
+    if kind == 'question':
+        replies = []
+        for one in question['questions']:
+            terminal.say('\n\033[1m{}\033[0m\n'.format(one['question']))
+            for number, option in enumerate(one['options'], 1):
+                terminal.say('  {}. {}\n'.format(number, option))
+            terminal.say('> ')
+            line = terminal.line(crane)
+            if line is None:
+                return
+            chosen = [one['options'][int(part) - 1] for part in line.replace(',', ' ').split()
+                      if part.isdigit() and 0 < int(part) <= len(one['options'])]
+            replies.append({'question': one['question'], 'value': ', '.join(chosen) or line})
+        crane.request('answer', crane_id, replies)
+        return
+    terminal.say('\n\033[1m{}\033[0m{}\n'.format(question['title'], '  \033[2min {}\033[0m'.format(question['where']) if question.get('where') else ''))
+    if question.get('reason'):
+        terminal.say(question['reason'] + '\n')
+    terminal.say(''.join('  {}\n'.format(line) for line in question['body'].splitlines()))
+    always = question.get('always') or 'this, until Crane restarts'
+    terminal.say('[o]nce, [a]lways ({}), or [N]o? '.format(always))
+    line = terminal.line(crane)
+    if line is None:
+        terminal.say('\n')
+        return
+    choice = {'o': 'once', 'once': 'once', 'y': 'once', 'yes': 'once', 'a': 'always', 'always': 'always'}.get(line.lower(), 'no')
+    if kind == 'permission':
+        choice = {'once': 'allow_once', 'always': 'allow_always', 'no': 'deny'}[choice]
+    crane.request('answer', crane_id, choice)
+
+
+class Printer:
+    """The answer, on standard output."""
+
+    def __init__(self):
+        self.part, self.all, self.skip, self.open = '', '', 0, False
+
+    def token(self, text):
+        if self.skip:  # after a reconnect the answer comes again from its start
+            self.skip, text = max(0, self.skip - len(text)), text[self.skip:]
+        self.part, self.all = self.part + text, self.all + text
+        if text:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            self.open = not text.endswith('\n')
+
+    def end(self):
+        if self.open:
+            print(flush=True)
+        self.part, self.open = '', False
+
+    def done(self, text):
+        if text.startswith(self.part):
+            self.token(text[len(self.part):])
+        self.end()
+
+
+def follow(crane, terminal):
+    """Shows the answer as it comes. Returns the exit status."""
+    out, running, lost, failed, saved, saved_at = Printer(), True, None, '', None, None
+    while True:
+        message = crane.next(.5 if lost or saved_at else None)
+        if lost and time.monotonic() - lost > BACK_WITHIN:
+            out.end()
+            note('The connection to the Crane server was lost. The answer goes on there; it will be in the Crane app.', '31')
+            return 2
+        if saved_at and time.monotonic() - saved_at > 2:
+            # It finished while the connection was gone.
+            if saved:
+                out.done(saved)
+            return 0 if saved else 1
+        if message is None or 'type' not in message:
+            continue
+        kind, data = message['type'], message['data']
+        if kind == 'token':
+            out.token(data['content'])
+        elif kind == 'tool_start':
+            out.end()
+            about = data.get('args') or {}
+            about = next((str(about[k]) for k in ('command', 'path', 'pattern', 'query', 'args', 'url') if about.get(k)), '')
+            note('· {} {}'.format(data['name'], ' '.join(about.split())[:100]).rstrip())
+        elif kind == 'declined':
+            out.end()
+            note('Declined, as there is no terminal to ask in: {}'.format(' '.join((data['title'] + ' ' + data['body']).split())[:300]), '33')
+        elif kind == 'ask':
+            out.end()
+            answer(crane, terminal, data)
+        elif kind == 'done':
+            out.done(data['content'])
+        elif kind == 'notify' and data['level'] == 'error':
+            failed = data['text']
+            if not lost:
+                out.end()
+                note(failed, '31')
+        elif kind == 'link':
+            if data['state'] == 'lost':
+                lost = lost or time.monotonic()
+            elif lost and data['state'] == 'nominal':
+                lost, out.skip = None, len(out.all)
+        elif kind == 'history':
+            last = [item for item in data['items'] if item['kind'] in ('user', 'assistant')][-1:]
+            saved, saved_at = (last[0]['content'] if last and last[0]['kind'] == 'assistant' else None), time.monotonic()
+        elif kind == 'run':
+            if data['active']:
+                saved_at = None
+            else:
+                out.end()
+                return 0 if out.all else 1
+        elif kind == 'chat_closed':
+            note("The Crane server's address was changed.", '31')
+            return 2
+
+
+def main():
+    words = sys.argv[1:]
+    if words and words[0] in ('-h', '--help'):
+        print(__doc__.strip())
+        return 0
+    given, text, terminal = piped(), ' '.join(words).strip(), Terminal()
+    if words == ['why'] and not given:
+        text = why()
+        if text is None:
+            return 0
+        if terminal.file is not None:
+            note('This will be sent to Crane:')
+            terminal.say('  {}\n'.format(os.environ['LUXOS_LAST_COMMAND'].strip().replace('\n', '\n  ')))
+            terminal.say('Send it? [Y/n] ')
+            if terminal.line().lower() not in ('', 'y', 'yes'):
+                return 1
+    if given:
+        text = '{}\n\n```\n{}\n```'.format(text or 'What does this say, and is something wrong?', given)
+    if not text:
+        print(__doc__.strip(), file=sys.stderr)
+        return 1
+    if gaming():
+        note('This computer is in gaming mode, so its own AI model is unloaded.', '33')
+        if terminal.file is None:
+            note('Not asked. Switch back with: luxos-mode ai', '33')
+            return 1
+        terminal.say('Asking may load it again, in the middle of a game. Ask anyway? [y/N] ')
+        if terminal.line().lower() not in ('y', 'yes'):
+            note('To switch back: luxos-mode ai')
+            return 1
+    crane = Crane()
+    crane.call('hello', {'role': 'ask', 'folder': os.getcwd(), 'can_ask': terminal.file is not None})
+    crane.call('new_chat')
+    crane.ready.clear()  # about the empty chat
+    crane.call('send', text)
+    try:
+        return follow(crane, terminal)
+    except KeyboardInterrupt:
+        crane.call('stop', seconds=3)
+        print()
+        return 130
+
+
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+try:
+    sys.exit(main())
+except KeyboardInterrupt:
+    sys.exit(130)
+except NoService as problem:
+    note(str(problem), '31')
+    sys.exit(2)
+except Failed as problem:
+    note(str(problem), '31')
+    sys.exit(2 if problem.code == 'offline' else 1)

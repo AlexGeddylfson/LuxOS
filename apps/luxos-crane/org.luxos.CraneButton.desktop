@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ask Crane
+Comment=A button for the panel that opens the Crane bar
+Exec=cosmic-panel-button org.luxos.CraneBar
+Icon=crane-app
+Terminal=false
+Categories=COSMIC;
+NoDisplay=true
+X-CosmicApplet=true

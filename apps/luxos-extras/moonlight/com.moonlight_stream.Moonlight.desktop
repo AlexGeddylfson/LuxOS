@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Moonlight
+Comment=Play games that run on another computer
+Exec=moonlight
+Icon=/var/lib/luxos/extras/moonlight/moonlight/moonlight.svg
+Terminal=false
+Categories=Game;Qt;

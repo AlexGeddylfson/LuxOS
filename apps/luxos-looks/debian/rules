@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+P = debian/luxos-looks
+export PYTHONDONTWRITEBYTECODE = 1
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p $(P)/usr/share/fonts/opentype/d-din $(P)/usr/lib/luxos $(P)/usr/share/luxos/looks $(P)/usr/lib/systemd/user/graphical-session.target.wants
+	tar -x -f dl/e199*.tar.gz -C $(P)/usr/share/fonts/opentype/d-din --strip-components=1 --no-same-owner --wildcards '*.otf'
+	# The pictures use the font too.
+	printf '<fontconfig><include>/etc/fonts/fonts.conf</include><dir>%s</dir><cachedir>%s</cachedir></fontconfig>' '$(CURDIR)/$(P)/usr/share/fonts' '$(CURDIR)/fontcache' > fonts.conf
+	FONTCONFIG_FILE=$(CURDIR)/fonts.conf python3 make-art.py $(P)/usr/share/luxos/looks dl/Starship*.png
+	python3 make-themes.py $(P)/usr/share/luxos/looks
+	cp -r luxos_looks $(P)/usr/lib/luxos/
+	install -Dm755 luxos-look $(P)/usr/bin/luxos-look
+	install -Dm755 luxos-overlay $(P)/usr/lib/luxos/luxos-overlay
+	./first-wallpaper $(P)/usr/lib/luxos/first-wallpaper
+	install -Dm644 luxos-look.desktop $(P)/usr/share/applications/luxos-look.desktop
+	install -Dm755 luxos-look-login $(P)/usr/lib/luxos/luxos-look-login
+	install -Dm644 luxos-look-login.service $(P)/usr/lib/systemd/system/luxos-look-login.service
+	install -Dm644 luxos-look-welcome.desktop $(P)/etc/xdg/autostart/luxos-look-welcome.desktop
+	install -Dm644 luxos-overlay.service $(P)/usr/lib/systemd/user/luxos-overlay.service
+	ln -s ../luxos-overlay.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
+
+override_dh_installsystemduser:
+
+override_dh_installsystemd:
+	dh_installsystemd --name=luxos-look-login --no-start luxos-look-login.service

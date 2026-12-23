@@ -1,0 +1,17 @@
+[Unit]
+Description=Gets the extras that were chosen
+Wants=network-online.target
+After=network-online.target ollama.service
+ConditionPathExists=/var/lib/luxos/extras/wanted
+ConditionPathExists=!/run/casper
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/luxos-extras work
+Restart=on-failure
+RestartSec=120
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+P = debian/luxos-webapps
+
+%:
+	dh $@
+
+# "apps" has a line for each: icon, name, address.
+override_dh_auto_install:
+	mkdir -p $(P)/usr/share/applications $(P)/usr/share/icons/hicolor/256x256/apps
+	cp icons/*.png $(P)/usr/share/icons/hicolor/256x256/apps/
+	while IFS='|' read -r icon name url; do \
+		printf '[Desktop Entry]\nType=Application\nName=%s\nExec=google-chrome --app=%s\nIcon=%s\nCategories=Network;\n' "$$name" "$$url" "$$icon" \
+			> $(P)/usr/share/applications/luxos-web-$$icon.desktop; \
+	done < apps

@@ -32,14 +32,25 @@ RELEASE_URI:=http://apt.pop-os.org/staging/master
 endif
 
 # Packages to install
-# Note: these are real Pop!_OS package names from apt.pop-os.org
-# The rebranding is visual (themes, boot splash) - packages remain pop/system76
+# Those named luxos-*, and oracle, are built by build-tools/build-packages.sh,
+# as is what's in apps/. What apps/prebuilt lists is its makers' own packages.
+# The rest are Pop!_OS packages from apt.pop-os.org.
 DISTRO_PKGS=\
 	systemd \
 	cosmic-term \
 	linux-system76 \
 	pop-desktop \
-	luxos-mcp # LuxOS MCP server (local .deb - must be present in the ISO package pool)
+	luxos-settings \
+	luxos-looks \
+	luxos-plymouth-theme \
+	luxos-driver \
+	luxos-mcp \
+	oracle
+
+# Pop recommends these. The "-" keeps them out.
+DISTRO_PKGS+=\
+	libreoffice-common- \
+	libreoffice-core-
 
 # Packages to install after (to avoid dependency issues)
 POST_DISTRO_PKGS=system76-io-dkms
@@ -51,6 +62,52 @@ endif
 
 # DKMS packages on Pop try to build with gcc-12, and it needs to be installed
 POST_DISTRO_PKGS+=gcc-14
+
+# AI and games
+POST_DISTRO_PKGS+=\
+	crane-desktop \
+	crane-server \
+	luxos-crane \
+	luxos-extras \
+	luxos-safety \
+	crane-tui
+ifeq ($(DISTRO_ARCH),amd64)
+POST_DISTRO_PKGS+=\
+	dotool \
+	gamemode \
+	google-chrome-stable \
+	goverlay \
+	mangohud \
+	ollama \
+	steam-installer
+endif
+
+# Making software
+POST_DISTRO_PKGS+=\
+	btop \
+	exfatprogs \
+	nvtop \
+	smartmontools \
+	fzf \
+	jq \
+	ripgrep \
+	tmux \
+	zoxide
+ifeq ($(DISTRO_ARCH),amd64)
+POST_DISTRO_PKGS+=\
+	gh
+endif
+
+# Pictures, video, notes, and other computers
+POST_DISTRO_PKGS+=\
+	mpv \
+	transmission-gtk \
+	pinta
+ifeq ($(DISTRO_ARCH),amd64)
+POST_DISTRO_PKGS+=\
+	luxos-webapps \
+	signed
+endif
 
 # rsync is needed by distinst for syncing the recovery partition
 POST_DISTRO_PKGS+=rsync
@@ -77,8 +134,8 @@ LIVE_PKGS=\
 	distinst \
 	expect \
 	gparted \
-	pop-installer \
-	pop-installer-casper
+	luxos-installer \
+	luxos-installer-casper
 
 # Packages to remove from installed system (usually installed as Recommends)
 RM_PKGS=\
@@ -86,13 +143,12 @@ RM_PKGS=\
 	imagemagick-6.q16 \
 	irqbalance \
 	mozc-utils-gui \
-	pop-installer-session \
+	luxos-installer-session \
 	snapd \
 	ubuntu-advantage-tools \
 	ubuntu-minimal \
 	ubuntu-session \
 	ubuntu-wallpapers \
-	unattended-upgrades \
 	xul-ext-ubufox \
 	yaru-theme-gnome-shell
 
@@ -119,7 +175,7 @@ MAIN_POOL=\
 	python3-distro \
 	python3-evdev \
 	python3-systemd \
-	system76-driver \
+	luxos-driver \
 	system76-firmware-daemon \
 	system76-wallpapers \
 	xbacklight
@@ -145,7 +201,7 @@ endif
 
 ifeq ($(NVIDIA),1)
 MAIN_POOL+=\
-	system76-driver-nvidia
+	luxos-driver-nvidia
 endif
 
 # Additional pool packages from the restricted set of packages
