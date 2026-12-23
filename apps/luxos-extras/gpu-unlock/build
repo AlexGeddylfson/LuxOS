@@ -1,0 +1,42 @@
+#!/bin/sh
+# gpu-unlock, for luxos-extras (as root): https://github.com/Zagitta/gpu-unlock
+#   build DOWNLOADS   builds its two packages here from gpu-unlock's source and NVIDIA's driver in
+#                     DOWNLOADS, installs them, and turns it on from the next start
+#   build --off       turns it off from the next start (removing the packages is luxos-extras's part)
+# Built on each computer because its firmware comes out of NVIDIA's driver, which LuxOS may not pass on.
+set -eu
+ARG=gpu_unlock.targets=all
+
+boot() {
+    if command -v kernelstub >/dev/null 2>&1 && [ -d /boot/efi/loader/entries ]; then
+        # systemd-boot, as LuxOS installs it on UEFI computers
+        if [ "$1" = on ]; then kernelstub -a "$ARG"; else kernelstub -d "$ARG"; fi
+    elif [ -f /etc/default/grub ]; then
+        sed -i -E "s/ ?$ARG//g" /etc/default/grub
+        if [ "$1" = on ]; then
+            sed -i -E "s/^(GRUB_CMDLINE_LINUX_DEFAULT=\"[^\"]*)\"/\1 $ARG\"/" /etc/default/grub
+        fi
+        update-grub
+    else
+        echo "Add $ARG to the kernel's command line by hand: this boot loader is not known." >&2
+        return 1
+    fi
+}
+
+if [ "${1:-}" = --off ]; then
+    boot off
+    exit 0
+fi
+
+downloads=$(realpath "$1")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for f in "$downloads"/*.tar.gz; do tar -x -f "$f" -C "$work" --no-same-owner; done
+cd "$work"/gpu-unlock-*
+mkdir inputs
+ln -s "$downloads"/NVIDIA-* inputs/
+# Its own rules check the files' contents; luxos-extras has checked their hashes.
+GPU_UNLOCK_INPUTS="$PWD/inputs" dpkg-buildpackage -b -us -uc
+apt-get install -y -q -o DPkg::Lock::Timeout=900 ../gpu-unlock-dkms_*_all.deb ../gpu-unlock-firmware_*_all.deb
+boot on
+echo "gpu-unlock is on from the next start: sudo dmesg | grep gpu_unlock to see it work."

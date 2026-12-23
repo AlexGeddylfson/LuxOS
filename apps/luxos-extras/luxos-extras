@@ -81,6 +81,12 @@ def graphics():
     return best if best[0] >= 4 else None
 
 
+def for_this_card(extra, card):
+    """Whether an extra with "cards" fits this computer's graphics card (graphics() gives it)."""
+    wants = [part.strip() for part in extra.get('cards', '').split(',') if part.strip()]
+    return not wants or bool(card) and any(part in card[1] for part in wants)
+
+
 def suits():
     """The models that fit this computer, best first, how many of them to recommend, and why."""
     card = graphics()
@@ -100,11 +106,11 @@ def offer():
     """For the installer: the list, without the models that don't fit."""
     ini, (fit, best, why) = configparser.ConfigParser(interpolation=None), suits()
     everything = extras()
-    for name in fit + [name for name in everything if 'model' not in everything[name]]:
+    card = graphics()
+    for name in fit + [name for name in everything if 'model' not in everything[name] and for_this_card(everything[name], card)]:
         ini[name] = {key: everything[name][key] for key in ('name', 'about', 'tier', 'size', 'model') if key in everything[name]}
     for name in fit[:best]:
         ini[name]['recommended'] = why
-    card = graphics()
     if card and not card[1].startswith('AMD'):  # NVIDIA's
         ini['comfyui']['fits'] = 'yes'
     text = io.StringIO()
@@ -324,6 +330,9 @@ def get(name, extra):
     if 'unpack' in extra:
         tell(name, 'Unpacking')
         unpack(extra['unpack'], files, '{}/{}'.format(place, name))
+    if 'build' in extra:
+        tell(name, 'Building')
+        subprocess.run([SHARE + '/' + extra['build'], place + '/downloads'], check=True)
     if name == 'ghidra' and os.path.isdir('/usr/lib/jvm/' + JAVA):  # its newer Java is only for this one
         subprocess.run(['update-java-alternatives', '--jre', '--set', JAVA])
     if name == 'flutter':  # each person unpacks it when they first use it
@@ -381,6 +390,8 @@ def remove(names):
         for file in LINKS.get(name, {}):
             if ours(file):
                 os.remove(file)
+        if 'build' in extra and here(name):
+            subprocess.run([SHARE + '/' + extra['build'], '--off'])
         if 'remove' in extra and here(name):
             subprocess.run(['apt-get', '-y', '-q', '-o', 'DPkg::Lock::Timeout=900', 'remove'] + extra['remove'].split(),
                            env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
@@ -436,7 +447,9 @@ def window():
         whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
         others = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         fit, best, why = suits()
-        everything, parts = extras(), {}
+        card = graphics()
+        everything, parts = {name: extra for name, extra in extras().items()
+                             if for_this_card(extra, card) or here(name) or name in wanted()}, {}
         models = fit + [name for name in everything if 'model' in everything[name] and name not in fit and (here(name) or name in wanted())]
 
         def press(_, name):
@@ -608,7 +621,10 @@ def main(words):
     word, names = words[0], words[1:]
     if word == 'list':
         fit, best, why = suits()
+        card = graphics()
         for name, extra in extras().items():
+            if not (for_this_card(extra, card) or here(name)):
+                continue
             note = '' if 'model' not in extra else ' Recommended here: {}.'.format(why) if name in fit[:best] else '' if name in fit else ' Too large for this computer.'
             print('{:<30} {:>7}  {:<12} {}{}'.format(name, size(extra), say(name), extra['about'], note))
         return 0

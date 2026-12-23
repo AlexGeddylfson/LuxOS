@@ -10,7 +10,7 @@ override_dh_auto_install:
 	install -Dm644 luxos-drives.service $(P)/usr/lib/systemd/system/luxos-drives.service
 	install -Dm644 luxos-drives.desktop $(P)/etc/xdg/autostart/luxos-drives.desktop
 	install -Dm644 extras.ini $(P)/usr/share/luxos/extras/extras.ini
-	cp -r cli-tools moonlight android comfyui flutter ghidra $(P)/usr/share/luxos/extras/
+	cp -r cli-tools moonlight android comfyui flutter ghidra gpu-unlock $(P)/usr/share/luxos/extras/
 	install -Dm644 luxos-extras.service $(P)/usr/lib/systemd/system/luxos-extras.service
 	install -Dm644 org.luxos.Extras.desktop $(P)/usr/share/applications/org.luxos.Extras.desktop
 	install -Dm644 luxos-extras-watch.desktop $(P)/etc/xdg/autostart/luxos-extras-watch.desktop
