@@ -1,6 +1,6 @@
 #!/bin/sh -e
 # Build rules for luxos-mcp (binary-only, no debhelper dependency).
-# Copyright (C) 2024-2025 LuxOS, Inc.
+# Copyright (C) 2024-2026 The LuxOS authors
 #
 # This file is part of `luxos-mcp`.
 #

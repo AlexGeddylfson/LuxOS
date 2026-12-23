@@ -1,5 +1,5 @@
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #
@@ -49,7 +49,7 @@ def dump_path(base, name, src):
 
 def dump_logs(base):
     fp = open(path.join(base, 'systeminfo.txt'), 'x')
-    fp.write('LuxOS Model: {}\n'.format(determine_model_new()))
+    fp.write('System76 Model: {}\n'.format(determine_model_new()))
     fp.write('OS Version: {}\n'.format(distro.name(pretty=True)))
     fp.write('Kernel Version: {}\n'.format(os.uname().release))
     fp.write('Kernel Revision: {}\n'.format(os.uname().version))

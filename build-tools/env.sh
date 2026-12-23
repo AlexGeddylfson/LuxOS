@@ -13,9 +13,14 @@
 #   LUXOS_ORACLE_SRC  a checkout of Oracle to package, seen read-only as /oracle
 #   LUXOS_CRANE_SRC   a folder with checkouts of CraneTUI, Crane-Desktop and Crane, seen
 #                     read-only as /crane (both default to the folder this repo is in)
+#   LUXOS_CRANETUI_SRC, LUXOS_CRANE_DESKTOP_SRC, LUXOS_CRANE_SERVER_SRC
+#                     one of those checkouts somewhere else, or under another name
+#
+# This computer's own paths can go in build-tools/local.env, which git ignores.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ -f "$REPO/build-tools/local.env" ]; then . "$REPO/build-tools/local.env"; fi
 BUILD="${LUXOS_BUILD_DIR:-$HOME/.cache/luxos-build}"
 ORACLE="${LUXOS_ORACLE_SRC:-$REPO/../Oracle}"
 CRANE="${LUXOS_CRANE_SRC:-$REPO/..}"
@@ -35,7 +40,14 @@ if [ ! -e "$ROOT/.ready" ]; then
 fi
 mkdir -p "$BUILD/out" "$BUILD/iso"
 
-export LUXOS_ROOT="$ROOT" LUXOS_REPO="$REPO" LUXOS_BUILD="$BUILD" LUXOS_ORACLE="$ORACLE" LUXOS_CRANE="$CRANE"
+export LUXOS_ROOT="$ROOT" LUXOS_REPO="$REPO" LUXOS_BUILD="$BUILD" LUXOS_ORACLE="$ORACLE"
+export LUXOS_CRANE_CraneTUI="${LUXOS_CRANETUI_SRC:-$CRANE/CraneTUI}" \
+       LUXOS_CRANE_Crane_Desktop="${LUXOS_CRANE_DESKTOP_SRC:-$CRANE/Crane-Desktop}" \
+       LUXOS_CRANE_Crane="${LUXOS_CRANE_SERVER_SRC:-$CRANE/Crane}"
+for name in CraneTUI Crane_Desktop Crane; do
+  where="LUXOS_CRANE_$name"
+  [ -d "${!where}/.git" ] || echo "Note: no ${name/_/-} checkout at ${!where}; its packages won't build." >&2
+done
 if [ $# -eq 0 ]; then set -- bash; fi
 
 exec "${NS[@]}" bash -euc '
@@ -58,9 +70,10 @@ exec "${NS[@]}" bash -euc '
     mount -o remount,bind,ro "$R/oracle"
   fi
   for name in CraneTUI Crane-Desktop Crane; do
-    if [ -d "$LUXOS_CRANE/$name" ]; then
+    where="LUXOS_CRANE_${name/-/_}"; from="${!where}"
+    if [ -d "$from" ]; then
       mkdir -p "$R/crane/$name"
-      mount --bind "$LUXOS_CRANE/$name" "$R/crane/$name"
+      mount --bind "$from" "$R/crane/$name"
       mount -o remount,bind,ro "$R/crane/$name"
     fi
   done

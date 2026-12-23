@@ -2,6 +2,8 @@ luxos-settings (1.9) noble; urgency=medium
 
   * luxos-autologin: log in by itself at each start (COSMIC's greetd), so that
     a computer restarted from far away comes back with everything running.
+  * The HiDPI daemon and NVIDIA's settings loader don't start with COSMIC:
+    they can't work there, and failed at each login.
 
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:08:49 -0500
 

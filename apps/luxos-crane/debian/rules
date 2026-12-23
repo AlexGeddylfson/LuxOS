@@ -13,7 +13,8 @@ override_dh_auto_install:
 	install -Dm644 -t $(P)/usr/share/luxos-crane ask.zsh
 	# Ubuntu's ~/.bashrc loads what is here in every interactive shell.
 	install -Dm644 ask.bash $(P)/etc/bash_completion.d/luxos-ask
-	install -Dm644 -t $(P)/usr/share/applications org.luxos.CraneBar.desktop org.luxos.CraneButton.desktop
+	install -Dm644 -t $(P)/usr/share/applications org.luxos.CraneBar.desktop org.luxos.CraneButton.desktop org.luxos.CranePanel.desktop
+	install -Dm644 crane-app-symbolic.svg $(P)/usr/share/icons/hicolor/scalable/apps/crane-app-symbolic.svg
 	install -Dm644 shortcuts.ron $(P)/usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
 	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-crane-bar.service luxos-crane-corner.service
 	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants

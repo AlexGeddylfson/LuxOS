@@ -1,88 +1,83 @@
 # LuxOS Architecture
 
-## Overview
-
-LuxOS is a Linux distribution derived from Pop!\_OS / Ubuntu, with a complete rebranding of the ISO build pipeline, installer, boot themes, and desktop theming. This document describes the architecture and data flow of each component.
+LuxOS is Pop!\_OS 24.04 (Ubuntu 24.04 underneath, the COSMIC desktop) with its own looks, an AI
+model and the Crane assistant on the computer itself, games, and its own installer pages. Most of
+the system is Pop!\_OS's packages, unchanged; what LuxOS adds is in this repository and in the
+Crane and Oracle repositories next to it.
 
 ---
 
-## 1. ISO Build System (`iso/`)
+## 1. Building (`build-tools/`, `iso/`)
 
-The ISO build system is responsible for assembling the final live/install image.
+Everything is built without root, in an Ubuntu 24.04 container (`build-tools/env.sh`).
 
-### Key Files
-- **`Makefile`** — Entry point. Orchestrates base image extraction, package installation, overlay mounting, and ISO finalization.
-- **`config/luxos/`** — Default packages and repository sources.
-- **`data/grub/`**, **`data/isolinux/`** — Boot configuration for the live environment.
-- **`scripts/local-repo.sh`** — Offers the packages built from this repository to the image while it's being made.
-
-### Build Flow
 ```
-debootstrap → chroot (Pop!_OS + LuxOS packages) → live (+ installer) → squashfs → ISO image
-                                               ↘ pool (packages the installer may need)
+build-packages.sh   this repo's packages, apps/*, Oracle and Crane  →  a local package repository
+build-iso.sh        debootstrap → Pop!_OS + LuxOS packages → live system + installer → squashfs → ISO
+                                                          ↘ pool: packages the installer may add
+publish.sh          uploads new versions to the package repository that installed computers use
 ```
 
-### Customization
-The default packages are in `config/luxos/24.04.mk`, the name and version in `../luxos-settings/files/`, and the live boot menu in `data/grub/`.
+- `iso/config/luxos/24.04.mk` lists what's installed everywhere, what's only in the live system,
+  what's removed, and what waits in the ISO's pool (SSH, System76's driver, boot loaders).
+- Crane is packaged from what's committed in its checkouts, not from the working trees. Oracle is
+  packaged from the commit in `build-tools/oracle-commit`.
+- Each computer's own paths can go in `build-tools/local.env`, which git ignores.
 
----
+## 2. Installer (`installer/` + `distinst/`)
 
-## 2. Installer (`distinst/` + `installer/`)
+- `installer` is the GTK 3 frontend, in Vala. It links `libdistinst` and calls it directly.
+- `distinst` is the Rust backend: disks, partitions, copying the system, the user account, the
+  boot loader, and the packages from the pool that this computer needs (by its hardware, and by
+  what was chosen).
+- LuxOS's own pages and options: Extras (which apps and AI model to get once it's running), other
+  drives (AI models, Steam games and ComfyUI found on them are used where they are), SSH, and
+  logging in by itself. The frontend leaves the choices in `/run/luxos/`; distinst acts on them.
 
-The installer has two parts.
+## 3. The AI model (`apps/ollama`)
 
-### distinst (Backend)
-- Written in Rust. Handles low-level operations: disk detection, partitioning, formatting, package selection, and writing the OS to disk.
-- Provides a D-Bus API for the frontend to call.
-- Key source: `distinst/src/`
+- `luxos-model` runs one model with llama.cpp's server, on port 1234, OpenAI-style. Its settings
+  are in `/etc/luxos/model.conf`; models are imported with `luxos-model import`.
+- Ollama (port 11434) is there for other models and tools.
+- While the model runs, `luxos-model-awake` keeps the computer from sleeping.
 
-### installer (Frontend)
-- GTK 3 application in Vala. Provides the graphical installation wizard.
-- Connects to distinst over D-Bus to execute installation steps.
-- Key source: `installer/src/`
+## 4. Crane (`apps/crane-*`, `apps/luxos-crane`, `luxos-mcp`)
 
-### Installation Flow
 ```
-User launches installer → GTK UI starts → D-Bus connection to distinst → 
-Disk selection → Partitioning → Package selection → Writing → Reboot
+crane-server (localhost:8888, or another computer's)  ←→  crane-app --service  ←→  $XDG_RUNTIME_DIR/crane.sock
+      ↑ the model                                         (tools on this computer)     ↑ crane-app's window, `crane`,
+                                                                                         the bar, the corner, `ask`
 ```
 
----
+- `crane-server` is the Crane server of this computer, started when something connects.
+  `/etc/crane/config.json` says which server Crane uses; each person can choose another.
+- `crane-app --service` stays connected to the server and runs Crane's tools here, screen control
+  included (with `dotool`). Programs talk to it over its socket.
+- `luxos-crane`: the bar (Super+C, and the panel's button), the corner that shows what Crane is
+  doing while it works, and `ask` for the terminal.
+- `luxos-mcp` lets agents manage the system within the limits in `luxos-mcp/files/`, switches
+  between AI mode and gaming mode, and lends the model's graphics memory to ComfyUI.
 
-## 3. Boot Themes
+## 5. The looks (`apps/luxos-looks`)
 
-### GRUB Theme (`grub-theme/`)
-Controls the appearance of the boot menu. Includes background images, fonts, colors, and layout definitions.
+Eight looks change COSMIC's colours, panels, dock, fonts, wallpaper and login screen together
+(`luxos-look`). `luxos-overlay` draws the readouts in the panel and on the desktop: mode, Crane,
+model, graphics memory, temperatures. The boot menu, splash and GTK theme are in `grub-theme/`,
+`plymouth-theme/` and `gtk-theme/`.
 
-### Plymouth Theme (`plymouth-theme/`)
-Controls the boot splash screen animation shown during kernel and initramfs loading. Uses .script and .theme files with image assets.
+## 6. Apps and the rest
 
-Both themes were rebranded from "Pop!\_OS" to "LuxOS" with updated text labels, logos, and color schemes.
+- `apps/luxos-extras`: Extras, downloaded and installed once LuxOS runs, from `extras.ini`, each
+  with its address and hash. Some are only offered for certain graphics cards; some are built on
+  the computer (GPU unlock, whose NVIDIA firmware may not be passed on).
+- `apps/luxos-safety`: LuxOS's own updates, security updates that install themselves, a snapshot
+  before updates, and the firewall.
+- `luxos-settings`: the system's name, package priorities, the dock, Crane's default server,
+  autologin, and fixes to Pop!\_OS's defaults.
+- `luxos-driver`: System76's driver, renamed; installed only on System76 computers.
 
----
+## Names
 
-## 4. Desktop Theme (`gtk-theme/`)
-
-The GTK theme provides the desktop visual identity: window chrome, button styles, colors, and icon themes. Built as a variant of the upstream Pop theme with LuxOS branding applied.
-
----
-
-## 5. Hardware Driver Package (`luxos-driver/`)
-
-A Python-based hardware driver package (renamed from `system76-driver`). Provides:
-- Hardware detection and model identification
-- Driver installation for supported devices
-- System restore functionality
-
----
-
-## Rebranding Strategy
-
-All references to "Pop!\_OS", "system76", and "Pop" were replaced with "LuxOS" or "luxos" across:
-- ISO build Makefiles and config
-- Installer source code and Debian packaging
-- GRUB and Plymouth theme files
-- GTK theme metadata
-- Driver package metadata and Python source
-
-This ensures a consistent brand identity from boot to desktop.
+The rebranding is what people see: names, logos, themes, boot. Packages, D-Bus names and settings
+that Pop!\_OS's own packages look for keep their names (see "Names that must stay" in the README),
+and so do the copyright notices of the code LuxOS builds on.

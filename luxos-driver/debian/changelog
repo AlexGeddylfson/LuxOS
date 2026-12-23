@@ -1,3 +1,12 @@
+luxos-driver (24.04.21+lux2) noble; urgency=medium
+
+  * Recognise System76 computers again: renaming had turned the makers it
+    looks for into "LuxOS", so it found none. System76's copyright notices
+    are back too.
+  * Only installed on System76 computers (distinst does it), not everywhere.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:28:46 -0500
+
 luxos-driver (24.04.21+lux1) noble; urgency=medium
 
   * Restore files that had been cut short; package as luxos-driver.

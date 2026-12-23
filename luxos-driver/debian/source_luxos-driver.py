@@ -1,7 +1,7 @@
 """
 Apport package hook for luxos-driver (requires Apport 2.5 or newer).
 
-Copyright (C) 2005-2013 LuxOS, Inc.
+Copyright (C) 2005-2013 System76, Inc.
 """
 
 from apport.hookutils import attach_file_if_exists

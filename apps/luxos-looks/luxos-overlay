@@ -94,11 +94,15 @@ def watch_crane():
     while True:
         try:
             crane = Crane()
-            crane.request('hello', {'role': 'button', 'can_ask': False})
+            hello = crane.request('hello', {'role': 'button', 'can_ask': False})
             while True:
                 message = crane.next()
-                if message.get('type') == 'service':
-                    data['crane'] = message['data']['state'] if message['data']['online'] else None
+                # The answer to hello says how it is now (online means the server it is set to,
+                # which may be another computer's); after that it says when that changes.
+                now = (message.get('ok') or {}).get('service') if message.get('id') == hello else \
+                    message['data'] if message.get('type') == 'service' else None
+                if isinstance(now, dict):
+                    data['crane'] = now.get('state') if now.get('online') else None
         except (NoService, OSError, ValueError, KeyError):
             data['crane'] = None
         time.sleep(15)

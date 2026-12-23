@@ -3,10 +3,12 @@ title, where it sits. luxos-crane-corner draws it."""
 
 import json
 import os
+import time
 
 PLACE = 'crane-corner.json'
 MARGIN = 24          # pixels from the screen's bottom left corner, at first
 LINE = 240           # characters of the latest words kept for the line
+LINGER = 120         # seconds it stays after Crane stops working, so the answer can be read
 
 
 def _file():
@@ -48,6 +50,7 @@ class Follow:
         self.line = ''
         self.words = ''           # the reply so far
         self.hidden = False       # ✕: away until Crane starts working again
+        self.stopped = None       # when Crane last stopped working; None: not since this started
 
     def pick(self, sessions):
         """From the session list: the chat to open, or None to stay with this one."""
@@ -65,6 +68,8 @@ class Follow:
             self.title = one_line(data.get('title')) or self.title
         elif kind == 'run':
             started = bool(data.get('active')) and not self.working
+            if self.working and not data.get('active'):
+                self.stopped = time.monotonic()
             self.working = bool(data.get('active'))
             if started:
                 self.hidden, self.words = False, ''
@@ -86,6 +91,13 @@ class Follow:
         else:
             return False
         return True
+
+    def shown(self, now=None):
+        """Only while Crane works, and for a while after: idle, it keeps out of the way."""
+        now = time.monotonic() if now is None else now
+        if self.hidden:
+            return False
+        return self.working or self.stopped is not None and now - self.stopped < LINGER
 
     def state(self):
         """The word for what Crane does, and the style it has."""

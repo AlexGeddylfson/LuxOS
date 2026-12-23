@@ -43,9 +43,11 @@ DISTRO_PKGS=\
 	luxos-settings \
 	luxos-looks \
 	luxos-plymouth-theme \
-	luxos-driver \
 	luxos-mcp \
 	oracle
+
+# luxos-driver (System76's driver, renamed) is not here: distinst installs it from the pool on
+# System76 computers only. Elsewhere its firmware daemon and HiDPI daemon fail at each start.
 
 # Pop recommends these. The "-" keeps them out.
 DISTRO_PKGS+=\

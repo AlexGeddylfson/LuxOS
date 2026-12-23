@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #
@@ -84,7 +84,7 @@ setup(
     version=luxosdriver.__version__,
     description='hardware-specific enhancements for LuxOS products',
     url='https://launchpad.net/luxos-driver',
-    author='LuxOS, Inc.',
+    author='System76, Inc.',
     author_email='dev@luxos.com',
     license='GPLv2+',
     cmdclass={'test': Test},

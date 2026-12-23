@@ -5,6 +5,7 @@ returns the places that react to a click, as (x, y, width, height, what).
 """
 
 import math
+import re
 import time
 
 import cairo
@@ -92,8 +93,22 @@ def mode(data):
     return 'Gaming' if data.get('mode') == 'gaming' else 'AI'
 
 
-def model(data):
-    return data.get('model') or ('Unloaded' if data.get('mode') == 'gaming' else 'None loaded')
+def model(data, most=22):
+    """The model's name, short: hf.co/someone/Qwen3.8-27B-Uncensored-OrcaRouter-GGUF:Q4_K_M is
+    Qwen3.8-27B-Uncensored-OrcaRouter, and with too little room Qwen3.8-27B-OrcaRouter."""
+    name = data.get('model')
+    if not name:
+        return 'Unloaded' if data.get('mode') == 'gaming' else 'None loaded'
+    name, _, tag = str(name).rsplit('/', 1)[-1].partition(':')
+    quant = r'(i?q\d\w*|[bf]f?16|f32)'
+    name = re.sub(r'([-_.](gguf|' + quant + r'))+$', '', name, flags=re.I)
+    if tag and tag != 'latest' and not re.fullmatch(quant, tag, re.I):
+        name += ':' + tag        # Ollama's tag is often its size: llama3.2:3b
+    parts = name.split('-')
+    size = next((n for n, part in enumerate(parts) if re.fullmatch(r'\d+(\.\d+)?[BbMm]', part)), None)
+    if len(name) > most and size is not None and size + 1 < len(parts) - 1:
+        name = '-'.join(parts[:size + 1] + parts[-1:])
+    return fit(name, most)
 
 
 def crane(data):
@@ -112,7 +127,7 @@ def card(pen, w, h, data):
     pen.say(x + used + 6, y + 32, 'of {} GB'.format(number(data.get('vram_total'))), 14, pen.quiet)
     pen.bar(x, y + 44, width, share(data.get('vram'), data.get('vram_total')))
     pen.label(x, y + 76, 'Model')
-    pen.say(x, y + 98, fit(model(data), 24), 16)
+    pen.say(x, y + 98, model(data, 24), 16)
     pen.label(x, y + 130, 'GPU')
     pen.say(x, y + 156, number(data.get('gpu_temp'), '{:.0f}°'), 22)
     pen.label(x + width / 2, y + 130, 'CPU')
@@ -128,10 +143,11 @@ def strip(pen, w, h, data):
     x, spots = 14, []
     for name, value, color, what in (
             ('Mode', mode(data), pen.accent, 'mode'), ('Crane', crane(data), pen.accent if data.get('crane') in ('working', 'waiting') else None, 'crane'),
-            ('Model', fit(model(data), 22), None, None),
-            ('VRAM', '{} / {}'.format(number(data.get('vram'), '{:.1f}'), number(data.get('vram_total'))), None, None),
-            ('GPU', number(data.get('gpu_temp'), '{:.0f}°'), None, None), ('Load', number(data.get('gpu'), '{:.0f}%'), None, None),
-            ('CPU', number(data.get('cpu'), '{:.0f}%'), None, None), ('RAM', number(data.get('ram'), '{:.0f} GB'), None, None)):
+            ('Model', model(data), None, None),
+            ('VRAM', '{} / {} GB'.format(number(data.get('vram'), '{:.1f}'), number(data.get('vram_total'))), None, None),
+            ('GPU', '{}  {}'.format(number(data.get('gpu'), '{:.0f}%'), number(data.get('gpu_temp'), '{:.0f}°')), None, None),
+            ('CPU', number(data.get('cpu'), '{:.0f}%'), None, None),
+            ('RAM', '{} / {} GB'.format(number(data.get('ram')), number(data.get('ram_total'))), None, None)):
         width = max(pen.label(x, h / 2 - 4, name, size=9), pen.say(x, h / 2 + 11, value, 14, color))
         if what:
             spots.append((x - 14, 0, width + 28, h, what))
@@ -170,7 +186,7 @@ def telemetry(pen, w, h, data):
     for i in range(5):
         spot = mid - half + half * i / 2
         pen.arc(spot, h - 46, 4, 0, 7, pen.accent if spot <= at else pen.line, 2)
-    pen.label(mid, h - 18, '{} mode   {}'.format(mode(data), fit(model(data), 24)), 'center')
+    pen.label(mid, h - 18, '{} mode   {}'.format(mode(data), model(data, 24)), 'center')
     return [(mid - half, h - 110, 2 * half, 110, 'mode')]
 
 
@@ -186,7 +202,7 @@ def home(pen, w, h, data):
         width = pen.say(x, base, name.upper(), 15, spread=2)
         spots.append((x - 12, base - 28, width + 24, 44, 'app:' + app))
         x += width + 44
-    width = pen.say(w - left, base, '{} MODE   {}'.format(mode(data).upper(), fit(model(data), 24)), 14, pen.quiet, 'right', spread=1.4)
+    width = pen.say(w - left, base, '{} MODE   {}'.format(mode(data).upper(), model(data, 24)), 14, pen.quiet, 'right', spread=1.4)
     spots.append((w - left - width - 12, base - 28, width + 24, 44, 'mode'))
     return spots
 
@@ -205,7 +221,7 @@ def tiles(pen, w, h, data):
             pen.say(tx + 18, ty + 40, name.upper(), 25 if wide == 2 else 20, color, bold=True, spread=1)
         else:
             pen.say(tx + 18, ty + 38, '{} MODE'.format(mode(data).upper()), 20, color, bold=True, spread=1)
-            pen.say(tx + 18, ty + 64, fit(model(data), 30), 15, steel)
+            pen.say(tx + 18, ty + 64, model(data, 30), 15, steel)
             pen.say(tx + 18, ty + unit - 34, '{} GB'.format(number(data.get('vram'), '{:.1f}')), 30, color, bold=True)
             pen.say(tx + tw - 18, ty + unit - 34, 'GPU ' + number(data.get('gpu_temp'), '{:.0f}°'), 18, steel, 'right')
             pen.box(tx + 18, ty + unit - 22, tw - 36, 6, dark)
@@ -240,7 +256,7 @@ def dial(pen, w, h, data):
     pen.rule((0, h - 86), (w, h - 86), color=pen.text)
     pen.rule((w / 2, h - 86), (w / 2, h), color=pen.text)
     pen.rule((0, h - 43), (w, h - 43), color=pen.text)
-    for column, row, name, value in ((0, 0, 'Mode', mode(data)), (1, 0, 'Model', fit(model(data), 13)), (0, 1, 'GPU', number(data.get('gpu_temp'), '{:.0f}°')), (1, 1, 'CPU', number(data.get('cpu'), '{:.0f}%'))):
+    for column, row, name, value in ((0, 0, 'Mode', mode(data)), (1, 0, 'Model', model(data, 13)), (0, 1, 'GPU', number(data.get('gpu_temp'), '{:.0f}°')), (1, 1, 'CPU', number(data.get('cpu'), '{:.0f}%'))):
         px, py = column * w / 2 + 10, h - 86 + row * 43
         pen.label(px, py + 15, name, size=9)
         pen.say(px, py + 34, value, 14)

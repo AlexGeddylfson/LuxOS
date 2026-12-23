@@ -2,6 +2,9 @@ luxos-crane (1.1) noble; urgency=medium
 
   * The Crane corner: what Crane is doing, small, at the bottom left of the screen
     above the windows. Click it to whisper or stop, drag it anywhere, put it away.
+  * The corner keeps out of the way: it shows while Crane works, and for two
+    minutes after, so the answer can be read.
+  * The panel's Crane button has an outline icon, like the panel's others.
 
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 09:44:57 -0500
 

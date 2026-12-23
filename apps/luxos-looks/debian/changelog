@@ -1,3 +1,12 @@
+luxos-looks (1.3) noble; urgency=medium
+
+  * The panel's Crane readout says Ready from the start: it showed Offline
+    until something changed, even with Crane connected to its server.
+  * Shorter model names (no "hf.co/...", "-GGUF" or ":Q4_K_M"), and the
+    readouts alike: VRAM and RAM as used / all, the GPU's load with its heat.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:29:27 -0500
+
 luxos-looks (1.2) noble; urgency=medium
 
   * A button for the Crane bar in every look, and what Crane is doing in the status strip.

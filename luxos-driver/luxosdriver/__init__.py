@@ -1,5 +1,5 @@
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #
@@ -33,10 +33,11 @@ log = logging.getLogger(__name__)
 
 # Unfortunately, we need to accomidate some typos and goofs in sys_vendor:
 VALID_SYS_VENDOR = (
-    'LuxOS',             # Current standard
-    'LuxOS, Inc.',       # Previous standard
-    'LuxOS, Inc',
-    'LuxOS, Inc .',
+    # What System76 computers say they are (DMI's sys_vendor): this driver is for them only.
+    'System76',             # Current standard
+    'System76, Inc.',       # Previous standard
+    'System76, Inc',
+    'System76, Inc .',
     'Notebook',
 )
 

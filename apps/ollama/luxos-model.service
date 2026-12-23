@@ -18,6 +18,10 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
+# The first use after a start prepares the card's programs, which takes a minute or more. Keep them,
+# so that it happens once per driver: everywhere else is read-only for it.
+CacheDirectory=luxos-model
+Environment=CUDA_CACHE_PATH=/var/cache/luxos-model/cuda CUDA_CACHE_MAXSIZE=2147483648
 
 [Install]
 WantedBy=multi-user.target

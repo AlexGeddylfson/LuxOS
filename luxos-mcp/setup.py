@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 
 # luxos-mcp: lets AI agents manage and customize LuxOS
-# Copyright (C) 2024-2025 LuxOS, Inc.
+# Copyright (C) 2024-2026 The LuxOS authors
 #
 # This file is part of `luxos-mcp`.
 #
@@ -37,7 +37,7 @@ setup(
     version=luxos_mcp.__version__,
     description='lets AI agents manage and customize LuxOS',
     url='https://git.obsrh.life/stephen/LuxOS',
-    author='LuxOS, Inc.',
+    author='The LuxOS authors',
     author_email='dev@luxos.com',
     license='GPLv2+',
     packages=['luxos_mcp'],

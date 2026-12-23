@@ -2,8 +2,8 @@
 Type=Application
 Name=Ask Crane
 Comment=A button for the panel that opens the Crane bar
-Exec=cosmic-panel-button org.luxos.CraneBar
-Icon=crane-app
+Exec=cosmic-panel-button org.luxos.CranePanel
+Icon=crane-app-symbolic
 Terminal=false
 Categories=COSMIC;
 NoDisplay=true

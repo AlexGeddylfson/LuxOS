@@ -1,5 +1,5 @@
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #
@@ -81,9 +81,9 @@ class UI:
         if product:
             name = product['name']
         else:
-            name = _('Non LuxOS Product')
+            name = _('Not a System76 computer')
             self.set_notify('gtk-dialog-error',
-                _('Not a LuxOS product, nothing to do!')
+                _('This driver is for System76 computers: there is nothing to do here.')
             )
         self.builder.get_object('sysName').set_text(name)
 

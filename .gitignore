@@ -11,3 +11,4 @@ NOTES-luxos-mcp.md
 luxos-mcp/debian/luxos-mcp/
 
 __pycache__/
+build-tools/local.env

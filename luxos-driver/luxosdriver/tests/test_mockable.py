@@ -1,5 +1,5 @@
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #

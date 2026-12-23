@@ -1,7 +1,7 @@
 #!/bin/sh -e
 
 # luxos-mcp: Build the .deb package for luxos-mcp.
-# Copyright (C) 2024-2025 LuxOS, Inc.
+# Copyright (C) 2024-2026 The LuxOS authors
 #
 # This file is part of `luxos-mcp`.
 #

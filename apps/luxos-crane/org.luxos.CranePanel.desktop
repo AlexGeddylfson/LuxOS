@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ask Crane
+Comment=What the panel's Crane button opens: the Crane bar. Its icon is an outline, like the panel's others.
+Exec=gapplication action org.luxos.CraneBar toggle
+Icon=crane-app-symbolic
+Terminal=false
+NoDisplay=true

@@ -19,7 +19,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
-from luxos_crane.client import Crane, NoService, gaming  # noqa: E402
+from luxos_crane.client import Crane, NoService, gaming, launch  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
 
 WIDTH, HEIGHT = 720, 460
@@ -221,7 +221,7 @@ class Bar(Gtk.Application):
 
     def open_app(self):
         if self.chat:
-            subprocess.Popen(['crane-app', '--chat', self.chat], start_new_session=True)
+            launch(['crane-app', '--chat', self.chat])
             self.hide()
 
     # ── asking ──
@@ -256,7 +256,7 @@ class Bar(Gtk.Application):
         last = self.said.get_children()[-1:]
         if not (last and last[0].get_text() == text):  # it's tried again every few seconds
             self.add(text, 'wrong')
-        self.choose(None, ('Open Crane\'s settings', lambda: (subprocess.Popen(['crane-app'], start_new_session=True), self.hide())), ('Close', lambda: None))
+        self.choose(None, ('Open Crane\'s settings', lambda: (launch(['crane-app']), self.hide())), ('Close', lambda: None))
 
     def switch(self):
         self.state.set_text('Switching to AI mode…')

@@ -5,6 +5,8 @@ import json
 import os
 import select
 import socket
+import subprocess
+import threading
 import time
 
 MODE = '/run/luxos/mode.json'
@@ -18,6 +20,16 @@ class Failed(Exception):
     def __init__(self, text, code=None):
         super().__init__(text)
         self.code = code
+
+
+def launch(command):
+    """Starts a program on its own, and collects it when it ends, so none is left defunct."""
+    try:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return
+    threading.Thread(target=child.wait, daemon=True).start()
 
 
 def gaming():

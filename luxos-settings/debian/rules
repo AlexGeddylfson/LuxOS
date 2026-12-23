@@ -12,6 +12,12 @@ override_dh_install:
 	install -Dm644 files/crane.json debian/luxos-settings/etc/crane/config.json
 	install -Dm755 files/nvidia-devices debian/luxos-settings/usr/lib/luxos/nvidia-devices
 	install -Dm755 files/luxos-autologin debian/luxos-settings/usr/bin/luxos-autologin
+	# Autostarts that can't work on COSMIC, which fail at each login: System76's HiDPI daemon
+	# needs GNOME, and NVIDIA's settings loader needs X11.
+	mkdir -p debian/luxos-settings/usr/lib/systemd/user
+	for unit in 'hidpi\x2ddaemon' 'hidpi\x2dfrontend' 'nvidia\x2dsettings\x2dautostart'; do \
+		ln -sf /dev/null "debian/luxos-settings/usr/lib/systemd/user/app-$$unit@autostart.service"; \
+	done
 
 override_dh_installsystemd:
 	dh_installsystemd --name=luxos-nvidia

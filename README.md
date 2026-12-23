@@ -7,7 +7,7 @@ its own, [Oracle](https://git.obsrh.life/stephen/Oracle) for files, and
 [Crane](https://git.obsrh.life/stephen/Crane) as the assistant, with its server and Ollama on the
 computer itself.
 
-> **Status:** being tested in a virtual machine. Not ready for a computer you need.
+> **Status:** running on its first real computer, built from the ISO. Still young: expect rough edges.
 
 | | |
 | --- | --- |
@@ -54,8 +54,10 @@ build-tools/env.sh build-tools/build-iso.sh NVIDIA=1   # the ISO; without NVIDIA
 [CraneTUI](https://git.obsrh.life/stephen/CraneTUI),
 [Crane-Desktop](https://git.obsrh.life/stephen/Crane-Desktop) and
 [Crane](https://git.obsrh.life/stephen/Crane) are expected next to
-this folder; otherwise set `LUXOS_ORACLE_SRC` and `LUXOS_CRANE_SRC`. What's
-committed there is what's packaged.
+this folder; otherwise set `LUXOS_ORACLE_SRC` and `LUXOS_CRANE_SRC`, or one checkout at a time with
+`LUXOS_CRANETUI_SRC`, `LUXOS_CRANE_DESKTOP_SRC` and `LUXOS_CRANE_SERVER_SRC`. A computer's own paths
+can go in `build-tools/local.env`, which git ignores. What's committed in Crane's checkouts is what's
+packaged; Oracle is packaged at the commit in `build-tools/oracle-commit`.
 
 Computers that have LuxOS get new versions of its own packages from this Gitea, once they are uploaded:
 `build-tools/publish.sh`. Raise the version in `debian/changelog` first.
@@ -100,22 +102,23 @@ Webcast, Starship, Mars, Blueprint and Starlink. Everything is in `apps/luxos-lo
 
 | App | From | Not in the ISO |
 |---|---|---|
-| Ollama, with `luxos-model` | `apps/ollama` | models: `sudo luxos-model import FILE.gguf` |
+| Ollama, with `luxos-model`, which keeps the computer awake while it runs | `apps/ollama` | models: `sudo luxos-model import FILE.gguf` |
 | Steam and its 32-bit libraries | Pop!_OS | the client itself, which Steam downloads at first start |
 | GameMode, MangoHud, GOverlay | Ubuntu, Pop!_OS | |
 | Crane, `crane` and `crane-app` | `apps/crane-tui`, `apps/crane-desktop` | an AI model |
 | The Crane server of this computer | `apps/crane-server`, on `localhost:8888`; another one can be set in `luxos-settings/files/crane.json` | |
-| Crane's bar (Super+C) and `ask` | `apps/luxos-crane` | |
+| Crane's bar (Super+C), the corner that shows what Crane is doing while it works, and `ask` | `apps/luxos-crane` | |
 | dotool, for Crane's screen control | `apps/dotool` | |
 | Chrome, the default browser | Pop!_OS | |
 | `gh` | Its maker's package, listed in `apps/prebuilt/deb` | |
 | Pinta, Signed | `apps/pinta` (2.1, the last for GTK 3), `apps/signed` | |
 | YouTube, Google Photos, Messages, Maps, X | `apps/luxos-webapps` | |
-| Extras. Recommended: an AI model, Discord, Proton-GE, coding agents and terminal tools, VS Code, OBS, Kdenlive, Obsidian. Optional: ComfyUI, Flutter, Ghidra, .NET, Android tools, Docker, virtual machines and others | `apps/luxos-extras`; `extras.ini` is the list, with the addresses and hashes | all of them: they're chosen in the installer or the app Extras, and downloaded once LuxOS runs |
+| Extras. Recommended: an AI model, Discord, Proton-GE, coding agents and terminal tools, VS Code, OBS, Kdenlive, Obsidian. Optional: ComfyUI, GPU unlock (RTX 30 cards), Flutter, Ghidra, .NET, Android tools, Docker, virtual machines and others | `apps/luxos-extras`; `extras.ini` is the list, with the addresses and hashes | all of them: they're chosen in the installer or the app Extras, and downloaded once LuxOS runs |
 | Updates, snapshots (`luxos-snapshot`), the firewall | `apps/luxos-safety`: LuxOS's own updates, security updates that install themselves, a snapshot before updates with Timeshift, and ufw | |
 | AI models, Steam games and ComfyUI on other drives (`luxos-drives`) | `apps/luxos-extras`, and the installer's page Extras: used where they are | |
 | Pictures from Crane | `luxos-mcp/luxos_mcp/pictures.py`, only for LuxOS's own Crane: its model makes room for ComfyUI and comes back | |
 | Oracle, the only file manager | its own repository | |
+| SSH, and logging in by itself (`luxos-autologin`) | options on the installer's account page; `luxos-settings` | |
 
 To update one, change the hash and address in its `sources` or `deb` and the version in
 `debian/changelog`. For Crane's libraries:
@@ -138,7 +141,9 @@ LuxOS follows a modular approach to distribution building:
 1. **ISO Build System** — Assembles the live/install image from Ubuntu base, Pop!\_OS packages, and custom overlays.
 2. **Installer** — A two-part system: `distinst` (Rust backend handling partitioning, package selection, and writing) and `installer` (GTK frontend driving the UI).
 3. **Branding Layer** — GRUB, Plymouth, and GTK themes provide visual identity across boot, install, and desktop.
-4. **Hardware Support** — `luxos-driver` provides hardware-specific enhancements and restore functionality.
+4. **Hardware Support** — `luxos-driver` (System76's driver) is installed on System76 computers only.
+
+More in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Branding Decisions
 

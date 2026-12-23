@@ -17,7 +17,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
-from luxos_crane.client import Crane, NoService, gaming  # noqa: E402
+from luxos_crane.client import Crane, NoService, gaming, launch  # noqa: E402
 from luxos_crane.corner import Follow, load_place, save_place  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
 
@@ -165,7 +165,7 @@ class Corner(Gtk.Application):
         self.stop.set_sensitive(self.follow.working)
         self.entry.set_sensitive(self.follow.working)
         self.more.set_visible(self.open)
-        self.window.set_visible(not self.follow.hidden and not gaming())
+        self.window.set_visible((self.follow.shown() or self.open) and not gaming())
         if self.window.get_visible():
             self.window.resize(WIDTH, 1)            # as small as what it shows
 
@@ -221,11 +221,7 @@ class Corner(Gtk.Application):
 
     def open_app(self):
         command = ['crane-app'] + (['--chat', self.follow.chat] if self.follow.chat else [])
-        try:
-            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
-        except OSError:
-            pass
+        launch(command)
 
     # ── Crane in the background ──────────────────────────────────────────────
 

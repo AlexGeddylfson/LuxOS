@@ -39,6 +39,19 @@ class Corner(unittest.TestCase):
         f.event('run', {'active': True})
         self.assertFalse(f.hidden)
 
+    def test_idle_it_keeps_out_of_the_way(self):
+        follow = corner.Follow()
+        self.assertFalse(follow.shown(100))                 # nothing has happened yet
+        follow.event('run', {'active': True})
+        self.assertTrue(follow.shown(100))
+        follow.event('run', {'active': False})
+        stopped = follow.stopped
+        self.assertTrue(follow.shown(stopped + corner.LINGER - 1))   # the answer can be read
+        self.assertFalse(follow.shown(stopped + corner.LINGER + 1))
+        follow.event('run', {'active': True})
+        follow.hidden = True                                # ✕ wins while it works
+        self.assertFalse(follow.shown())
+
     def test_where_it_sits_is_kept(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, XDG_CONFIG_HOME=home):
             self.assertEqual(corner.load_place(), (corner.MARGIN, corner.MARGIN))

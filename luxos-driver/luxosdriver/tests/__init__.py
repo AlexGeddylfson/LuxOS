@@ -1,5 +1,5 @@
 # luxos-driver: Universal driver for LuxOS computers
-# Copyright (C) 2005-2016 LuxOS, Inc.
+# Copyright (C) 2005-2016 System76, Inc.
 #
 # This file is part of `luxos-driver`.
 #
@@ -47,7 +47,7 @@ class TestConstants(TestCase):
 
     def test_VALID_SYS_VENDOR(self):
         self.assertIsInstance(luxosdriver.VALID_SYS_VENDOR, tuple)
-        self.assertIn('LuxOS, Inc.', luxosdriver.VALID_SYS_VENDOR)
+        self.assertIn('System76, Inc.', luxosdriver.VALID_SYS_VENDOR)
         for value in luxosdriver.VALID_SYS_VENDOR:
             self.assertIsInstance(value, str)
 
@@ -103,7 +103,7 @@ class TestFunctions(TestCase):
     def test_read_dmi_id(self):
         tmp = TempDir()
         KEYS = ('sys_vendor', 'product_version')
-        VALS = ('LuxOS, Inc.', 'kudp1')
+        VALS = ('System76, Inc.', 'kudp1')
 
         # Bad dmi/id key:
         bad_keys = tuple(k.upper() for k in KEYS) + ('product_serial', 'product_name')
