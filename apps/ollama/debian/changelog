@@ -1,3 +1,10 @@
+ollama (0.40.25+luxos3) noble; urgency=medium
+
+  * Models can be on another drive.
+  * One command to share the model with other computers.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+
 ollama (0.40.25+luxos2) noble; urgency=medium
 
   * Room for 32,768 tokens in a conversation.

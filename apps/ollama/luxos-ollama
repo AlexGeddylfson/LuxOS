@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts Ollama with the models on the drive that was chosen with luxos-drives. While that drive isn't
+# connected it uses its usual place.
+folder="$(cat /etc/luxos/models-folder 2>/dev/null || true)"
+if [ -n "$folder" ]; then
+  if [ -w "$folder/blobs" ]; then
+    export OLLAMA_MODELS="$folder" OLLAMA_NOPRUNE=1
+  else
+    echo "$folder is not there: using $OLLAMA_MODELS" >&2
+  fi
+fi
+exec /usr/bin/ollama serve

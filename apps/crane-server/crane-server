@@ -14,6 +14,18 @@ def folder(name, usual, last):
     return os.path.join(os.environ.get(name) or os.path.expanduser(usual), 'crane', last).rstrip('/')
 
 
+def pictures(data):
+    """LuxOS's own tool for making pictures. It is added once: who removes it in Crane's settings keeps it that way."""
+    noted, program = os.path.join(data, 'luxos-pictures'), '/usr/bin/luxos-mcp'
+    if os.path.exists(noted) or not os.path.exists(program):
+        return
+    import app.main  # noqa: F401 (it makes the database)
+    import memory
+    if all(server['name'] != 'pictures' for server in memory.list_mcp_servers()):
+        memory.create_mcp_server('pictures', command=program, args=['pictures'])
+    open(noted, 'w').close()
+
+
 def main():
     if os.environ.get('LISTEN_FDS') != '1':
         print('Start it with: systemctl --user start crane-server.socket', file=sys.stderr)
@@ -38,6 +50,10 @@ def main():
     os.chdir(PLACE)
     sys.path.insert(0, PLACE)
     import uvicorn
+    try:
+        pictures(data)
+    except Exception as problem:  # Crane works without it
+        print('No pictures: {}'.format(problem), file=sys.stderr)
     uvicorn.run('app.main:app', fd=3, log_level='warning')
     return 0
 

@@ -4,11 +4,14 @@ import json
 import os
 import re
 import subprocess
+import threading
 
 SETTINGS = '/etc/luxos/agent.json'
 HELPER = '/usr/lib/luxos/luxos-helper'
 
 TOOLS = {}
+ONLY = None  # the tools of this server, if not all: see server.py
+CURRENT = threading.local()  # .id is that of the call being answered
 
 
 class ToolError(Exception):
@@ -58,7 +61,7 @@ def available():
     rules = settings()
     off = set(rules.get('disabled_tools', []))
     return {name: entry for name, entry in TOOLS.items()
-            if name not in off and not (rules.get('read_only') and entry['changes'])}
+            if (name in ONLY if ONLY else name != 'generate_image') and name not in off and not (rules.get('read_only') and entry['changes'])}
 
 
 def check(schema, arguments):

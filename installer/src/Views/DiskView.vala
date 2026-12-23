@@ -55,6 +55,11 @@ public class Installer.DiskView : OptionsView {
                 (double) disk.get_sectors () / SECTORS_AS_GIB
             );
 
+            string there = OtherDrives.describe (Utils.string_from_utf8 (disk.get_device_path ()));
+            if (there != "") {
+                details += "\n" + _("Has: %s").printf (there);
+            }
+
             // Ensure that the user cannot select a disk that is too large for BIOS installs.
             bool msdos_too_large =
                 Distinst.bootloader_detect () == Distinst.PartitionTable.MSDOS

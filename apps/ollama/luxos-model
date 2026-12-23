@@ -11,11 +11,35 @@ sudo luxos-model import FILE.gguf [options]     copy a model here and keep it ru
     --in-place           use the file where it is, instead of copying it. The disk
                          has to be mounted at startup, and readable for everyone
 sudo luxos-model off                            stop running a model, but keep the file
+sudo luxos-model share on|off                   let other computers on this network use
+                                                the model. There is no password.
 TEXT
 }
 
 CONFIG=/etc/luxos/model.conf
 PLACE=/var/lib/luxos/models
+SHARED=/var/lib/luxos/shared   # the port that is open, if one is
+
+share() {
+  local net port host
+  # First it closes what was open: another model may have another port.
+  if [ -e "$SHARED" ]; then
+    port="$(cat "$SHARED")"
+    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do ufw delete allow from $net to any port "$port" proto tcp >/dev/null 2>&1 || true; done
+    rm "$SHARED"
+  fi
+  touch /etc/luxos/ollama.env; sed -i '/^OLLAMA_HOST=/d' /etc/luxos/ollama.env
+  host=127.0.0.1; port=11434
+  if [ -n "$1" ]; then
+    # The main model if there is one: with Ollama itself others could also remove models.
+    if systemctl is-enabled --quiet luxos-model; then host=0.0.0.0; port="$(. "$CONFIG"; echo "${PORT:-1234}")"
+    else echo OLLAMA_HOST=0.0.0.0 >> /etc/luxos/ollama.env; fi
+    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do ufw allow from $net to any port "$port" proto tcp comment 'AI model' >/dev/null; done
+    echo "$port" > "$SHARED"
+  fi
+  sed -i "s/^HOST=.*/HOST=$host/" "$CONFIG"
+  systemctl try-restart ollama luxos-model
+}
 case "${1:-status}" in
 status)
   NAME= PORT=1234; . "$CONFIG"
@@ -23,7 +47,8 @@ status)
   if [ -n "$NAME" ]; then
     echo "Service: $(systemctl is-active luxos-model || true), $(luxos-mode)"
     curl --noproxy '*' -s -m 3 "http://127.0.0.1:$PORT/health" || true; echo
-  fi ;;
+  fi
+  [ ! -e "$SHARED" ] || echo "Shared with this network, on port $(cat "$SHARED")" ;;
 import)
   [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
   shift; model= mmproj= name= copy=1
@@ -64,10 +89,20 @@ import)
   chmod 644 "$new"; mv "$new" "$CONFIG"
   touch "$PLACE/.ready"
   systemctl enable luxos-model
+  [ ! -e "$SHARED" ] || share on
   systemctl restart luxos-model
   echo "$name is loading. See how it goes with: luxos-model" ;;
 off)
   [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
-  systemctl disable --now luxos-model ;;
+  systemctl disable --now luxos-model
+  rm -f "$PLACE/.ready"
+  [ ! -e "$SHARED" ] || share on ;;
+share)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  case "${2:-}" in
+  on) share on; echo "Other computers on this network can use it at http://$(hostname).local:$(cat "$SHARED")/v1. There is no password." ;;
+  off) share ""; echo "Only this computer can use it." ;;
+  *) usage >&2; exit 2 ;;
+  esac ;;
 *) usage; [[ "$1" = -h || "$1" = --help ]] || exit 2 ;;
 esac

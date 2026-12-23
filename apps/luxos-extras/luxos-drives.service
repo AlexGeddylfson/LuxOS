@@ -1,0 +1,14 @@
+[Unit]
+Description=Uses what was chosen on other drives when LuxOS was installed
+ConditionPathExists=/var/lib/luxos/extras/drives-wanted
+ConditionPathExists=!/run/casper
+After=local-fs.target
+Before=ollama.service luxos-extras.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/luxos-drives apply
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

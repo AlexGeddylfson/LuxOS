@@ -1,0 +1,398 @@
+#!/usr/bin/python3 -I
+"""What other drives have that LuxOS can use where it is: AI models, Steam games and ComfyUI.
+
+  luxos-drives list                       look on the other drives
+  luxos-drives models DRIVE [FOLDER]      keep AI models there, and use those that are there already
+  luxos-drives models here                keep them on the drive LuxOS is on
+  luxos-drives steam DRIVE FOLDER         add a Steam library
+  luxos-drives comfyui DRIVE FOLDER       use this ComfyUI folder
+
+DRIVE is the name that "list" shows, or its UUID. The drive is opened at every start from then on, in
+/mnt. Nothing on it is moved or removed.
+"""
+
+import configparser
+import ctypes
+import glob
+import io
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+FOUND = '/run/luxos/drives.ini'                       # for the installer and the app Extras
+WANTED = '/var/lib/luxos/extras/drives-wanted'        # what was chosen in the installer
+FOLDER = '/etc/luxos/models-folder'                   # where Ollama keeps its models, if not in its usual place
+USUAL = '/var/lib/ollama/models'
+STEAM = '/var/lib/luxos/extras/steam-libraries'
+COMFYUI = '/var/lib/luxos/extras/comfyui-folder'
+LINUX = ('ext4', 'btrfs', 'xfs')
+KINDS = LINUX + ('ntfs', 'exfat')
+SYSTEM = ('/', '/boot', '/boot/efi', '/home', '/var', '/usr', '/recovery', '/cdrom', '[SWAP]')
+SKIP = {'proc', 'sys', 'dev', 'nix', 'node_modules', '.git', 'Windows', '$RECYCLE.BIN', 'System Volume Information', 'timeshift', '.snapshots', 'lost+found', 'flatpak', 'docker'}
+DEEP, SECONDS = 5, 10
+MODEL = re.compile(r'[A-Za-z0-9._:/-]+')
+UUID = re.compile(r'[A-Fa-f0-9-]{8,36}')
+
+
+def run(*words, **more):
+    return subprocess.run(words, check=True, capture_output=True, text=True, **more).stdout
+
+
+# Looking
+
+def drives():
+    """The file systems that aren't the system's own."""
+    found = []
+
+    def look(device, disk):
+        for child in device.get('children', []):
+            look(child, disk)
+        mounts = [place for place in device.get('mountpoints') or [] if place]
+        if (device['fstype'] in KINDS and device['uuid'] and UUID.fullmatch(device['uuid']) and not any(place in SYSTEM for place in mounts)
+                and all(one['uuid'] != device['uuid'] for one in found)):
+            found.append({'uuid': device['uuid'], 'name': re.sub(r'[^\w. -]', '', device['label'] or '').strip() or 'Drive ' + device['uuid'][:4],
+                          'device': device['path'], 'disk': disk, 'kind': device['fstype'], 'mounts': mounts})
+    for device in json.loads(run('lsblk', '-J', '-o', 'PATH,FSTYPE,UUID,LABEL,MOUNTPOINTS'))['blockdevices']:
+        look(device, device['path'])
+    return found
+
+
+def usable(path):
+    return not re.search(r'[\x00-\x1f"\'\\;$`]', path)
+
+
+def models(folder):
+    """The models in a folder of Ollama's that are complete: {name: MB}."""
+    names = {}
+    for file in glob.glob(glob.escape(folder) + '/manifests/*/*/*/*'):
+        host, person, name, tag = file.split('/')[-4:]
+        whole = '{}:{}'.format(name if person == 'library' else person + '/' + name, tag)
+        if host != 'registry.ollama.ai':
+            whole = '{}/{}/{}:{}'.format(host, person, name, tag)
+        try:
+            if not MODEL.fullmatch(whole) or os.path.getsize(file) > 1 << 20:
+                continue
+            with open(file) as manifest:
+                layers = json.load(manifest)['layers']
+            parts = [layer for layer in layers if layer['mediaType'].endswith(('.model', '.projector'))]
+            if not any(layer['mediaType'].endswith('.model') for layer in parts):
+                continue
+            if all(os.path.getsize('{}/blobs/{}'.format(folder, layer['digest'].replace(':', '-'))) == layer['size'] for layer in parts):
+                names[whole] = sum(layer['size'] for layer in parts) // 10**6
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return names
+
+
+def search(top, kind):
+    """What is in there, the nearest to the top first."""
+    result = {'models': [], 'steam': [], 'comfyui': []}
+    level, end = [top], time.monotonic() + SECONDS
+    for _ in range(DEEP + 1):
+        below = []
+        for folder in level:
+            if time.monotonic() > end:
+                return result
+            try:
+                with os.scandir(folder) as entries:
+                    names = {entry.name: entry.path for entry in entries if entry.is_dir(follow_symlinks=False)}
+            except OSError:
+                continue
+            if not usable(folder):
+                continue
+            if 'manifests' in names and 'blobs' in names:
+                if models(folder):
+                    result['models'].append(folder)
+                continue
+            if 'steamapps' in names:
+                if kind in LINUX and glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf'):
+                    result['steam'].append(folder)
+                continue
+            if 'models' in names and 'custom_nodes' in names:
+                result['comfyui'].append(folder)
+                continue
+            below += [path for name, path in names.items() if name not in SKIP]
+        level = below
+    return result
+
+
+def look(drive, own):
+    """Looks on one drive, without changing anything on it: a file system that is opened read-only the
+    usual way can still be repaired first."""
+    top, opened = next(iter(drive['mounts']), None), None
+    if top is None:
+        opened = tempfile.mkdtemp(dir=own)
+        options = 'ro,nosuid,nodev,noexec' + {'ext4': ',noload', 'xfs': ',norecovery', 'btrfs': ''}.get(drive['kind'], '')
+        kind = 'ntfs3' if drive['kind'] == 'ntfs' else drive['kind']
+        if subprocess.run(['mount', '-t', kind, '-o', options, drive['device'], opened], capture_output=True).returncode:
+            return None
+        top = opened
+    try:
+        found, room = search(top, drive['kind']), shutil.disk_usage(top)
+        about = {'name': drive['name'], 'device': drive['device'], 'disk': drive['disk'], 'kind': drive['kind'],
+                 'free': room.free // 10**9, 'size': room.total // 10**9}
+        if found['models']:
+            # The largest, when there are more.
+            folder, names = max(((folder, models(folder)) for folder in found['models']), key=lambda one: sum(one[1].values()))
+            names = dict(sorted(names.items(), key=lambda one: -one[1]))
+            about.update(models=os.path.relpath(folder, top), models_names=';'.join(names) + ';', models_sizes=';'.join(map(str, names.values())) + ';')
+            about['models_size'] = sum(file.stat().st_size for file in os.scandir(folder + '/blobs')) // 10**6
+        if found['steam']:
+            about['steam'] = ''.join(os.path.relpath(folder, top) + ';' for folder in found['steam'])
+            about['games'] = sum(len(glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf')) for folder in found['steam'])
+        if found['comfyui']:
+            about['comfyui'] = os.path.relpath(found['comfyui'][0], top)
+        return about
+    finally:
+        if opened:
+            subprocess.run(['umount', opened], capture_output=True)
+
+
+def scan():
+    others = drives()
+    # What is opened to look at isn't there for other programs.
+    if ctypes.CDLL(None, use_errno=True).unshare(0x00020000):
+        raise OSError(ctypes.get_errno(), 'could not look on the drives')
+    subprocess.run(['mount', '--make-rprivate', '/'], check=True)
+    ini = configparser.ConfigParser(interpolation=None)
+    with tempfile.TemporaryDirectory(dir='/run') as own, ThreadPoolExecutor(4) as pool:
+        for drive, about in zip(others, pool.map(lambda one: look(one, own), others)):
+            if about and ('models' in about or 'steam' in about or 'comfyui' in about or about['free'] >= 50):
+                ini[drive['uuid']] = about
+        for left in glob.glob(own + '/*'):
+            subprocess.run(['umount', '-l', left], capture_output=True)
+    text = io.StringIO()
+    ini.write(text, space_around_delimiters=False)
+    os.makedirs(os.path.dirname(FOUND), exist_ok=True)
+    save(FOUND, text.getvalue())
+    return ini
+
+
+def save(file, text):
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    with open(file + '.new', 'w') as new:
+        new.write(text)
+    os.chmod(file + '.new', 0o644)
+    os.rename(file + '.new', file)
+
+
+def size(megabytes):
+    return '{:.0f} GB'.format(megabytes / 1000) if megabytes >= 10000 else '{:.1f} GB'.format(megabytes / 1000)
+
+
+def describe(about):
+    words = []
+    if 'models' in about:
+        count = about['models_names'].count(';')
+        words.append('{} AI model{} ({})'.format(count, 's' if count > 1 else '', size(int(about['models_size']))))
+    if 'steam' in about:
+        words.append('{} Steam game{}'.format(about['games'], 's' if about['games'] != '1' else ''))
+    if 'comfyui' in about:
+        words.append('ComfyUI')
+    return ', '.join(words)
+
+
+# Using
+
+def mount(uuid):
+    """Opens a drive now and at every start, and says where."""
+    drive = next((one for one in drives() if one['uuid'] == uuid), None)
+    if drive is None:
+        raise OSError('the drive {} is not connected'.format(uuid))
+    with open('/etc/fstab') as file:
+        table = file.read()
+    for line in table.splitlines():
+        words = line.split()
+        if len(words) > 1 and words[0] in ('UUID=' + uuid, '/dev/disk/by-uuid/' + uuid):
+            place = re.sub(r'\\(\d{3})', lambda code: chr(int(code[1], 8)), words[1])
+            break
+    else:
+        base = place = '/mnt/' + (re.sub(r'[^A-Za-z0-9._-]+', '-', drive['name']).strip('-.') or 'drive')
+        number = 1
+        while os.path.lexists(place) and (os.path.ismount(place) or not os.path.isdir(place) or os.listdir(place)):
+            number += 1
+            place = '{}-{}'.format(base, number)
+        options = 'nosuid,nodev,noatime,nofail,x-systemd.device-timeout=15s'
+        if drive['kind'] not in LINUX:  # those know no owners
+            person = next(iter(people()), None)
+            options += ',uid={},gid={},umask=002'.format(person.pw_uid if person else 0, pwd.getpwnam('ollama').pw_gid)
+        table = table.rstrip('\n') + '\n# {}: added by luxos-drives\nUUID={} {} {} {} 0 {}\n'.format(
+            drive['name'], uuid, place, 'ntfs3' if drive['kind'] == 'ntfs' else drive['kind'], options, 2 if drive['kind'] == 'ext4' else 0)
+        shutil.copy2('/etc/fstab', '/etc/fstab.before-luxos-drives')
+        save('/etc/fstab', table)
+    os.makedirs(place, exist_ok=True)
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    if not os.path.ismount(place):
+        run('mount', place)
+    return place
+
+
+def people():
+    return [person for person in pwd.getpwall() if 1000 <= person.pw_uid < 60000 and os.path.isdir(person.pw_dir)]
+
+
+def inside(top, path):
+    whole = os.path.realpath(os.path.join(top, path))
+    if whole != top and not whole.startswith(top + '/') or not usable(whole):
+        raise OSError('{} is not a folder of that drive'.format(path))
+    return whole
+
+
+def use_models(uuid, path):
+    if uuid == 'here':
+        if os.path.exists(FOLDER):
+            os.remove(FOLDER)
+    else:
+        top = mount(uuid)
+        folder = inside(top, path or 'ollama-models')
+        new = not os.path.exists(folder)
+        os.makedirs(folder + '/blobs', exist_ok=True)
+        os.makedirs(folder + '/manifests', exist_ok=True)
+        if new:
+            run('chown', '-R', 'ollama:ollama', folder)
+        elif not may_write(folder):
+            # Their owner stays who it was; Ollama is let in too.
+            run('setfacl', '-R', '-m', 'u:ollama:rwX,d:u:ollama:rwX', folder)
+        above = os.path.dirname(folder)
+        while above.startswith(top) and subprocess.run(['runuser', '-u', 'ollama', '--', 'test', '-x', folder]).returncode:
+            subprocess.run(['setfacl', '-m', 'u:ollama:x', above])
+            above = os.path.dirname(above)
+        if not may_write(folder):
+            raise OSError('Ollama may not write in {}'.format(folder))
+        # What was downloaded before goes along. It is only removed here once it is there.
+        if models(USUAL):
+            subprocess.run(['systemctl', 'stop', 'ollama.service'])
+            for part in ('blobs', 'manifests'):  # the names of blobs are their hashes
+                run('rsync', '-a', '--no-owner', '--no-group', '--no-perms', '--ignore-existing', '--chown=ollama:ollama', '{}/{}/'.format(USUAL, part), '{}/{}/'.format(folder, part))
+            if set(models(USUAL)) <= set(models(folder)):
+                for part in ('blobs', 'manifests'):
+                    shutil.rmtree('{}/{}'.format(USUAL, part))
+        unit = run('systemd-escape', '--path', '--suffix=mount', top).strip()
+        for service in ('ollama', 'luxos-model'):
+            save('/etc/systemd/system/{}.service.d/luxos-drives.conf'.format(service), '[Unit]\nAfter={}\n'.format(unit))
+        save(FOLDER, folder + '\n')
+        subprocess.run(['systemctl', 'daemon-reload'])
+    # The installer's choices are made before Ollama starts.
+    subprocess.run(['systemctl', 'restart', '--no-block', 'ollama.service'])
+
+
+def may_write(folder):
+    test = 'for one in "$0" "$0/blobs" "$0/manifests"; do test -w "$one" && test -x "$one" || exit 1; done'
+    return subprocess.run(['runuser', '-u', 'ollama', '--', 'sh', '-c', test, folder]).returncode == 0
+
+
+def use(what, uuid, path=''):
+    if what == 'models':
+        use_models(uuid, path)
+    elif what == 'steam':
+        folder = inside(mount(uuid), path)
+        known = lines(STEAM)
+        if folder not in known:
+            save(STEAM, '\n'.join(known + [folder]) + '\n')
+    elif what == 'comfyui':
+        save(COMFYUI, inside(mount(uuid), path) + '\n')
+    else:
+        raise ValueError('there is no {}'.format(what))
+
+
+def lines(file):
+    try:
+        with open(file) as text:
+            return [line for line in text.read().splitlines() if line]
+    except OSError:
+        return []
+
+
+def apply():
+    """The service: what was chosen in the installer. What doesn't work is tried again at the next start."""
+    left = []
+    for line in lines(WANTED):
+        what, _, rest = line.partition(' ')
+        uuid, _, path = rest.partition(' ')
+        try:
+            if what == 'brain':
+                run('luxos-extras', 'brain', rest)
+            else:
+                use(what, uuid, path)
+            print(line + ': done', flush=True)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as problem:
+            print('{}: {} {}'.format(line, problem, getattr(problem, 'stderr', None) or ''), file=sys.stderr, flush=True)
+            left.append(line)
+    if left:
+        save(WANTED, '\n'.join(left) + '\n')
+        return 1
+    os.remove(WANTED)
+    return 0
+
+
+# Each person's part, when they sign in
+
+def steam():
+    """Adds the libraries to the person's Steam, once each: they may remove them again there."""
+    home = os.path.expanduser('~')
+    noted = os.path.join(os.environ.get('XDG_STATE_HOME') or home + '/.local/state', 'luxos', 'steam-libraries')
+    new = [folder for folder in lines(STEAM) if folder not in lines(noted) and os.access(folder + '/steamapps', os.W_OK)]
+    if not new or subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', 'steam'], capture_output=True).returncode == 0:
+        return 0
+    place = os.path.realpath(home + '/.steam/steam')
+    if not os.path.isdir(place):
+        place = home + '/.steam/debian-installation'
+    file = place + '/config/libraryfolders.vdf'
+    text = '\n'.join(lines(file)) or '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}' % place
+    if not text.rstrip().endswith('}'):
+        return 1
+    known = re.findall(r'^\s*"path"\s+"(.*)"\s*$', text, re.M)
+    number = max(map(int, re.findall(r'^\t"(\d+)"\s*$', text, re.M)), default=-1)
+    for folder in new:
+        if folder not in known:
+            number += 1
+            text = text.rstrip()[:-1] + '\t"%d"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}' % (number, folder)
+    save(file, text + '\n')
+    save(noted, '\n'.join(lines(noted) + new) + '\n')
+    return 0
+
+
+def main(words):
+    word = words[0] if words else 'help'
+    if word == 'sign-in':
+        return steam()
+    if word not in ('list', 'scan', 'apply', 'models', 'steam', 'comfyui') or word in ('steam', 'comfyui') and len(words) != 3 or word == 'models' and len(words) not in (2, 3):
+        print(__doc__.strip())
+        return 0 if word in ('help', '--help', '-h') else 2
+    if os.geteuid() != 0:
+        return subprocess.run(['pkexec', '/usr/bin/luxos-drives', *words]).returncode
+    if word == 'apply':
+        return apply()
+    if word in ('list', 'scan'):
+        ini = scan()
+        for uuid in ini.sections() if word == 'list' else []:
+            print('{}: {} GB free. {}\n    {}'.format(ini[uuid]['name'], ini[uuid]['free'], describe(ini[uuid]) or 'Nothing LuxOS knows.', uuid))
+            for key in ('models', 'steam', 'comfyui'):
+                for path in ini[uuid].get(key, '').split(';'):
+                    if path:
+                        print('    {}: {}'.format(key, path))
+        return 0
+    uuid = words[1]
+    if uuid != 'here':
+        uuid = next((one['uuid'] for one in drives() if uuid in (one['uuid'], one['name'])), None)
+        if uuid is None:
+            print('There is no drive called {}. "luxos-drives list" shows them.'.format(words[1]), file=sys.stderr)
+            return 2
+    try:
+        use(word, uuid, *words[2:])
+    except (OSError, subprocess.SubprocessError) as problem:
+        print(problem, getattr(problem, 'stderr', None) or '', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    sys.exit(main(sys.argv[1:]))

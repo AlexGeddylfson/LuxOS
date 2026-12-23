@@ -17,6 +17,8 @@ computer itself.
 | Super+C asks Crane, from anywhere | The look Blueprint |
 | ![The installer](docs/screenshots/installer.png) | ![Extras](docs/screenshots/extras.png) |
 | The installer | Extras, with the AI models that fit the graphics card |
+| ![Your other drives](docs/screenshots/installer-drives.png) | |
+| The installer finds AI models, Steam games and ComfyUI on other drives | |
 
 The Starship in Blueprint is made from an [illustration by FloraFallenrose](https://commons.wikimedia.org/wiki/File:Starship_Super_Heavy_V3_illustration_(2025-11-21).png),
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are its two pictures here.
@@ -111,6 +113,8 @@ Webcast, Starship, Mars, Blueprint and Starlink. Everything is in `apps/luxos-lo
 | YouTube, Google Photos, Messages, Maps, X | `apps/luxos-webapps` | |
 | Extras. Recommended: an AI model, Discord, Proton-GE, coding agents and terminal tools, VS Code, OBS, Kdenlive, Obsidian. Optional: ComfyUI, Flutter, Ghidra, .NET, Android tools, Docker, virtual machines and others | `apps/luxos-extras`; `extras.ini` is the list, with the addresses and hashes | all of them: they're chosen in the installer or the app Extras, and downloaded once LuxOS runs |
 | Updates, snapshots (`luxos-snapshot`), the firewall | `apps/luxos-safety`: LuxOS's own updates, security updates that install themselves, a snapshot before updates with Timeshift, and ufw | |
+| AI models, Steam games and ComfyUI on other drives (`luxos-drives`) | `apps/luxos-extras`, and the installer's page Extras: used where they are | |
+| Pictures from Crane | `luxos-mcp/luxos_mcp/pictures.py`, only for LuxOS's own Crane: its model makes room for ComfyUI and comes back | |
 | Oracle, the only file manager | its own repository | |
 
 To update one, change the hash and address in its `sources` or `deb` and the version in

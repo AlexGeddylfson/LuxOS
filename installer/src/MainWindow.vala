@@ -80,6 +80,7 @@ public class Installer.MainWindow : Gtk.Dialog {
     }
 
     construct {
+        OtherDrives.look ();
         stack = new Gtk.Stack ();
         stack.transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT;
 
@@ -709,8 +710,30 @@ public class Installer.MainWindow : Gtk.Dialog {
             return;
         }
 
+        // Another drive may have been chosen since.
+        string[] erased = {}, formatted = {};
+        unowned Configuration config = Configuration.get_default ();
+        if (config.mounts != null) {
+            foreach (Installer.Mount mount in config.mounts) {
+                if (mount.should_format ()) {
+                    formatted += mount.partition_path;
+                }
+            }
+        } else {
+            unowned Distinst.InstallOption? option = InstallOptions.get_default ().get_selected_option ();
+            if (option != null && option.tag == Distinst.InstallOptionVariant.ERASE) {
+                unowned Distinst.EraseOption disk = (Distinst.EraseOption*) option.option;
+                erased += Utils.string_from_utf8 (disk.get_device_path ());
+            }
+        }
+        string lost = string.joinv (" ", erased) + ";" + string.joinv (" ", formatted);
+        if (extras_view != null && extras_view.lost != lost) {
+            extras_view.destroy ();
+            extras_view = null;
+        }
+
         if (extras_view == null) {
-            extras_view = new ExtrasView ();
+            extras_view = new ExtrasView (lost);
             extras_view.next_step.connect (() => load_progress_view ());
             stack.add (extras_view);
         }

@@ -13,7 +13,7 @@ Environment=OLLAMA_CONTEXT_LENGTH=32768
 Environment=HOME=/var/lib/ollama OLLAMA_MODELS=/var/lib/ollama/models
 # Settings of your own, such as OLLAMA_HOST or OLLAMA_CONTEXT_LENGTH.
 EnvironmentFile=-/etc/luxos/ollama.env
-ExecStart=/usr/bin/ollama serve
+ExecStart=/usr/lib/luxos/luxos-ollama
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

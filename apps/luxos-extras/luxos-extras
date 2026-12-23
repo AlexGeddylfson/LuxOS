@@ -5,6 +5,7 @@
   luxos-extras list            what there is, what is here, and which AI model suits this computer
   luxos-extras add NAME...     get them, in the background
   luxos-extras remove NAME...
+  luxos-extras brain MODEL     the model of Ollama's that Crane uses
 """
 
 import configparser
@@ -26,6 +27,9 @@ SHARE = '/usr/share/luxos/extras'
 PLACE = '/var/lib/luxos/extras'      # one folder for each extra, with "done" in it when it's complete
 WANTED = PLACE + '/wanted'           # names, one on each line; the installer writes it too
 MODEL = PLACE + '/model'              # the model Crane starts with, by its name in Ollama
+MODELS = '/etc/luxos/models-folder'    # where Ollama's models are, if somebody chose that
+READY = '/var/lib/luxos/models/.ready' # there is a main model
+SHARED = '/var/lib/luxos/shared'
 STATUS = '/run/luxos-extras.json'    # what the service is doing, for anybody to read
 JAVA = 'java-1.21.0-openjdk-amd64'
 # What each one puts in the system, as links to files of this package.
@@ -100,6 +104,9 @@ def offer():
         ini[name] = {key: everything[name][key] for key in ('name', 'about', 'tier', 'size', 'model') if key in everything[name]}
     for name in fit[:best]:
         ini[name]['recommended'] = why
+    card = graphics()
+    if card and not card[1].startswith('AMD'):  # NVIDIA's
+        ini['comfyui']['fits'] = 'yes'
     text = io.StringIO()
     ini.write(text, space_around_delimiters=False)
     return text.getvalue()
@@ -214,6 +221,31 @@ def use(model):
     for_everybody('try-restart', 'crane-server.service')
 
 
+def brain(model):
+    """Crane uses this model of Ollama's from now on. One that nearly fills a large graphics card is kept
+    running, with room for long chats: /etc/luxos/model.conf is made for that."""
+    if not re.fullmatch(r'[A-Za-z0-9._:/-]+', model) or '..' in model:
+        raise ValueError('that is not a model')
+    folder = '/var/lib/ollama/models'
+    if os.path.exists(MODELS):
+        with open(MODELS) as file:
+            folder = file.read().strip()
+    name, _, tag = model.rpartition(':')
+    parts = name.split('/')
+    whole = ['registry.ollama.ai', 'library', *parts] if len(parts) == 1 else ['registry.ollama.ai', *parts] if len(parts) == 2 else parts
+    with open('/'.join([folder, 'manifests', *whole, tag])) as file:
+        layers = json.load(file)['layers']
+    files = {kind: next(('{}/blobs/{}'.format(folder, layer['digest'].replace(':', '-')) for layer in layers if layer['mediaType'].endswith('.' + kind)), None)
+             for kind in ('model', 'projector')}
+    large = os.path.getsize(files['model']) / 2**30
+    card = graphics()
+    if card and card[0] >= 20 and 12 <= large <= card[0] * 0.75:
+        subprocess.run(['luxos-model', 'import', files['model'], '--in-place', '--name', model, *(['--mmproj', files['projector']] if files['projector'] else [])], check=True)
+    elif os.path.exists(READY):
+        subprocess.run(['luxos-model', 'off'], check=True)
+    use(model)
+
+
 def for_everybody(*words):
     for person in glob.glob('/run/user/[1-9][0-9][0-9][0-9]*'):  # those who are signed in
         subprocess.run(['systemctl', '--user', '--machine={}@'.format(os.path.basename(person)), *words])
@@ -313,6 +345,8 @@ def get(name, extra):
     shutil.rmtree(place + '/downloads')
     with open(place + '/done', 'w'):
         pass
+    if name == 'comfyui':  # Crane can make pictures now
+        for_everybody('try-restart', 'crane-server.service')
 
 
 def work():
@@ -400,6 +434,7 @@ def window():
             return
         top = Gtk.ApplicationWindow(application=app, title='Extras', default_width=720, default_height=720)
         whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+        others = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         fit, best, why = suits()
         everything, parts = extras(), {}
         models = fit + [name for name in everything if 'model' in everything[name] and name not in fit and (here(name) or name in wanted())]
@@ -436,6 +471,92 @@ def window():
                 rows.add(row)
                 parts[name] = state, button
             whole.add(rows)
+
+        def head(text):
+            label = Gtk.Label(xalign=0)
+            label.set_markup('<big><b>{}</b></big>'.format(text))
+            return label
+
+        def line(title, text, button):
+            row = Gtk.Box(spacing=12, margin=12)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            name = Gtk.Label(xalign=0)
+            name.set_markup('<b>{}</b>'.format(GLib.markup_escape_text(title)))
+            words.add(name)
+            words.add(Gtk.Label(label=text, xalign=0, wrap=True, max_width_chars=60))
+            button.set_valign(Gtk.Align.CENTER)
+            row.pack_start(words, True, True, 0)
+            row.pack_end(button, False, False, 0)
+            return row
+
+        def do(button, *words):
+            """Runs it as root, then looks at the drives' list again."""
+            button.set_sensitive(False)
+            child = subprocess.Popen(['pkexec', *words], stderr=subprocess.PIPE, text=True)
+
+            def done(_, code):
+                button.set_sensitive(True)
+                if code and os.waitstatus_to_exitcode(code) not in (126, 127):
+                    ask = Gtk.MessageDialog(transient_for=top, modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+                                            text='That did not work', secondary_text=child.stderr.read()[-800:])
+                    ask.run()
+                    ask.destroy()
+                fill()
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, child.pid, done)
+
+        def fill():
+            """What luxos-drives found on other drives."""
+            for old in others.get_children():
+                others.remove(old)
+            rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            found = configparser.ConfigParser(interpolation=None)
+            found.read('/run/luxos/drives.ini')
+            folder = ''
+            if os.path.exists(MODELS):
+                with open(MODELS) as file:
+                    folder = file.read().strip()
+            look = Gtk.Button(label='Look')
+            look.connect('clicked', lambda button: do(button, '/usr/bin/luxos-drives', 'scan'))
+            rows.add(line('Look on the other drives', 'For AI models, Steam games and ComfyUI. They are used where they are: nothing is copied.', look))
+            if folder:
+                back = Gtk.Button(label='Stop using it')
+                back.connect('clicked', lambda button: do(button, '/usr/bin/luxos-drives', 'models', 'here'))
+                rows.add(line('AI models are in ' + folder, 'New ones go there too.', back))
+            for uuid in found.sections():
+                drive = found[uuid]
+                models_there = [name for name in drive.get('models_names', '').split(';') if name]
+                using = bool(folder) and (folder.endswith('/' + drive['models']) if 'models' in drive else folder.endswith('/ollama-models'))
+                if not using:
+                    button = Gtk.Button(label='Use')
+                    button.connect('clicked', lambda button, uuid=uuid, path=drive.get('models', ''): do(button, '/usr/bin/luxos-drives', 'models', uuid, *([path] if path else [])))
+                    rows.add(line('AI models on ' + drive['name'], '{}{} GB free. New ones go there too.'.format(', '.join(models_there) + '. ' if models_there else 'None yet. ', drive['free']), button))
+                for name in models_there if using else []:
+                    button = Gtk.Button(label="Make it Crane's")
+                    button.connect('clicked', lambda button, name=name: do(button, '/usr/bin/luxos-extras', 'brain', name))
+                    rows.add(line(name, 'On {}.'.format(drive['name']), button))
+                for path in [path for path in drive.get('steam', '').split(';') if path]:
+                    button = Gtk.Button(label='Add to Steam')
+                    button.connect('clicked', lambda button, uuid=uuid, path=path: do(button, '/usr/bin/luxos-drives', 'steam', uuid, path))
+                    rows.add(line('Steam games on ' + drive['name'], '{} games in {}. Steam shows them after you sign in to LuxOS again.'.format(drive['games'], path), button))
+                if 'comfyui' in drive:
+                    button = Gtk.Button(label='Use')
+                    button.connect('clicked', lambda button, uuid=uuid, path=drive['comfyui']: do(button, '/usr/bin/luxos-drives', 'comfyui', uuid, path))
+                    rows.add(line('ComfyUI on ' + drive['name'], 'Its models and workflows. It needs the extra ComfyUI.', button))
+            others.add(head('Your other drives'))
+            others.add(rows)
+            share = Gtk.Switch(active=os.path.exists(SHARED))
+
+            def switch(button, on):
+                do(button, '/usr/bin/luxos-extras', 'share', 'on' if on else 'off')
+                return True
+            share.connect('state-set', switch)
+            rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            rows.add(line('Share the AI model', 'Other computers on this network can use it, without a password.', share))
+            others.add(rows)
+            others.show_all()
+
+        whole.add(others)
+        fill()
 
         def sure(top):
             ask = Gtk.MessageDialog(transient_for=top, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
@@ -496,6 +617,17 @@ def main(words):
         return 0
     if word == 'watch':
         return watch()
+    if word == 'brain' and len(names) == 1 or word == 'share' and names in (['on'], ['off']):
+        if os.geteuid() != 0:
+            return subprocess.run(as_root(word, *names)).returncode
+        try:
+            if word == 'share':
+                return subprocess.run(['luxos-model', 'share', *names]).returncode
+            brain(names[0])
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as problem:
+            print('{}: {}'.format(names[0], problem), file=sys.stderr)
+            return 1
+        return 0
     if word == 'work' and os.geteuid() == 0:
         return work()
     if word in ('add', 'remove') and names:

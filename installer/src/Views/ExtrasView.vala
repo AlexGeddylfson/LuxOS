@@ -23,6 +23,7 @@
 public class ExtrasView : AbstractInstallerView {
     public const string LIST = "/usr/share/luxos/extras/extras.ini";
     private const string CHOICE = "/run/luxos/extras-wanted";
+    private const string DRIVES = "/run/luxos/drives-wanted";
 
     public signal void next_step ();
 
@@ -32,8 +33,18 @@ public class ExtrasView : AbstractInstallerView {
     private Gtk.Label total;
     private HashTable<string, int> sizes;
 
-    public ExtrasView () {
+    /** The drives and partitions that the installation empties: nothing there can be used. */
+    public string lost { get; construct; }
+
+    private KeyFile? drives;
+    private bool has_models = false;
+    private Gtk.ComboBoxText? places = null;
+    private GenericArray<Gtk.CheckButton> uses;
+    private KeyFile? offered = null;
+
+    public ExtrasView (string lost) {
         Object (
+            lost: lost,
             cancellable: false,
             title: _("Extras"),
             artwork: "encrypt"
@@ -43,6 +54,7 @@ public class ExtrasView : AbstractInstallerView {
     construct {
         choices = new GenericArray<Gtk.CheckButton> ();
         sizes = new HashTable<string, int> (str_hash, str_equal);
+        uses = new GenericArray<Gtk.CheckButton> ();
 
         var grid = new Gtk.Grid () {
             orientation = Gtk.Orientation.VERTICAL,
@@ -65,13 +77,23 @@ public class ExtrasView : AbstractInstallerView {
 
             var list = new KeyFile ();
             list.load_from_data (offer, offer.length, KeyFileFlags.NONE);
+            offered = list;
+            add_drives (grid);
 
             grid.add (new Granite.HeaderLabel (_("Crane recommends these!")));
             foreach (unowned string id in list.get_groups ()) {
                 if (list.has_key (id, "model")) {
-                    add_model (grid, list, id);
+                    sizes.insert (id, list.get_integer (id, "size"));
+                    if (brain == null) {
+                        add_brain (grid, _("chosen for: %s").printf (list.get_string (id, "recommended")));
+                    }
                 }
             }
+            // None fits a small computer, but one may be on another drive.
+            if (brain == null && has_models) {
+                add_brain (grid, _("already on another drive"));
+            }
+            fill_models ();
             add_tier (grid, list, "recommended", true);
 
             grid.add (new Granite.HeaderLabel (_("If you want them")));
@@ -120,42 +142,137 @@ public class ExtrasView : AbstractInstallerView {
         return label;
     }
 
-    /** The first one is the recommended one. */
-    private void add_model (Gtk.Grid grid, KeyFile list, string id) throws Error {
-        int size = list.get_integer (id, "size");
-        string line = "%s, %s".printf (list.get_string (id, "name"), amount (size));
-        sizes.insert (id, size);
-        if (list.has_key (id, "recommended")) {
-            line = _("%s (recommended)").printf (line);
+    private void add_brain (Gtk.Grid grid, string why) {
+        brain = new Gtk.CheckButton () { active = true };
+        brain.add (text (_("<b>The AI model that suits this computer</b>\nCrane's brain, %s").printf (Markup.escape_text (why))));
+
+        models = new Gtk.ComboBoxText () { margin_start = 24 };
+        models.changed.connect (update_total);
+
+        var without = new Gtk.Revealer ();
+        without.add (text (_("<b>This is Crane's brain! Are you sure you have another one lying around?!</b>\n<small>Without it, Crane needs another language model to do everything it can: one with an API like OpenAI's, on this computer or somewhere else. Its address goes in Crane's settings.</small>")));
+        without.margin_start = 24;
+
+        brain.toggled.connect (() => {
+            models.sensitive = brain.active;
+            without.reveal_child = !brain.active;
+            update_total ();
+        });
+
+        grid.add (brain);
+        grid.add (models);
+        grid.add (without);
+    }
+
+    private bool is_lost (string drive) {
+        string[] parts = lost.split (";");
+        return OtherDrives.get (drives, drive, "disk") in parts[0].split (" ")
+            || OtherDrives.get (drives, drive, "device") in parts[1].split (" ");
+    }
+
+    /** What is on drives that stay as they are, and where AI models go. */
+    private void add_drives (Gtk.Grid grid) {
+        drives = OtherDrives.read ();
+        if (drives == null) {
+            return;
         }
 
+        places = new Gtk.ComboBoxText ();
+        places.append ("", _("The drive LuxOS is on"));
+        int most = 0;
+        string best = "";
+        foreach (unowned string drive in drives.get_groups ()) {
+            if (is_lost (drive)) {
+                continue;
+            }
+
+            string name = OtherDrives.get (drives, drive, "name");
+            string free = OtherDrives.get (drives, drive, "free");
+            int models_there = OtherDrives.get_all (drives, drive, "models_names").length;
+            int size = int.parse (OtherDrives.get (drives, drive, "models_size"));
+            if (models_there > 0) {
+                has_models = true;
+                places.append (drive, ngettext ("%s, with the %d model that is there, %s free", "%s, with the %d models that are there, %s free", models_there)
+                    .printf (name, models_there, free + " GB"));
+                if (size > most) {
+                    most = size;
+                    best = drive;
+                }
+            } else {
+                places.append (drive, _("%s, %s free").printf (name, free + " GB"));
+            }
+
+            string games = OtherDrives.get (drives, drive, "games");
+            string[] folders = OtherDrives.get_all (drives, drive, "steam");
+            if (folders.length > 0) {
+                string[] lines = {};
+                foreach (unowned string folder in folders) {
+                    lines += "steam %s %s".printf (drive, folder);
+                }
+                add_use (_("<b>Steam games on %s</b>\n%s games, ready to play without downloading them again.").printf (Markup.escape_text (name), games), string.joinv ("\n", lines));
+            }
+
+            string comfyui = OtherDrives.get (drives, drive, "comfyui");
+            if (comfyui != "") {
+                add_use (_("<b>ComfyUI on %s</b>\nIts models and workflows, for the extra ComfyUI.").printf (Markup.escape_text (name)), "comfyui %s %s".printf (drive, comfyui));
+            }
+        }
+
+        if (places.model.iter_n_children (null) < 2) {
+            places = null;
+            return;
+        }
+
+        grid.add (new Granite.HeaderLabel (_("Your other drives")));
+        grid.add (text (_("They are used as they are: nothing on them is moved or erased.")));
+        for (int i = 0; i < uses.length; i++) {
+            grid.add (uses[i]);
+        }
+        grid.add (text (_("<b>Keep AI models on</b>")));
+        places.active_id = best;
+        places.changed.connect (fill_models);
+        grid.add (places);
+    }
+
+    private void add_use (string markup, string lines) {
+        var choice = new Gtk.CheckButton () { active = true };
+        choice.add (text (markup));
+        choice.set_data<string> ("lines", lines);
+        uses.add (choice);
+    }
+
+    /** Those on the chosen drive first: they don't have to be downloaded. */
+    private void fill_models () {
         if (brain == null) {
-            brain = new Gtk.CheckButton () { active = true };
-            brain.add (text (_("<b>The AI model that suits this computer</b>\nCrane's brain, chosen for: %s").printf (
-                Markup.escape_text (list.get_string (id, "recommended")))));
-
-            models = new Gtk.ComboBoxText () { margin_start = 24 };
-            models.changed.connect (update_total);
-
-            var without = new Gtk.Revealer ();
-            without.add (text (_("<b>This is Crane's brain! Are you sure you have another one lying around?!</b>\n<small>Without it, Crane needs another language model to do everything it can: one with an API like OpenAI's, on this computer or somewhere else. Its address goes in Crane's settings.</small>")));
-            without.margin_start = 24;
-
-            brain.toggled.connect (() => {
-                models.sensitive = brain.active;
-                without.reveal_child = !brain.active;
-                update_total ();
-            });
-
-            grid.add (brain);
-            grid.add (models);
-            grid.add (without);
-
-            models.append (id, line);
-            models.active = 0;
-        } else {
-            models.append (id, line);
+            return;
         }
+
+        models.remove_all ();
+        if (places != null && places.active_id != null && places.active_id != "") {
+            string drive = places.active_id;
+            string[] megabytes = OtherDrives.get_all (drives, drive, "models_sizes");
+            int i = 0;
+            foreach (unowned string name in OtherDrives.get_all (drives, drive, "models_names")) {
+                string id = "there:" + name;
+                sizes.insert (id, 0);
+                string[] parts = name.split ("/");
+                models.append (id, _("%s, on %s (%s)").printf (parts[parts.length - 1], OtherDrives.get (drives, drive, "name"), OtherDrives.gigabytes (megabytes[i])));
+                i++;
+            }
+        }
+
+        foreach (unowned string id in offered.get_groups ()) {
+            try {
+                if (offered.has_key (id, "model")) {
+                    string line = "%s, %s".printf (offered.get_string (id, "name"), amount (sizes[id]));
+                    models.append (id, offered.has_key (id, "recommended") ? _("%s (recommended)").printf (line) : line);
+                }
+            } catch (Error e) {
+                warning ("could not read the extra %s: %s", id, e.message);
+            }
+        }
+        models.active = 0;
+        brain.sensitive = models.active_id != null;
     }
 
     private void add_tier (Gtk.Grid grid, KeyFile list, string tier, bool ticked) throws Error {
@@ -167,7 +284,13 @@ public class ExtrasView : AbstractInstallerView {
             int size = list.get_integer (id, "size");
             sizes.insert (id, size);
 
-            var choice = new Gtk.CheckButton () { active = ticked };
+            // Who has a ComfyUI folder probably wants ComfyUI, if the graphics card can run it.
+            bool has = false;
+            for (int i = 0; list.has_key (id, "fits") && i < uses.length; i++) {
+                has = has || uses[i].get_data<string> ("lines").has_prefix ("comfyui ");
+            }
+
+            var choice = new Gtk.CheckButton () { active = ticked || has };
             choice.add (text ("<b>%s</b>  %s\n%s".printf (
                 Markup.escape_text (list.get_string (id, "name")), amount (size),
                 Markup.escape_text (list.get_string (id, "about")))));
@@ -186,7 +309,7 @@ public class ExtrasView : AbstractInstallerView {
                 names += choices[i].get_data<string> ("id");
             }
         }
-        if (brain != null && brain.active && models.active_id != null) {
+        if (brain != null && brain.active && models.active_id != null && !models.active_id.has_prefix ("there:")) {
             names += models.active_id;
         }
         return names;
@@ -206,10 +329,29 @@ public class ExtrasView : AbstractInstallerView {
     private void save () {
         string names = string.joinv ("\n", wanted ()) + "\n";
 
+        // What luxos-drives does when LuxOS starts for the first time, in this order.
+        string plan = "";
+        if (places != null && places.active_id != null && places.active_id != "") {
+            plan += "models %s %s\n".printf (places.active_id, OtherDrives.get (drives, places.active_id, "models"));
+        }
+        for (int i = 0; i < uses.length; i++) {
+            if (uses[i].active) {
+                plan += uses[i].get_data<string> ("lines") + "\n";
+            }
+        }
+        if (brain != null && brain.active && models.active_id != null && models.active_id.has_prefix ("there:")) {
+            plan += "brain %s\n".printf (models.active_id.substring (6));
+        }
+
         // A mistake here isn't worth an installation: the app Extras can do it later.
         try {
             DirUtils.create_with_parents ("/run/luxos", 0755);
             FileUtils.set_contents (CHOICE, names);
+            if (plan != "") {
+                FileUtils.set_contents (DRIVES, plan);
+            } else {
+                FileUtils.remove (DRIVES);
+            }
         } catch (Error e) {
             warning ("could not save the extras: %s", e.message);
         }

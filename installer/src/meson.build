@@ -9,6 +9,7 @@ vala_files = [
     'Helpers/KeyboardLayoutHelper.vala',
     'Helpers/LocaleHelper.vala',
     'Helpers/LogHelper.vala',
+    'Helpers/OtherDrives.vala',
     'Dialogs/EndSessionDialog.vala',
     'Dialogs/HelpDialog.vala',
     'Objects/Configuration.vala',

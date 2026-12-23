@@ -13,4 +13,14 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/luxos-extras</annotate>
   </action>
+  <action id="org.luxos.drives">
+    <description>Use what is on other drives</description>
+    <message>Your password is needed to look on and use other drives</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/luxos-drives</annotate>
+  </action>
 </policyconfig>

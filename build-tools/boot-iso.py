@@ -27,6 +27,7 @@ parser.add_argument('folder')
 parser.add_argument('--disk')
 parser.add_argument('--no-iso', action='store_true')
 parser.add_argument('--uefi', action='store_true')
+parser.add_argument('--second-disk', help='another disk, as it is: raw')
 parser.add_argument('--minutes', type=float, default=40)
 options = parser.parse_args()
 place = os.path.abspath(options.folder)
@@ -41,6 +42,8 @@ if options.disk:
     # Unsafe: if the computer stops, the disk is lost. It's only a test.
     start += ['-drive', 'file={},if=none,id=hd,cache=unsafe,discard=unmap'.format(options.disk),
               '-device', 'virtio-blk-pci,drive=hd,bootindex=2']
+if options.second_disk:
+    start += ['-drive', 'file={},format=raw,if=none,id=other,cache=unsafe'.format(options.second_disk), '-device', 'virtio-blk-pci,drive=other']
 if options.uefi or options.disk:
     # Kept next to the disk, as it remembers what to start.
     variables = (options.disk or place + '/uefi') + '.vars'

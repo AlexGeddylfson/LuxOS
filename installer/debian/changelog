@@ -1,3 +1,10 @@
+luxos-installer (0.0.2+lux5) noble; urgency=medium
+
+  * Use the AI models, Steam games and ComfyUI that are on other drives.
+  * Say which drives have those, before one is erased.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+
 luxos-installer (0.0.2+lux4) noble; urgency=medium
 
   * Show the progress on slow computers too.

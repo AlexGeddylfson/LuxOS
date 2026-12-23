@@ -5,6 +5,8 @@
   comfyui open                      start it if needed, and show it in the browser
   comfyui use FOLDER                where the models, add-ons and workflows are, such
                                     as a ComfyUI folder on another drive
+  comfyui pictures FILE.json|auto   the workflow Crane makes pictures with, saved in
+                                    ComfyUI with Export (API)
   comfyui nodes                     install what the add-ons in that folder need
   comfyui run [OPTIONS]             in this terminal, with ComfyUI's own options
 
@@ -49,6 +51,13 @@ def folder():
         if not os.path.isdir(chosen):
             sys.exit('{} is not there. If it is on another drive, open that drive first.'.format(chosen))
         return chosen
+    try:  # chosen with luxos-drives, or in the installer
+        with open('/var/lib/luxos/extras/comfyui-folder') as file:
+            shared = file.read().strip()
+        if os.path.isdir(shared) and os.access(shared, os.W_OK):
+            return shared
+    except OSError:
+        pass
     found = [place for pattern in ('/media/{}/*/ComfyUI'.format(os.path.basename(HOME)), '/run/media/{}/*/ComfyUI'.format(os.path.basename(HOME)), '/mnt/*/ComfyUI')
              for place in sorted(glob.glob(pattern)) if is_comfy(place)]
     if found:
@@ -155,6 +164,23 @@ def main(words):
         return nodes()
     if command == 'mode-changed':
         return mode_changed()
+    if command == 'pictures' and len(rest) == 1:
+        new = settings()
+        new.pop('pictures', None)
+        if rest[0] != 'auto':
+            new['pictures'] = os.path.realpath(rest[0])
+            try:
+                with open(new['pictures']) as file:
+                    nodes_of = json.load(file)
+                if 'nodes' in nodes_of or not all('class_type' in node for node in nodes_of.values()):
+                    raise ValueError
+            except (OSError, ValueError, AttributeError, TypeError):
+                sys.exit('{} is not a workflow from Export (API).'.format(rest[0]))
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, 'w') as file:
+            json.dump(new, file, indent=2)
+        print('Crane uses', new.get('pictures', 'the best picture model it finds'))
+        return 0
     if command == 'use' and len(rest) == 1:
         chosen = os.path.realpath(rest[0])
         if not os.path.isdir(chosen):

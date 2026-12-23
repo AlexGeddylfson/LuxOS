@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Steam libraries on other drives
+Exec=luxos-drives sign-in
+NoDisplay=true
+Terminal=false

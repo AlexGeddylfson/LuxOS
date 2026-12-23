@@ -16,6 +16,7 @@ import time
 
 HISTORY = '/var/lib/luxos/history'
 STATE = '/run/luxos/mode.json'
+LENT = '/run/luxos/lent'  # the main model is unloaded, for a picture
 MODE_CONFIG = '/etc/luxos/mode.conf'
 LIMIT = 1024 * 1024
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]*[a-z0-9+](:[a-z0-9]+)?$')
@@ -209,6 +210,9 @@ def mode(wanted, by='manual'):
             return now
         if wanted == 'gaming':
             stopped = [name for name in units() if active(name)]
+            if os.path.exists(LENT):  # it comes back after the game instead
+                os.remove(LENT)
+                stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
             new = {'mode': 'gaming', 'by': by, 'stopped': stopped, 'profile': profile()}
             # First, so that they can be brought back if this is interrupted.
             put(STATE, json.dumps(new))
@@ -225,6 +229,27 @@ def mode(wanted, by='manual'):
         return new
 
 
+
+def lend(what):
+    """luxos-lend.service: the main model leaves the graphics card for a while, unless a game has it."""
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + '.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if what == 'take':
+            if json.loads(read(STATE) or '{"mode": "ai"}')['mode'] == 'gaming':
+                stop('The graphics card is in gaming mode.')
+            if active('luxos-model.service'):
+                put(LENT, '')
+                run(['systemctl', 'stop', '--', 'luxos-model.service'])
+        elif what == 'give':
+            if os.path.exists(LENT):
+                os.remove(LENT)
+                run(['systemctl', 'start', '--no-block', '--', 'luxos-model.service'])
+        else:
+            stop('Unknown action.')
+    return {}
+
+
 ACTIONS = {
     'package-install': lambda *names: packages('install', names),
     'package-remove': lambda *names: packages('remove', names),
@@ -233,6 +258,7 @@ ACTIONS = {
     'config-write': config_write,
     'config-restore': config_restore,
     'mode': mode,
+    'lend': lend,
 }
 
 

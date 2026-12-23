@@ -6,6 +6,9 @@ P = debian/luxos-extras
 
 override_dh_auto_install:
 	install -Dm755 luxos-extras $(P)/usr/bin/luxos-extras
+	install -Dm755 luxos-drives $(P)/usr/bin/luxos-drives
+	install -Dm644 luxos-drives.service $(P)/usr/lib/systemd/system/luxos-drives.service
+	install -Dm644 luxos-drives.desktop $(P)/etc/xdg/autostart/luxos-drives.desktop
 	install -Dm644 extras.ini $(P)/usr/share/luxos/extras/extras.ini
 	cp -r cli-tools moonlight android comfyui flutter ghidra $(P)/usr/share/luxos/extras/
 	install -Dm644 luxos-extras.service $(P)/usr/lib/systemd/system/luxos-extras.service
@@ -14,4 +17,4 @@ override_dh_auto_install:
 	install -Dm644 org.luxos.extras.policy $(P)/usr/share/polkit-1/actions/org.luxos.extras.policy
 
 override_dh_installsystemd:
-	dh_installsystemd --no-start luxos-extras.service
+	dh_installsystemd --no-start luxos-extras.service luxos-drives.service
