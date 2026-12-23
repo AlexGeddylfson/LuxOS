@@ -1,3 +1,10 @@
+luxos-settings (1.7) noble; urgency=medium
+
+  * Always make the device files of NVIDIA cards before the desktop starts:
+    without them it did not start at all.
+
+ -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 23:47:45 -0500
+
 luxos-settings (1.6) noble; urgency=medium
 
   * Crane uses this computer's own server unless told otherwise.

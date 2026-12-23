@@ -118,6 +118,7 @@ endif
 	mcopy -s -i "$@.partial/efi.img" "$(BUILD)/iso/efi" ::/
 
 	touch "$@.partial"
+	rm -rf "$@"
 	mv "$@.partial" "$@"
 
 $(BUILD)/iso_data.tag: $(BUILD)/iso_create.tag $(BUILD)/grub $(BUILD)/pool

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Makes the files in /dev through which programs reach an NVIDIA graphics card. Without them there
+# is no desktop. The driver's own udev rule should make them, but on some starts it doesn't run.
+# "nvidia-devices show" only says what it would make.
+[ "$1" = show ] && show=1
+
+node() {   # NAME MAJOR MINOR
+    if [ -n "$show" ]; then echo "/dev/$1 $2 $3"; return; fi
+    [ -c "/dev/$1" ] && return
+    mknod -m 666 "/dev/$1" c "$2" "$3" && echo "Made /dev/$1"
+}
+major() { awk -v name="$1" '$2 == name { print $1; exit }' /proc/devices; }
+
+if [ -z "$show" ]; then
+    grep -qsi 0x10de /sys/bus/pci/devices/*/vendor || exit 0
+    # The driver may still be loading.
+    udevadm settle --timeout=20
+fi
+if [ ! -e /proc/driver/nvidia/version ]; then echo "The NVIDIA driver is not in use."; exit 0; fi
+[ -n "$show" ] || modprobe nvidia-uvm || true
+
+node nvidiactl 195 255
+node nvidia-modeset 195 254
+for card in /proc/driver/nvidia/gpus/*/information; do
+    minor="$(awk '/^Device Minor:/ { print $3 }' "$card")"
+    [ -z "$minor" ] || node "nvidia$minor" 195 "$minor"
+done
+uvm="$(major nvidia-uvm)"
+if [ -n "$uvm" ]; then node nvidia-uvm "$uvm" 0; node nvidia-uvm-tools "$uvm" 1; fi
+exit 0

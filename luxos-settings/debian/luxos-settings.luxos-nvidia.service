@@ -1,0 +1,16 @@
+[Unit]
+Description=Files for the NVIDIA graphics card
+DefaultDependencies=no
+After=systemd-modules-load.service systemd-udev-trigger.service systemd-udevd.service local-fs.target
+Before=display-manager.service cosmic-greeter.service ollama.service luxos-model.service gpu-manager.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/luxos/nvidia-devices
+TimeoutStartSec=45
+
+[Install]
+WantedBy=multi-user.target graphical.target
