@@ -39,6 +39,14 @@ def main():
                         ('CRANE_CACHE_DIR', folder('XDG_CACHE_HOME', '~/.cache', 'server')), ('LOCALCODE_LOG_DIR', folder('XDG_STATE_HOME', '~/.local/state', 'logs')),
                         ('CRANE_KEY_FILE', folder('XDG_STATE_HOME', '~/.local/state', 'key')), ('CRANE_HOSTS', 'localhost,127.0.0.1')):
         os.environ.setdefault(name, value)
+    if main_model:  # the name luxos-model gives it; without one, Crane asks for a model of its own
+        try:
+            with open('/etc/luxos/model.conf') as file:
+                name = next((line.split('=', 1)[1].strip().strip('"\'') for line in file if line.startswith('NAME=')), '')
+            if name:
+                os.environ.setdefault('LLM_MODEL', name)
+        except OSError:
+            pass
     if not main_model and os.path.exists('/var/lib/luxos/extras/model'):  # chosen in LuxOS's Extras
         with open('/var/lib/luxos/extras/model') as file:
             os.environ.setdefault('LLM_MODEL', file.read().strip())

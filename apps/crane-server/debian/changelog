@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos4) noble; urgency=medium
+
+  * Asks for the model luxos-model serves, by its name: it asked for Crane's
+    default model first, which LuxOS doesn't have.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 13:24:45 -0500
+
 crane-server (0.1.0+luxos3) noble; urgency=medium
 
   * Can make pictures, with LuxOS's own tool.
