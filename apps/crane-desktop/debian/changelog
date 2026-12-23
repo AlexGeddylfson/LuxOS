@@ -4,6 +4,8 @@ crane-desktop (0.1.0+luxos6) noble; urgency=medium
   * Screen actions show in plain words, and the status line says when Crane
     works several steps without a word.
   * The sessions list can be hidden. Headings in plain words.
+  * Compact: a small window with what Crane is doing and the box to steer it.
+  * Programs can watch a chat without taking its approvals (for the Crane corner).
 
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 03:02:48 -0500
 

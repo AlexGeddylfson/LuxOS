@@ -6,17 +6,19 @@ export PYTHONDONTWRITEBYTECODE = 1
 	dh $@
 
 override_dh_auto_install:
-	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('ask', 'luxos-crane-bar', 'luxos_crane/client.py')]"
+	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('ask', 'luxos-crane-bar', 'luxos-crane-corner', 'luxos_crane/client.py', 'luxos_crane/corner.py')]"
 	bash -n ask.bash
-	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar
+	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar luxos-crane-corner
 	install -Dm644 -t $(P)/usr/lib/luxos-crane/luxos_crane luxos_crane/*.py
 	install -Dm644 -t $(P)/usr/share/luxos-crane ask.zsh
 	# Ubuntu's ~/.bashrc loads what is here in every interactive shell.
 	install -Dm644 ask.bash $(P)/etc/bash_completion.d/luxos-ask
 	install -Dm644 -t $(P)/usr/share/applications org.luxos.CraneBar.desktop org.luxos.CraneButton.desktop
 	install -Dm644 shortcuts.ron $(P)/usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
-	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-crane-bar.service
+	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-crane-bar.service luxos-crane-corner.service
 	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants
 	ln -s ../luxos-crane-bar.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
+	ln -s ../luxos-crane-corner.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
+	PYTHONPATH=. python3 -m unittest -q tests.test_corner
 
 override_dh_installsystemduser:

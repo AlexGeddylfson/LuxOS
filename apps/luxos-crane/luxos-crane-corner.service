@@ -1,0 +1,16 @@
+[Unit]
+Description=The Crane corner: what Crane is doing, at the bottom left of the screen
+PartOf=graphical-session.target
+After=graphical-session.target crane.service
+Wants=crane.service
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/luxos-crane-corner
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -7,7 +7,7 @@ Standards-Version: 4.6.2
 
 Package: luxos-crane
 Architecture: all
-Depends: ${misc:Depends}, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gtklayershell-0.1, libglib2.0-bin, crane-desktop (>= 0.1.0+luxos4), luxos-looks
+Depends: ${misc:Depends}, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gtklayershell-0.1, libglib2.0-bin, crane-desktop (>= 0.1.0+luxos6), luxos-looks
 Recommends: crane-server, bash-completion
 Description: Crane everywhere in LuxOS
  The Crane bar, which opens over whatever is on the screen with Super+C, a

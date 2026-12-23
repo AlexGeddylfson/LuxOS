@@ -1,0 +1,301 @@
+#!/usr/bin/python3 -I
+"""The Crane corner: what Crane is doing, small, at the bottom left of the screen above the windows.
+Click it for more and to steer Crane; drag it anywhere; ✕ puts it away until Crane works again.
+luxos-crane-corner.service starts it with the desktop."""
+
+import os
+import subprocess
+import sys
+
+sys.path[:0] = ['/usr/lib/luxos-crane', '/usr/lib/luxos']
+if os.environ.get('LUXOS_CRANE_LIB'):  # for the tests
+    sys.path[:0] = os.environ['LUXOS_CRANE_LIB'].split(':')
+import gi  # noqa: E402
+
+gi.require_version('Gdk', '3.0')
+gi.require_version('Gtk', '3.0')
+gi.require_version('GtkLayerShell', '0.1')
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+from luxos_crane.client import Crane, NoService, gaming  # noqa: E402
+from luxos_crane.corner import Follow, load_place, save_place  # noqa: E402
+from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
+
+WIDTH = 360
+LOOK_AGAIN = 4        # seconds between looks at which chat Crane works on
+DRAG = 4              # pixels the pointer moves before a press is a drag, not a click
+
+CSS = '''
+window {{ background: transparent; }}
+.corner {{ background: {back}; color: {text}; border: 1px solid {line}; border-radius: {round}px; font-family: "{font}"; padding: 8px 10px; }}
+.corner.busy {{ border-color: {accent}; }}
+.state {{ font-family: "{mono}"; font-size: 11px; letter-spacing: 1px; }}
+.busy .state {{ color: {accent}; }} .quiet, .quiet label {{ color: mix({text}, {back}, .45); }}
+.title {{ font-size: 13px; }} .line {{ font-size: 12.5px; color: mix({text}, {back}, .25); }}
+entry {{ background: {raised}; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; padding: 4px 8px; caret-color: {accent}; }}
+button {{ background: {raised}; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; text-shadow: none; padding: 2px 10px; min-height: 0; }}
+button:hover, button:focus {{ border-color: {accent}; }}
+button.flat {{ background: transparent; border: none; padding: 0 4px; }}
+'''
+
+
+def look():
+    try:
+        with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
+            return LOOKS[file.read().strip()]
+    except (OSError, KeyError):
+        return LOOKS[DEFAULT]
+
+
+def label(text='', *classes, wrap=False):
+    got = Gtk.Label(label=text, xalign=0)
+    if wrap:
+        got.set_line_wrap(True)
+        got.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        got.set_lines(3)
+        got.set_max_width_chars(44)
+    got.set_ellipsize(Pango.EllipsizeMode.END)
+    for name in classes:
+        got.get_style_context().add_class(name)
+    return got
+
+
+def button(text, act, *classes):
+    got = Gtk.Button(label=text)
+    got.connect('clicked', lambda _: act())
+    for name in classes:
+        got.get_style_context().add_class(name)
+    return got
+
+
+class Corner(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id='org.luxos.CraneCorner')
+        self.follow = Follow()
+        self.crane, self.watch, self.waiting, self.again = None, None, {}, None
+        self.press, self.moved, self.open = None, False, False
+        self.left, self.bottom = load_place()
+
+    # ── the window ───────────────────────────────────────────────────────────
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        style = Gtk.CssProvider()
+        now = look()
+        style.load_from_data(CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        window = self.window = Gtk.ApplicationWindow(application=self, decorated=False, resizable=False)
+        window.set_default_size(WIDTH, -1)
+        screen = window.get_screen()
+        if screen.get_rgba_visual():
+            window.set_visual(screen.get_rgba_visual())
+        window.set_app_paintable(True)
+        if GtkLayerShell.is_supported():
+            GtkLayerShell.init_for_window(window)
+            GtkLayerShell.set_namespace(window, 'luxos-crane-corner')
+            # Above the windows, under a game that fills the screen.
+            GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
+            GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.BOTTOM, True)
+            GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.LEFT, True)
+            GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.ON_DEMAND)
+            self.place()
+
+        box = self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.get_style_context().add_class('corner')
+        box.set_size_request(WIDTH, -1)
+
+        # The top row is the handle: a click opens or closes it, a drag moves it.
+        handle = Gtk.EventBox()
+        handle.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        handle.connect('button-press-event', self.pressed)
+        handle.connect('motion-notify-event', self.dragged)
+        handle.connect('button-release-event', self.released)
+        top = Gtk.Box(spacing=8)
+        self.state, self.title = label('', 'state'), label('', 'title')
+        self.state.set_ellipsize(Pango.EllipsizeMode.NONE)       # the title gives way, not this
+        self.title.set_hexpand(True)
+        top.pack_start(self.state, False, False, 0)
+        top.pack_start(self.title, True, True, 0)
+        handle.add(top)
+        row = Gtk.Box(spacing=2)
+        row.pack_start(handle, True, True, 0)
+        row.pack_start(button('✕', self.put_away, 'flat'), False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        self.line = label('', 'line', wrap=True)
+        box.pack_start(self.line, False, False, 0)
+
+        self.more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.entry = Gtk.Entry(placeholder_text='Whisper to Crane while it works')
+        self.entry.connect('activate', lambda _: self.whisper())
+        self.more.pack_start(self.entry, False, False, 0)
+        actions = Gtk.Box(spacing=6)
+        self.stop = button('Stop', self.stop_run)
+        actions.pack_start(self.stop, False, False, 0)
+        actions.pack_end(button('Open Crane', self.open_app), False, False, 0)
+        self.more.pack_start(actions, False, False, 0)
+        box.pack_start(self.more, False, False, 0)
+
+        window.add(box)
+        box.show_all()
+        self.more.hide()
+        self.connect_crane()
+        GLib.timeout_add_seconds(LOOK_AGAIN, self.look)
+        self.draw()
+
+    def do_activate(self):
+        self.draw()
+
+    def place(self):
+        GtkLayerShell.set_margin(self.window, GtkLayerShell.Edge.LEFT, self.left)
+        GtkLayerShell.set_margin(self.window, GtkLayerShell.Edge.BOTTOM, self.bottom)
+
+    def draw(self):
+        word, style = self.follow.state()
+        if not self.crane:
+            word, style = 'OFF', 'quiet'
+        context = self.box.get_style_context()
+        for name in ('busy', 'quiet'):
+            (context.add_class if name == style else context.remove_class)(name)
+        self.state.set_text(('◌ ' if style == 'busy' else '● ') + word)
+        self.title.set_text(self.follow.title or 'Crane')
+        self.line.set_text(self.follow.line if self.crane else "Crane isn't running in the background.")
+        self.line.set_visible(bool(self.line.get_text()))
+        self.stop.set_sensitive(self.follow.working)
+        self.entry.set_sensitive(self.follow.working)
+        self.more.set_visible(self.open)
+        self.window.set_visible(not self.follow.hidden and not gaming())
+        if self.window.get_visible():
+            self.window.resize(WIDTH, 1)            # as small as what it shows
+
+    # ── a click opens it, a drag moves it ────────────────────────────────────
+
+    def pressed(self, _, event):
+        if event.button == 1:
+            self.press, self.moved = (event.x, event.y), False
+        return True
+
+    def dragged(self, _, event):
+        if not self.press:
+            return False
+        dx, dy = event.x - self.press[0], event.y - self.press[1]
+        if not self.moved and abs(dx) < DRAG and abs(dy) < DRAG:
+            return True
+        self.moved = True
+        # The surface moves with the pointer, so where it was pressed stays under it.
+        self.left, self.bottom = max(0, int(self.left + dx)), max(0, int(self.bottom - dy))
+        if GtkLayerShell.is_supported():
+            self.place()
+        return True
+
+    def released(self, _, event):
+        if event.button != 1 or not self.press:
+            return False
+        self.press = None
+        if self.moved:
+            save_place(self.left, self.bottom)
+        else:
+            self.open = not self.open
+            self.draw()
+            if self.open and self.follow.working:
+                self.entry.grab_focus()
+        return True
+
+    # ── what the buttons do ──────────────────────────────────────────────────
+
+    def put_away(self):
+        self.follow.hidden, self.open = True, False
+        self.draw()
+
+    def whisper(self):
+        text = self.entry.get_text().strip()
+        if text and self.follow.working:
+            self.request('whisper', text)
+            self.entry.set_text('')
+            self.follow.line = '↪ you whispered: ' + text
+            self.draw()
+
+    def stop_run(self):
+        self.request('stop')
+
+    def open_app(self):
+        command = ['crane-app'] + (['--chat', self.follow.chat] if self.follow.chat else [])
+        try:
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError:
+            pass
+
+    # ── Crane in the background ──────────────────────────────────────────────
+
+    def connect_crane(self):
+        try:
+            self.crane = Crane()
+            # watch: only shows what a chat does. Its OKs stay with the program that shows the chat.
+            self.request('hello', {'role': 'corner', 'watch': True, 'folder': os.path.expanduser('~')})
+        except NoService:
+            self.lost()
+            return False
+        self.watch = GLib.io_add_watch(self.crane.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.arrived)
+        self.look()
+        return True
+
+    def lost(self):
+        self.crane, self.watch = None, None
+        self.waiting.clear()
+        self.follow.working = False
+        if not self.again:                  # systemd brings the service back
+            self.again = GLib.timeout_add_seconds(10, self.retry)
+        self.draw()
+
+    def retry(self):
+        self.again = None
+        if not self.crane:
+            self.connect_crane()
+        return False
+
+    def request(self, name, *args, then=None):
+        if not self.crane:
+            return
+        try:
+            number = self.crane.request(name, *args)
+        except NoService:
+            if self.watch:
+                GLib.source_remove(self.watch)
+            self.lost()
+            return
+        self.waiting[number] = then
+
+    def look(self):
+        """Which chat Crane works on. Also the moment to see whether a game is on."""
+        self.request('refresh_sessions', then=self.sessions)
+        self.draw()
+        return True
+
+    def sessions(self, items, _error):
+        chat = self.follow.pick(items or [])
+        if chat:
+            self.request('open_chat', chat)
+
+    def arrived(self, *_):
+        try:
+            messages = self.crane.read()
+        except NoService:
+            self.lost()
+            return False
+        changed = False
+        for message in messages:
+            if 'id' in message:
+                then = self.waiting.pop(message['id'], None)
+                if then:
+                    then(message.get('ok'), message.get('error'))
+            else:
+                changed = self.follow.event(message.get('type'), message.get('data')) or changed
+        if changed:
+            self.draw()
+        return self.crane is not None
+
+
+if __name__ == '__main__':
+    sys.exit(Corner().run(sys.argv[:1]))
