@@ -1,0 +1,58 @@
+#!/bin/sh
+# Log in by itself when the computer starts, so that a computer restarted from far away
+# (over SSH, say) comes back with everything running: the desktop, Crane, its tools.
+#   luxos-autologin on PERSON    log PERSON in at each start
+#   luxos-autologin off          ask for the password again
+#   luxos-autologin              say which it is
+# COSMIC's login screen is greetd; it logs in once by itself from [initial_session], and shows
+# the login screen again after logging out. cosmic-greeter's own file is left as it is.
+set -eu
+CONF=/etc/greetd/luxos-autologin.toml
+DROPIN=/etc/systemd/system/cosmic-greeter.service.d/luxos-autologin.conf
+LINGER=/var/lib/luxos/autologin-linger   # whose lingering this turned on
+
+case "${1:-}" in
+on)
+    person=${2:?"say who: luxos-autologin on PERSON"}
+    id -u "$person" >/dev/null 2>&1 || { echo "There is nobody called $person here." >&2; exit 1; }
+    [ "$(id -u)" = 0 ] || exec pkexec "$0" "$@"
+    mkdir -p "$(dirname "$CONF")" "$(dirname "$DROPIN")" "$(dirname "$LINGER")"
+    {
+        echo "# Written by luxos-autologin: cosmic-greeter.toml, and a login at the start."
+        grep -v '^\[initial_session\]' /etc/greetd/cosmic-greeter.toml | sed '/^#/d'
+        printf '\n[initial_session]\ncommand = "start-cosmic"\nuser = "%s"\n' "$person"
+    } > "$CONF.new"
+    mv "$CONF.new" "$CONF"
+    printf '[Service]\nExecStart=\nExecStart=greetd --config %s\n' "$CONF" > "$DROPIN"
+    # The person's own services (Crane's server) start with the computer, even before the login.
+    if [ "$(loginctl show-user "$person" -p Linger --value 2>/dev/null)" != yes ]; then
+        # loginctl needs systemd running; in the installer's chroot it isn't, and this is what it does.
+        loginctl enable-linger "$person" 2>/dev/null || { mkdir -p /var/lib/systemd/linger && touch "/var/lib/systemd/linger/$person"; }
+        echo "$person" > "$LINGER"
+    fi
+    systemctl daemon-reload 2>/dev/null || true
+    echo "$person is logged in by itself from the next start."
+    ;;
+off)
+    [ "$(id -u)" = 0 ] || exec pkexec "$0" "$@"
+    rm -f "$DROPIN" "$CONF"
+    rmdir "$(dirname "$DROPIN")" 2>/dev/null || true
+    if [ -f "$LINGER" ]; then
+        loginctl disable-linger "$(cat "$LINGER")" 2>/dev/null || rm -f "/var/lib/systemd/linger/$(cat "$LINGER")"
+        rm -f "$LINGER"
+    fi
+    systemctl daemon-reload 2>/dev/null || true
+    echo "The password is asked for again from the next start."
+    ;;
+"")
+    if [ -f "$DROPIN" ] && [ -f "$CONF" ]; then
+        echo "On: $(sed -n 's/^user = "\(.*\)"$/\1/p' "$CONF" | tail -1) is logged in by itself at each start."
+    else
+        echo "Off: the password is asked for at each start."
+    fi
+    ;;
+*)
+    sed -n '2,8s/^# \{0,1\}//p' "$0"
+    exit 2
+    ;;
+esac

@@ -295,6 +295,16 @@ pub fn configure<D: InstallerDiskOps, P: AsRef<Path>, S: AsRef<str>, F: FnMut(i3
             .and_then(|_| chroot.install_drivers(config.flags & RUN_UBUNTU_DRIVERS != 0))
             .and_then(|_| chroot.cdrom_disable());
 
+        // "Log in by itself when it starts", on the installer's account page. A mistake here
+        // isn't worth the installation: luxos-autologin can be run again later.
+        if let Some(ref user) = user {
+            if useradd.is_ok() && Path::new("/run/luxos/autologin-wanted").exists() {
+                if let Err(why) = chroot.autologin(&user.username) {
+                    warn!("could not turn on logging in by itself: {}", why);
+                }
+            }
+        }
+
         map_errors! {
             hostname => "error writing hostname";
             hosts => "error writing hosts";

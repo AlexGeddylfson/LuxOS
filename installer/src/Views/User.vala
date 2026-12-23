@@ -9,9 +9,12 @@ public class UserView : AbstractInstallerView {
     private ValidatedEntry pw_entry;
     private Gtk.LevelBar pw_levelbar;
     private Gtk.CheckButton ssh;
+    private Gtk.CheckButton autologin;
 
     /** For distinst: it installs SSH, and luxos-firewall lets this network reach it. */
     private const string SSH_WANTED = "/run/luxos/ssh-wanted";
+    /** For distinst: it runs luxos-autologin for this account. */
+    private const string AUTOLOGIN_WANTED = "/run/luxos/autologin-wanted";
 
     public Gtk.Stack stack;
     public Gtk.Container password_section;
@@ -79,6 +82,13 @@ public class UserView : AbstractInstallerView {
         ssh.add (ssh_text);
         password_section.add (ssh);
 
+        // For a computer that runs the AI model for others, or is restarted from far away.
+        autologin = new Gtk.CheckButton () { margin_top = 6 };
+        var autologin_text = new Gtk.Label (null) { max_width_chars = 44, wrap = true, xalign = 0 };
+        autologin_text.set_markup (_("<b>Log in by itself when it starts</b>\n<small>So that after a restart, even one from another computer, everything is running again without anyone here. Anyone at this computer can use it. You can turn it off later: luxos-autologin off</small>"));
+        autologin.add (autologin_text);
+        password_section.add (autologin);
+
         user_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 3) { valign = Gtk.Align.CENTER };
         user_section.add (user_icon);
         user_section.add (username);
@@ -114,6 +124,7 @@ public class UserView : AbstractInstallerView {
             config.password = pw_entry.get_text ();
             config.profile_icon = user_icon.icon_path;
             save_ssh ();
+            save_choice (AUTOLOGIN_WANTED, autologin.active);
             next_step ();
         });
 
@@ -160,6 +171,19 @@ public class UserView : AbstractInstallerView {
             }
         } catch (Error e) {
             warning ("could not save the SSH choice: %s", e.message);
+        }
+    }
+
+    private void save_choice (string file, bool on) {
+        try {
+            if (on) {
+                DirUtils.create_with_parents ("/run/luxos", 0755);
+                FileUtils.set_contents (file, "yes\n");
+            } else if (FileUtils.test (file, FileTest.EXISTS)) {
+                FileUtils.remove (file);
+            }
+        } catch (Error e) {
+            warning ("could not save the choice in %s: %s", file, e.message);
         }
     }
 

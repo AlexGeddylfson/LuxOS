@@ -1,3 +1,9 @@
+luxos-installer (0.0.2+lux7) noble; urgency=medium
+
+  * An option to log in by itself when the computer starts.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:08:49 -0500
+
 luxos-installer (0.0.2+lux6) noble; urgency=medium
 
   * The account page can turn on SSH, to log in from other computers on this network.

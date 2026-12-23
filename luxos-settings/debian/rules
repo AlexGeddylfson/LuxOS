@@ -11,6 +11,7 @@ override_dh_install:
 	install -Dm644 -t debian/luxos-settings/usr/share/keyrings files/apt/*.asc
 	install -Dm644 files/crane.json debian/luxos-settings/etc/crane/config.json
 	install -Dm755 files/nvidia-devices debian/luxos-settings/usr/lib/luxos/nvidia-devices
+	install -Dm755 files/luxos-autologin debian/luxos-settings/usr/bin/luxos-autologin
 
 override_dh_installsystemd:
 	dh_installsystemd --name=luxos-nvidia

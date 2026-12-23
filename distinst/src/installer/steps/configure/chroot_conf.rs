@@ -265,6 +265,12 @@ impl<'a> ChrootConfigurator<'a> {
     }
 
     /// Disable the nvidia fallback service.
+    /// "Log in by itself when it starts": luxos-autologin, from luxos-settings, sets up greetd.
+    pub fn autologin(&self, user: &str) -> io::Result<()> {
+        info!("logging {} in by itself at each start", user);
+        self.chroot.command("luxos-autologin", &["on", user]).run()
+    }
+
     pub fn disable_nvidia_fallback(&self) {
         info!("attempting to disable nvidia-fallback.service");
         let args = &["disable", "nvidia-fallback.service"];
