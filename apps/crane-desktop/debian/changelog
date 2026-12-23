@@ -3,6 +3,7 @@ crane-desktop (0.1.0+luxos6) noble; urgency=medium
   * COSMIC: focuses, maximizes and finds windows, and clicks on any monitor.
   * Screen actions show in plain words, and the status line says when Crane
     works several steps without a word.
+  * The sessions list can be hidden. Headings in plain words.
 
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 03:02:48 -0500
 
