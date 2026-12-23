@@ -399,20 +399,38 @@ def windows() -> List[dict]:
     return out
 
 
-def activate(window_id: str) -> Optional[str]:
-    """Bring the window forward and give it the keyboard. None when done."""
+_MAXIMIZED = 0
+
+
+def _act(window_id: str, what: str) -> Optional[str]:
+    """focus: bring the window forward and give it the keyboard. maximize: that, and make it
+    fill its monitor. None when done."""
     with _Client() as c:
         if not c.has("zcosmic_toplevel_manager_v1"):
-            raise Unavailable("this desktop doesn't let programs focus windows")
+            raise Unavailable("this desktop doesn't let programs control windows")
         found, _ = _windows(c)
         w = next((w for w in found.values() if w["id"] == window_id), None)
         if w is None:
             return "that window is gone"
         if "cosmic" not in w:
-            raise Unavailable("this desktop doesn't say enough about its windows to focus one")
+            raise Unavailable("this desktop doesn't say enough about its windows to control one")
         manager = c.bind("zcosmic_toplevel_manager_v1", 4)
         seat = c.bind("wl_seat", 5)
+        if what == "maximize":
+            c.send(manager, 6, w["cosmic"])                     # unset_minimized
+            c.send(manager, 3, w["cosmic"])                     # set_maximized
         c.send(manager, 2, w["cosmic"], seat)                   # activate
-        if not c.settle(lambda: _ACTIVATED in (w["state"] or set()), wait=1.5):
-            return "COSMIC did not give it focus"
+        want = {_ACTIVATED, _MAXIMIZED} if what == "maximize" else {_ACTIVATED}
+        if not c.settle(lambda: want <= (w["state"] or set()), wait=1.5):
+            return f"COSMIC did not {'maximize it' if what == 'maximize' else 'give it focus'}"
         return None
+
+
+def activate(window_id: str) -> Optional[str]:
+    """Bring the window forward and give it the keyboard. None when done."""
+    return _act(window_id, "focus")
+
+
+def maximize(window_id: str) -> Optional[str]:
+    """Focus the window and make it fill its monitor. None when done."""
+    return _act(window_id, "maximize")

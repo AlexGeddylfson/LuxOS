@@ -1,3 +1,9 @@
+crane-tui (0.2.0+luxos5) noble; urgency=medium
+
+  * COSMIC: focuses, maximizes and finds windows, and clicks on any monitor.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 03:02:48 -0500
+
 crane-tui (0.2.0+luxos4) noble; urgency=medium
 
   * Send the key of a Crane server that wants one. MIT license.
