@@ -1,3 +1,9 @@
+luxos-settings (1.8) noble; urgency=medium
+
+  * The channels of a GoXLR are separate outputs and inputs.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:51:54 -0500
+
 luxos-settings (1.7) noble; urgency=medium
 
   * Always make the device files of NVIDIA cards before the desktop starts:

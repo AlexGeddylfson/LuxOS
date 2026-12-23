@@ -17,4 +17,11 @@ if [ "$1" = configure ]; then
     ln -sfn /usr/lib/luxos/dock-favorites "$file"
 fi
 
+# A mistake in Pop's sound files (an empty value that isn't allowed to be empty) made sound cards with
+# many channels, such as the GoXLR, one single output. Done again when those files are updated.
+if [ "$1" = configure ] || [ "$1" = triggered ]; then
+    file=/usr/share/alsa/ucm2/common/pcm/split.conf
+    if [ -f "$file" ]; then sed -i 's/Empty "${var:__Device}"/Empty "${var:-__Device}"/' "$file"; fi
+fi
+
 #DEBHELPER#
