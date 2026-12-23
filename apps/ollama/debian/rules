@@ -14,10 +14,13 @@ override_dh_auto_install:
 	install -Dm644 model.conf $D/etc/luxos/model.conf
 	install -Dm644 ollama.service $D/usr/lib/systemd/system/ollama.service
 	install -Dm644 luxos-model.service $D/usr/lib/systemd/system/luxos-model.service
+	install -Dm644 luxos-model-awake.service $D/usr/lib/systemd/system/luxos-model-awake.service
 
 override_dh_installsystemd:
 	dh_installsystemd --name=ollama ollama.service
 	dh_installsystemd --name=luxos-model --no-start luxos-model.service
+	# Started by luxos-model itself; starting it alone would start the model too.
+	dh_installsystemd --name=luxos-model-awake --no-start luxos-model-awake.service
 
 # They are ready-made programs.
 override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_makeshlibs:

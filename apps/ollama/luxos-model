@@ -46,6 +46,8 @@ status)
   echo "Model: ${NAME:-none yet, see luxos-model --help}"
   if [ -n "$NAME" ]; then
     echo "Service: $(systemctl is-active luxos-model || true), $(luxos-mode)"
+    if systemctl is-active --quiet luxos-model-awake; then echo "Keeps this computer awake: yes, while the model runs"
+    else echo "Keeps this computer awake: no"; fi
     curl --noproxy '*' -s -m 3 "http://127.0.0.1:$PORT/health" || true; echo
   fi
   [ ! -e "$SHARED" ] || echo "Shared with this network, on port $(cat "$SHARED")" ;;

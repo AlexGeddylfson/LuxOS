@@ -1,0 +1,18 @@
+[Unit]
+Description=Keep this computer awake while it serves the AI model
+Documentation=man:systemd-inhibit(1)
+# A computer with the model on it is where the AI lives: asleep, it is gone for every
+# program and computer that uses it. This runs with the model and stops with it, so a
+# computer without a model sleeps as usual. "sudo luxos-model off" ends both.
+BindsTo=luxos-model.service
+After=luxos-model.service
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --mode=block --who="The AI model" --why="This computer serves the AI model, so it stays awake. sudo luxos-model off to stop." /bin/sleep infinity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=luxos-model.service

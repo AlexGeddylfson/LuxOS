@@ -10,3 +10,7 @@ if [ "$1" = configure ]; then
   install -d -o ollama -g ollama -m 755 /var/lib/luxos/models
 fi
 #DEBHELPER#
+# A model that is running already keeps the computer awake from now on, not only after a restart.
+if [ "$1" = configure ] && [ -d /run/systemd/system ] && systemctl is-active --quiet luxos-model; then
+  systemctl start luxos-model-awake || true
+fi

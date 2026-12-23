@@ -1,3 +1,10 @@
+ollama (0.40.25+luxos5) noble; urgency=medium
+
+  * A computer that runs the main model stays awake while it does, so the AI is
+    always there. One without a model sleeps as usual.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 08:28:36 -0500
+
 ollama (0.40.25+luxos4) noble; urgency=medium
 
   * The main model runs on the NVIDIA card again, not on the processor.
