@@ -47,6 +47,11 @@ def look():
         return LOOKS[DEFAULT]
 
 
+def in_the_bar():
+    """The look's strip on the top bar shows what Crane does, and opens its chat: no corner then."""
+    return 'strip' in look()['hud']
+
+
 def label(text='', *classes, wrap=False):
     got = Gtk.Label(label=text, xalign=0)
     if wrap:
@@ -165,7 +170,7 @@ class Corner(Gtk.Application):
         self.stop.set_sensitive(self.follow.working)
         self.entry.set_sensitive(self.follow.working)
         self.more.set_visible(self.open)
-        self.window.set_visible((self.follow.shown() or self.open) and not gaming())
+        self.window.set_visible((self.follow.shown() or self.open) and not gaming() and not in_the_bar())
         if self.window.get_visible():
             self.window.resize(WIDTH, 1)            # as small as what it shows
 

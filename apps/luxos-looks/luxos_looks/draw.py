@@ -40,6 +40,24 @@ class Pen:
                 x += c.text_extents(letter).x_advance + spread
         return width
 
+    def fit(self, words, size, room, mono=False, end=False):
+        """As much of the words as fits in so many pixels, with … where they were cut. end: keep their
+        end instead of their start."""
+        self.c.select_font_face(self.look['mono' if mono else 'font'], cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        self.c.set_font_size(size)
+        if self.c.text_extents(words).x_advance <= room:
+            return words
+        low, high = 0, len(words)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if self.c.text_extents('…' + words[-mid:] if end else words[:mid] + '…').x_advance <= room:
+                low = mid
+            else:
+                high = mid - 1
+        if not low:
+            return ''
+        return '…' + words[-low:].lstrip() if end else words[:low].rstrip() + '…'
+
     def label(self, x, y, words, at='left', size=11):
         return self.say(x, y, words.upper(), size, self.quiet, at, spread=1.4)
 
@@ -139,8 +157,10 @@ def card(pen, w, h, data):
 
 
 def strip(pen, w, h, data):
-    pen.box(0, 0, w, h, pen.back)
+    pen.c.push_group()       # drawn first, so the background ends where what it shows ends
     x, spots = 14, []
+    follow = data.get('crane_follow')
+    live = follow is not None and follow.chat and follow.shown()
     for name, value, color, what in (
             ('Mode', mode(data), pen.accent, 'mode'), ('Crane', crane(data), pen.accent if data.get('crane') in ('working', 'waiting') else None, 'crane'),
             ('Model', model(data), None, None),
@@ -152,7 +172,36 @@ def strip(pen, w, h, data):
         if what:
             spots.append((x - 14, 0, width + 28, h, what))
         x += width + 26
+    if live:
+        spots.append(now(pen, x, w - 14 - x, h, follow, data.get('hover', '') == 'chat:' + str(follow.chat)))
+    shown = pen.c.pop_group()
+    pen.box(0, 0, w if live else min(w, x), h, pen.back)
+    pen.c.set_source(shown)
+    pen.c.paint()
     return spots
+
+
+NOW_MOST = 900   # pixels: a long line is cut, not spread across the whole bar
+
+
+def now(pen, x, room, h, follow, pointed):
+    """What Crane does, as it does it: the chat's title, and its latest words or step. Pointed at, it
+    offers to open the chat."""
+    room = min(room, NOW_MOST)
+    line = follow.line or ('Working…' if follow.working else 'Done.')
+    if line.startswith('▸ '):    # a step: the bar's font has no ▸
+        line = 'Running ' + line[2:]
+    title = 'Click to open this chat' if pointed else (follow.title or 'Crane')
+    title, line = pen.fit(title.upper(), 9, room / 1.2), pen.fit(line, 14, room, end=True)   # the newest words
+    if pointed:   # the same size as what it shows, measured as it would be drawn
+        pen.c.push_group()
+        wide = max(pen.label(0, 0, title, size=9), pen.say(0, 0, line, 14))
+        pen.c.pop_group()
+        pen.box(x - 8, 5, wide + 16, h - 10, pen.line, radius=4, alpha=.7)
+    pen.rule((x - 13, 10), (x - 13, h - 10))
+    wide = max(pen.say(x, h / 2 - 4, title, 9, pen.accent if pointed or follow.working else pen.quiet, spread=1.4),
+               pen.say(x, h / 2 + 11, line, 14, None if follow.working else pen.quiet))
+    return (x - 13, 0, wide + 26, h, 'chat:' + str(follow.chat))
 
 
 def gauge(pen, x, y, r, part, value, name):
@@ -267,7 +316,8 @@ def dial(pen, w, h, data):
 PIECES = {
     'card': ('bottom', 'top right', 240, 250, (24, 24, 0, 0), 0, card),
     # On COSMIC's top bar, which is empty there.
-    'strip': ('top', 'top left', 760, 40, (0, 0, 0, 0), -1, strip),
+    # As wide as the bar's empty part, for what Crane does (luxos-overlay keeps it clear of the right).
+    'strip': ('top', 'top left', 2400, 40, (0, 0, 0, 0), -1, strip),
     'telemetry': ('top', 'bottom left right', 0, 118, (0, 0, 0, 0), 118, telemetry),
     'home': ('bottom', 'top bottom left right', 0, 0, (0, 0, 0, 0), -1, home),
     'tiles': ('bottom', 'top bottom left right', 0, 0, (0, 0, 0, 0), -1, tiles),

@@ -85,32 +85,55 @@ def watch_computer():
         time.sleep(2)
 
 
+LOOK_AGAIN = 4   # seconds between looks at which chat Crane works on
+
+
 def watch_crane():
-    """Crane's service says when it starts and stops working. Without it: offline."""
+    """Crane's service says when it starts and stops working, and what the chat it works on does,
+    as it happens: the strip shows that where the Crane corner would. Without it: offline."""
     try:
         from luxos_crane.client import Crane, NoService
+        from luxos_crane.corner import Follow
     except ImportError:
         return
     while True:
+        follow = Follow()
         try:
             crane = Crane()
-            hello = crane.request('hello', {'role': 'button', 'can_ask': False})
+            # watch: it only shows what a chat does; OKs are asked where the chat is open.
+            hello = crane.request('hello', {'role': 'corner', 'watch': True, 'folder': os.path.expanduser('~')})
+            asked, again = None, 0
+            data['crane_follow'] = follow
             while True:
-                message = crane.next()
+                if time.monotonic() >= again:
+                    asked, again = crane.request('refresh_sessions'), time.monotonic() + LOOK_AGAIN
+                message = crane.next(max(0.1, again - time.monotonic()))
+                if message is None:
+                    continue
+                if message.get('id') == asked:
+                    chat = follow.pick(message.get('ok') or [])
+                    if chat:
+                        crane.request('open_chat', chat)
+                    continue
                 # The answer to hello says how it is now (online means the server it is set to,
                 # which may be another computer's); after that it says when that changes.
                 now = (message.get('ok') or {}).get('service') if message.get('id') == hello else \
                     message['data'] if message.get('type') == 'service' else None
                 if isinstance(now, dict):
                     data['crane'] = now.get('state') if now.get('online') else None
+                elif 'id' not in message:
+                    follow.event(message.get('type'), message.get('data'))
         except (NoService, OSError, ValueError, KeyError):
-            data['crane'] = None
+            data['crane'] = data['crane_follow'] = None
         time.sleep(15)
 
 
 def act(what):
     if what == 'crane':
         subprocess.Popen(['gapplication', 'action', 'org.luxos.CraneBar', 'toggle'])
+    elif what.startswith('chat:'):     # an open Crane window takes the chat over
+        from luxos_crane.client import launch
+        launch(['crane-app', '--chat', what[5:]])
     elif what == 'mode':
         subprocess.Popen(['luxos-mode', 'toggle'])
     elif what == 'launcher':
@@ -125,7 +148,7 @@ def act(what):
 class Piece(Gtk.Window):
     def __init__(self, name, look, monitor):
         super().__init__()
-        self.look, self.spots = look, []
+        self.look, self.spots, self.hover = look, [], None
         layer, edges, width, height, margins, room, self.how = PIECES[name]
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'luxos-' + name)
@@ -143,10 +166,11 @@ class Piece(Gtk.Window):
         visual = self.get_screen().get_rgba_visual()
         if visual:
             self.set_visual(visual)
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.connect('draw', self.paint)
         self.connect('button-press-event', self.click)
         self.connect('motion-notify-event', self.move)
+        self.connect('leave-notify-event', lambda *_: self.point_at(None))
         self.show_all()
 
     def paint(self, _, context):
@@ -154,7 +178,8 @@ class Piece(Gtk.Window):
         context.set_operator(1)  # replace what was there
         context.paint()
         context.set_operator(2)
-        self.spots = self.how(Pen(context, self.look), self.get_allocated_width(), self.get_allocated_height(), data)
+        self.spots = self.how(Pen(context, self.look), self.get_allocated_width(), self.get_allocated_height(),
+                              dict(data, hover=self.hover))
         self.only_spots()
         return True
 
@@ -175,6 +200,13 @@ class Piece(Gtk.Window):
 
     def move(self, _, event):
         self.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), 'pointer' if self.at(event) else 'default'))
+        self.point_at(self.at(event))
+
+    def point_at(self, what):
+        """What the pointer is over: a piece may show it differently."""
+        if what != self.hover:
+            self.hover = what
+            self.queue_draw()
 
 
 def main():
@@ -212,7 +244,8 @@ def main():
             window.queue_draw()
         return True
 
-    GLib.timeout_add(1000 if 'telemetry' in look['hud'] else 2000, tick)
+    # Each second: the clock, and what Crane does as it does it.
+    GLib.timeout_add(1000 if {'telemetry', 'strip'} & set(look['hud']) else 2000, tick)
     Gtk.main()
     return 0
 
