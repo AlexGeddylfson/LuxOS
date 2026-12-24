@@ -113,6 +113,57 @@ def _cpu_while_the_model_runs(*_):
     return None
 
 
+ENGINE_WAS = 'luxos_engine'      # a scene's own engine, kept in the file while EEVEE is off
+
+
+def _no_eevee_while_the_model_runs():
+    """EEVEE draws and renders only on the graphics card. While the model holds it, a scene set to EEVEE
+    renders with Cycles (on the processor), in renders from the shell too, and gets its own engine back
+    once the card is free: in render_on_gpu's Blender, after a game, when the model is gone. The engine
+    it had is kept in the file, so a file saved meanwhile still renders with it on the card."""
+    on = _model_on_gpu()
+    for scene in bpy.data.scenes:
+        try:
+            render = scene.render
+            if on and 'EEVEE' in render.engine:
+                scene[ENGINE_WAS] = render.engine
+                render.engine = 'CYCLES'
+            elif not on and scene.get(ENGINE_WAS):
+                render.engine = scene[ENGINE_WAS]
+                del scene[ENGINE_WAS]
+        except (AttributeError, TypeError, KeyError):
+            pass
+    return on
+
+
+def _solid_views():
+    """Material preview is EEVEE on the card: views on the screen showing it go to solid."""
+    try:
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type != 'VIEW_3D':
+                    continue
+                for space in area.spaces:
+                    if space.type == 'VIEW_3D' and space.shading.type == 'MATERIAL':
+                        space.shading.type = 'SOLID'
+    except (AttributeError, TypeError, ReferenceError):
+        pass
+
+
+@bpy.app.handlers.persistent
+def _keep_the_card_safe(*_):
+    if _no_eevee_while_the_model_runs() and not bpy.app.background:
+        _solid_views()
+
+
+def _watch_the_card():
+    try:
+        _keep_the_card_safe()
+    except Exception as problem:   # a timer that raises is never run again
+        print('LuxOS: could not check the graphics card:', problem)
+    return 1.0
+
+
 def _first_time():
     if os.path.exists(MARK):
         return None
@@ -169,6 +220,13 @@ def register():
         bpy.app.handlers.load_post.append(_cpu_while_the_model_runs)
     if _cpu_while_the_model_runs not in bpy.app.handlers.render_init:
         bpy.app.handlers.render_init.append(_cpu_while_the_model_runs)
+    # EEVEE off while the model holds the card: at each file opened (renders from the shell included),
+    # and every second in the open Blender, whatever code the model runs there. Not as a render starts:
+    # its engine is chosen by then.
+    if _keep_the_card_safe not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_keep_the_card_safe)
+    if not bpy.app.background:
+        bpy.app.timers.register(_watch_the_card, first_interval=1.0, persistent=True)
     if not bpy.app.background:
         bpy.app.timers.register(_first_time, first_interval=1.0)
         bpy.app.handlers.depsgraph_update_post.append(_note_a_change)

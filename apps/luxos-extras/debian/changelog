@@ -23,7 +23,12 @@ luxos-extras (1.3) noble; urgency=medium
     comes back when the model is off it.
   * An extra can be offered only for some graphics cards ("cards"), and built
     by a script of its own ("build").
-
+  * Blender keeps off the graphics card while the AI model holds it: Blender's
+    look draws material shading, and a quick render with EEVEE, as solid (and
+    says so: luxos-mcp's look_on_gpu shows the real thing); scenes set to EEVEE
+    render with Cycles on the processor until the card is free, and get their
+    engine back then; views on the screen in material preview go to solid.
+    Material shading beside the model hung the driver twice.
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:05:06 -0500
 
 luxos-extras (1.2) noble; urgency=medium

@@ -114,8 +114,25 @@ class Before(unittest.TestCase):
     def test_offered_only_with_blender(self):
         with mock.patch.object(renders.shutil, 'which', lambda name: None):
             self.assertNotIn('render_on_gpu', registry.available())
+            self.assertNotIn('look_on_gpu', registry.available())
         with mock.patch.object(renders.shutil, 'which', lambda name: '/usr/bin/blender'):
             self.assertIn('render_on_gpu', registry.available())
+            self.assertIn('look_on_gpu', registry.available())
+
+    def test_a_look_is_checked_the_same_way(self):
+        for arguments, says in (({'frame': -1}, 'frame must be'), ({'size_percent': 5}, 'size_percent must be'),
+                                ({'file': '/nowhere/x.blend'}, 'full path of a saved .blend')):
+            with self.assertRaises(ToolError) as caught, mock.patch.object(renders, 'PREVIEWS', self.place):
+                renders.look_on_gpu(**dict({'file': self.file}, **arguments))
+            self.assertIn(says, str(caught.exception))
+        with mock.patch.object(renders, 'mode', lambda: 'gaming'), mock.patch.object(renders, 'PREVIEWS', self.place), \
+                self.assertRaises(ToolError):
+            renders.look_on_gpu(self.file)
+
+    def test_the_preview_script_is_python_and_comes_first(self):
+        code = renders.PREVIEW.format(share=50, out="/home/me/Blender/previews/it's_", samples=64) + renders.GPU
+        compile(code, 'preview', 'exec')
+        self.assertLess(code.index('resolution_percentage'), code.index('LUXOS: rendering'))
 
 
 @unittest.skipUnless(user_systemd(), 'needs a systemd user session')
@@ -169,6 +186,14 @@ class Endings(unittest.TestCase):
         self.assertEqual((result['frames_rendered'], result['files_saved'], result['device']), (3, 3, 'OPTIX'))
         self.assertEqual(result['model'], 'back')
         self.given_back(30)
+
+    def test_a_look_on_the_card(self):
+        self.behave('ok')
+        with mock.patch.object(renders, 'PREVIEWS', os.path.join(self.place, 'previews')):
+            result = renders.look_on_gpu(self.file, frame=2, size_percent=40)
+        self.assertEqual((result['result'], result['image'], result['model']), ('done', '/tmp/out/0003.png', 'back'))
+        self.assertTrue(os.path.isdir(os.path.join(self.place, 'previews')))
+        self.given_back(15)
 
     def test_blender_fails(self):
         self.behave('crash')

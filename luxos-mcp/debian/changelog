@@ -1,3 +1,13 @@
+luxos-mcp (2.2.4) noble; urgency=medium
+
+  * look_on_gpu: a picture of one frame of a saved Blender file with its real
+    materials and lighting, rendered on the graphics card the same way as
+    render_on_gpu (the model leaves the card and comes back by itself), at a
+    share of the file's size, into ~/Blender/previews. For when look can only
+    draw solid shading because the model holds the card.
+
+ -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 17:30:00 -0500
+
 luxos-mcp (2.2.3) noble; urgency=medium
 
   * render_on_gpu: Crane renders a saved Blender file on the graphics card. The

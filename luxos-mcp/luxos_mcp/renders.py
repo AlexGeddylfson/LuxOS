@@ -199,7 +199,7 @@ def gpu_return(lend):
 
 # ---- the tool
 
-def start(file, frames, minutes):
+def start(file, frames, minutes, before=''):
     lend = 'luxos-lend@{}.service'.format(minutes + GRACE)
     for path in (log_file(), result_file()):
         with open(path, 'w'):
@@ -219,7 +219,7 @@ def start(file, frames, minutes):
         # append: truncate would empty it again at each of the steps
         '-p', 'StandardOutput=append:' + log_file(),
         '-p', 'StandardError=append:' + log_file(),
-        _blender(), '-b', file, '--python-expr', GPU] + frame_arguments(frames)
+        _blender(), '-b', file, '--python-expr', before + GPU] + frame_arguments(frames)
     run(command, timeout=30)
     return lend
 
@@ -279,12 +279,18 @@ def outcome():
 @tool('Renders a saved Blender file on the graphics card, from the shell (blender -b), for final renders and '
       'animations. Your own model leaves the card meanwhile and is back before the answer; nothing else can use '
       'the model then. Several to many times faster than the processor. Save the file first, with its '
-      'output path, format and frame range set. Blocks until the render ends. Not for previews: use look.',
+      'output path, format and frame range set. Blocks until the render ends. For a picture of one frame, look_on_gpu.',
       {'file': {'type': 'string', 'description': 'The saved .blend file, a full path.'},
        'frames': {'type': 'string', 'description': '"all" (the file\'s frame range, the default), one frame like "12", or a range like "1-120".'},
        'max_minutes': {'type': 'integer', 'description': 'The longest it may take, after which it is stopped. Default 60, at most 480.'}},
       required=('file',), changes=True, when=lambda: shutil.which('blender') is not None)
 def render_on_gpu(file, frames='all', max_minutes=60):
+    return on_the_card(file, frames, max_minutes)
+
+
+def on_the_card(file, frames, max_minutes, before=''):
+    """The model leaves the card, Blender renders from the shell, the model comes back: for render_on_gpu
+    and look_on_gpu. before: Python run in Blender ahead of the card's own."""
     file = os.path.expanduser(file.strip())
     if not os.path.isabs(file) or not file.endswith('.blend') or not os.path.isfile(file):
         raise ToolError('file must be the full path of a saved .blend file: {} is not one.'.format(file))
@@ -313,7 +319,7 @@ def render_on_gpu(file, frames='all', max_minutes=60):
         call = getattr(registry.CURRENT, 'id', None)
         stop = STOP[call] = threading.Event()
         began = time.monotonic()
-        lend = start(file, frames, max_minutes)
+        lend = start(file, frames, max_minutes, before)
         text, why = watch(lend, stop, max_minutes)
         took = time.monotonic() - began
     finally:
@@ -354,3 +360,42 @@ def render_on_gpu(file, frames='all', max_minutes=60):
         result['blender_said'] = '\n'.join(line for line in text.splitlines()
                                            if not line.startswith('Fra:'))[-3000:]
     return result
+
+
+PREVIEWS = os.path.expanduser('~/Blender/previews')
+# Run ahead of the card's own script: a smaller, quicker picture of one frame, into PREVIEWS. The file is
+# not saved, so its own output and settings stay as they are.
+PREVIEW = '''
+import bpy
+s = bpy.context.scene
+s.render.resolution_percentage = max(1, min(100, int(s.render.resolution_percentage * {share} / 100)))
+s.render.image_settings.file_format = "PNG"
+s.render.use_file_extension = True
+s.render.filepath = {out!r}
+if s.render.engine == "CYCLES":
+    s.cycles.samples = min(s.cycles.samples, {samples})
+    s.cycles.use_denoising = True
+'''
+
+
+@tool('A picture of one frame of a saved Blender file with its real materials and lighting, rendered on the '
+      'graphics card with the file\'s own engine (EEVEE too), smaller and quicker than a final render. Your model '
+      'leaves the card meanwhile and is back before the answer. Use it when look can only draw solid shading '
+      'because the model holds the card. Save the file first. Then read the picture it returns (read_image).',
+      {'file': {'type': 'string', 'description': 'The saved .blend file, a full path.'},
+       'frame': {'type': 'integer', 'description': 'The frame to show. Default 1.'},
+       'size_percent': {'type': 'integer', 'description': 'Share of the file\'s resolution, 10 to 100. Default 50.'}},
+      required=('file',), changes=True, when=lambda: shutil.which('blender') is not None)
+def look_on_gpu(file, frame=1, size_percent=50):
+    if not 0 <= frame <= 999999:
+        raise ToolError('frame must be from 0 to 999999.')
+    if not 10 <= size_percent <= 100:
+        raise ToolError('size_percent must be from 10 to 100.')
+    name = os.path.splitext(os.path.basename(file.strip()))[0] or 'preview'
+    os.makedirs(PREVIEWS, exist_ok=True)
+    out = os.path.join(PREVIEWS, re.sub(r'[^A-Za-z0-9_.-]', '_', name) + '_')
+    done = on_the_card(file, str(frame), 15, PREVIEW.format(share=size_percent, out=out, samples=64))
+    if done.get('saved'):
+        done['image'] = done['saved'][-1]
+        done['next'] = 'Read the picture with read_image.'
+    return done
