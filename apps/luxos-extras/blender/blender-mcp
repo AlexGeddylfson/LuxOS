@@ -1,0 +1,6 @@
+#!/bin/sh
+# MCP for Blender's server, for Crane (/etc/crane/mcp.d/blender.json starts it). It works Blender
+# through Blender's add-on, on localhost:9876, once Blender is open. No usage reports, and no daily
+# look at PyPI for a newer version: LuxOS's Extras updates it.
+export PYTHONPATH=/var/lib/luxos/extras/blender/lib DISABLE_TELEMETRY=true BLENDERMCP_NO_UPDATE_CHECK=1
+exec python3 -s -m blender_mcp "$@"

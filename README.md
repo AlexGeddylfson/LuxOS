@@ -113,7 +113,7 @@ Webcast, Starship, Mars, Blueprint and Starlink. Everything is in `apps/luxos-lo
 | `gh` | Its maker's package, listed in `apps/prebuilt/deb` | |
 | Pinta, Signed | `apps/pinta` (2.1, the last for GTK 3), `apps/signed` | |
 | YouTube, Google Photos, Messages, Maps, X | `apps/luxos-webapps` | |
-| Extras. Recommended: an AI model, Discord, Proton-GE, coding agents and terminal tools, VS Code, OBS, Kdenlive, Obsidian. Optional: ComfyUI, GPU unlock (RTX 30 cards), Flutter, Ghidra, .NET, Android tools, Docker, virtual machines and others | `apps/luxos-extras`; `extras.ini` is the list, with the addresses and hashes | all of them: they're chosen in the installer or the app Extras, and downloaded once LuxOS runs |
+| Extras. Recommended: an AI model, Discord, Proton-GE, coding agents and terminal tools, VS Code, OBS, Kdenlive, Obsidian. Optional: ComfyUI, Blender (which Crane can work in), GPU unlock (RTX 30 cards), Flutter, Ghidra, .NET, Android tools, Docker, virtual machines and others | `apps/luxos-extras`; `extras.ini` is the list, with the addresses and hashes | all of them: they're chosen in the installer or the app Extras, and downloaded once LuxOS runs |
 | Updates, snapshots (`luxos-snapshot`), the firewall | `apps/luxos-safety`: LuxOS's own updates, security updates that install themselves, a snapshot before updates with Timeshift, and ufw | |
 | AI models, Steam games and ComfyUI on other drives (`luxos-drives`) | `apps/luxos-extras`, and the installer's page Extras: used where they are | |
 | Pictures from Crane | `luxos-mcp/luxos_mcp/pictures.py`, only for LuxOS's own Crane: its model makes room for ComfyUI and comes back | |

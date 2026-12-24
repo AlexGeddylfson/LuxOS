@@ -44,6 +44,10 @@ LINKS = {
     'moonlight': {'/usr/local/bin/moonlight': 'moonlight/moonlight',
                   '/usr/local/share/applications/com.moonlight_stream.Moonlight.desktop': 'moonlight/com.moonlight_stream.Moonlight.desktop'},
     'android': {'/usr/local/bin/luxos-android': 'android/luxos-android'},
+    'blender': {'/usr/local/bin/blender': PLACE + '/blender/blender/blender',
+                '/usr/local/share/applications/blender.desktop': 'blender/blender.desktop',
+                '/usr/local/share/icons/hicolor/scalable/apps/blender.svg': PLACE + '/blender/blender/blender.svg',
+                '/usr/local/share/icons/hicolor/symbolic/apps/blender-symbolic.svg': PLACE + '/blender/blender/blender-symbolic.svg'},
     # These are links to what was unpacked.
     'proton-ge': {'/usr/share/steam/compatibilitytools.d/GE-Proton': PLACE + '/proton-ge/proton-ge'},
     'coding-agents': {'/usr/local/share/applications/org.neovim.nvim.desktop': PLACE + '/coding-agents/coding-agents/nvim/share/applications/org.neovim.nvim.desktop',

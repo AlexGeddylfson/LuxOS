@@ -1,0 +1,20 @@
+#!/bin/sh
+# Blender, for luxos-extras (as root), once Blender is unpacked and its libraries are in place:
+#   build DOWNLOADS   puts MCP for Blender's add-on into Blender, and tells Crane about its server
+#   build --off       when it is removed: Crane stops starting the server
+set -eu
+PLACE=/var/lib/luxos/extras/blender
+SHARE=/usr/share/luxos/extras/blender
+DROPIN=/etc/crane/mcp.d/blender.json
+if [ "${1:-}" = --off ]; then
+    rm -f "$DROPIN"
+    exit 0
+fi
+scripts=$(ls -d "$PLACE"/blender/[0-9]*.[0-9]*/scripts 2>/dev/null | tail -1)
+[ -n "$scripts" ] || { echo "No Blender in $PLACE/blender" >&2; exit 1; }
+# Among Blender's own add-ons, so it's there for everybody; luxos_blender_mcp switches it on.
+install -Dm644 "$PLACE/lib/blender_mcp/bundled/addon.py" "$scripts/addons_core/blender_mcp.py"
+install -Dm644 "$SHARE/luxos_blender_mcp.py" "$scripts/startup/luxos_blender_mcp.py"
+mkdir -p "$(dirname "$DROPIN")"
+printf '{"blender": {"command": "%s/blender-mcp"}}\n' "$SHARE" > "$DROPIN.new"
+mv "$DROPIN.new" "$DROPIN"

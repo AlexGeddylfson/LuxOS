@@ -55,6 +55,8 @@ crane-server (localhost:8888, or another computer's)  ←→  crane-app --servic
   included (with `dotool`). Programs talk to it over its socket.
 - `luxos-crane`: the bar (Super+C, and the panel's button), the corner that shows what Crane is
   doing while it works, and `ask` for the terminal.
+- MCP servers for Crane: `/etc/crane/config.json` lists LuxOS's own; packages and Extras add theirs
+  in `/etc/crane/mcp.d/` (Blender's, for example). Crane's service starts them on this computer.
 - `luxos-mcp` lets agents manage the system within the limits in `luxos-mcp/files/`, switches
   between AI mode and gaming mode, and lends the model's graphics memory to ComfyUI.
 
