@@ -8,6 +8,10 @@ luxos-extras (1.3) noble; urgency=medium
     /etc/crane/mcp.d/blender.json. No usage reports and no updates from GitHub.
     Blender's output can't break it: a write into a pipe that was closed goes
     to /dev/null instead of stopping the add-on's command loop.
+    Crane is told how Blender is on LuxOS: open it with open_app when it isn't
+    connected, never install the add-on, render long work from the shell. The
+    server knows where Blender's own copy of the add-on is, and stops saying to
+    install one; a copy in the person's folder that is the same file is removed.
   * An extra can be offered only for some graphics cards ("cards"), and built
     by a script of its own ("build").
 

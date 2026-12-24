@@ -46,6 +46,20 @@ for _name in ('stdout', 'stderr'):
         setattr(sys, _name, _Steady(getattr(sys, _name)))
 
 
+def _no_stale_copy():
+    """A copy of the add-on in the person's own add-ons folder (`install-addon` puts one there) comes
+    before Blender's, and would keep its version when Extras updates Blender's. One that is the same
+    file goes; one that differs is somebody's own, and stays."""
+    import filecmp
+    try:
+        own = os.path.join(bpy.utils.user_resource('SCRIPTS', path='addons'), 'blender_mcp.py')
+        core = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'addons_core', 'blender_mcp.py')
+        if os.path.isfile(own) and os.path.isfile(core) and filecmp.cmp(own, core, shallow=False):
+            os.remove(own)
+    except Exception as problem:  # Blender carries on
+        print('LuxOS: could not look at the MCP add-on copy:', problem)
+
+
 def _first_time():
     if os.path.exists(MARK):
         return None
@@ -61,6 +75,7 @@ def _first_time():
 
 
 def register():
+    _no_stale_copy()
     if not bpy.app.background:
         bpy.app.timers.register(_first_time, first_interval=1.0)
 

@@ -3,4 +3,9 @@
 # through Blender's add-on, on localhost:9876, once Blender is open. No usage reports, and no daily
 # look at PyPI for a newer version: LuxOS's Extras updates it.
 export PYTHONPATH=/var/lib/luxos/extras/blender/lib DISABLE_TELEMETRY=true BLENDERMCP_NO_UPDATE_CHECK=1
+# The add-on is among Blender's own: without this, the server reports it missing and says to install
+# a copy into the person's Blender folder, which would then shadow Extras' updates.
+for core in /var/lib/luxos/extras/blender/blender/[0-9]*.[0-9]*/scripts/addons_core; do
+    [ -f "$core/blender_mcp.py" ] && export BLENDERMCP_ADDONS_DIR="$core"
+done
 exec python3 -s -m blender_mcp "$@"

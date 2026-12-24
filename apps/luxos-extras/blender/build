@@ -16,5 +16,7 @@ scripts=$(ls -d "$PLACE"/blender/[0-9]*.[0-9]*/scripts 2>/dev/null | tail -1)
 install -Dm644 "$PLACE/lib/blender_mcp/bundled/addon.py" "$scripts/addons_core/blender_mcp.py"
 install -Dm644 "$SHARE/luxos_blender_mcp.py" "$scripts/startup/luxos_blender_mcp.py"
 mkdir -p "$(dirname "$DROPIN")"
-printf '{"blender": {"command": "%s/blender-mcp"}}\n' "$SHARE" > "$DROPIN.new"
+# With what Crane should know about Blender on LuxOS, added to the server's own instructions.
+python3 -I -c 'import json, sys; json.dump({"blender": {"command": sys.argv[1] + "/blender-mcp",
+    "instructions": open(sys.argv[1] + "/crane-instructions.txt").read().strip()}}, sys.stdout, indent=1)' "$SHARE" > "$DROPIN.new"
 mv "$DROPIN.new" "$DROPIN"
