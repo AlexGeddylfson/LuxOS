@@ -107,6 +107,39 @@ def _first_time():
     return None
 
 
+KEEP_EVERY = 120   # seconds
+KEPT = os.path.expanduser('~/Blender/recovery')
+_changed = [False]
+
+
+@bpy.app.handlers.persistent
+def _note_a_change(*_):
+    # Code run through the MCP edits bpy.data directly, which does not always mark the file unsaved.
+    _changed[0] = True
+
+
+@bpy.app.handlers.persistent
+def _nothing_new(*_):
+    _changed[0] = False
+
+
+def _keep_a_copy():
+    """Every two minutes, when something changed since the last copy or save, a copy of the open file goes to
+    ~/Blender/recovery (one per file name; 'untitled' for a file never saved). The copy leaves the
+    file being edited as it was: same name, still unsaved. Blender's own autosave goes to /tmp,
+    which a restart empties, so after a crash this is what is left of the work."""
+    try:
+        if (_changed[0] or bpy.data.is_dirty) and bpy.data.objects:
+            name = os.path.splitext(os.path.basename(bpy.data.filepath))[0] or 'untitled'
+            os.makedirs(KEPT, exist_ok=True)
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(KEPT, name + '.blend'), copy=True,
+                                        check_existing=False)
+            _changed[0] = False
+    except Exception as problem:   # a timer that raises is never run again
+        print('LuxOS: could not keep a copy of the work:', problem)
+    return KEEP_EVERY
+
+
 def register():
     _no_stale_copy()
     # At the start (the Cycles add-on is loaded by then), and for every file opened, in renders from
@@ -118,6 +151,10 @@ def register():
         bpy.app.handlers.render_init.append(_cpu_while_the_model_runs)
     if not bpy.app.background:
         bpy.app.timers.register(_first_time, first_interval=1.0)
+        bpy.app.handlers.depsgraph_update_post.append(_note_a_change)
+        bpy.app.handlers.save_post.append(_nothing_new)
+        bpy.app.handlers.load_post.append(_nothing_new)
+        bpy.app.timers.register(_keep_a_copy, first_interval=KEEP_EVERY, persistent=True)
 
 
 def unregister():
