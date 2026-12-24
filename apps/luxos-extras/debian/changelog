@@ -12,6 +12,9 @@ luxos-extras (1.3) noble; urgency=medium
     connected, never install the add-on, render long work from the shell. The
     server knows where Blender's own copy of the add-on is, and stops saying to
     install one; a copy in the person's folder that is the same file is removed.
+    While the AI model is loaded, Cycles renders on the processor: a GPU render
+    beside the model ran the graphics card out of memory and froze the
+    computer. Crane is told to render with Cycles and never EEVEE.
   * An extra can be offered only for some graphics cards ("cards"), and built
     by a script of its own ("build").
 

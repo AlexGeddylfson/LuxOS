@@ -60,6 +60,39 @@ def _no_stale_copy():
         print('LuxOS: could not look at the MCP add-on copy:', problem)
 
 
+def _model_on_gpu():
+    """Whether LuxOS's AI model has the graphics card (AI mode; Gaming mode unloads it)."""
+    import json
+    try:
+        with open('/run/luxos/mode.json') as file:
+            return json.load(file).get('mode') != 'gaming'
+    except (OSError, ValueError, AttributeError):
+        return os.path.exists('/etc/luxos/model.conf')
+
+
+@bpy.app.handlers.persistent
+def _cpu_while_the_model_runs(*_):
+    """The AI model fills most of the graphics card. A GPU render beside it ran the card out of memory
+    and froze the computer, so while the model is loaded Cycles renders on the processor: with no
+    compute device, Blender has no GPU to pick, whatever a file asks for. EEVEE always uses the card,
+    so Crane is told to render with Cycles."""
+    if not _model_on_gpu():
+        return None
+    try:   # the Cycles add-on may not be loaded yet when the first file opens
+        prefs = bpy.context.preferences.addons['cycles'].preferences
+        if prefs.compute_device_type != 'NONE':
+            prefs.compute_device_type = 'NONE'
+    except (KeyError, AttributeError, TypeError):
+        pass
+    for scene in bpy.data.scenes:
+        try:
+            if scene.cycles.device != 'CPU':
+                scene.cycles.device = 'CPU'
+        except (AttributeError, TypeError):
+            pass
+    return None
+
+
 def _first_time():
     if os.path.exists(MARK):
         return None
@@ -76,6 +109,13 @@ def _first_time():
 
 def register():
     _no_stale_copy()
+    # At the start (the Cycles add-on is loaded by then), and for every file opened, in renders from
+    # the shell (blender -b) too.
+    bpy.app.timers.register(_cpu_while_the_model_runs, first_interval=0.5)
+    if _cpu_while_the_model_runs not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_cpu_while_the_model_runs)
+    if _cpu_while_the_model_runs not in bpy.app.handlers.render_init:
+        bpy.app.handlers.render_init.append(_cpu_while_the_model_runs)
     if not bpy.app.background:
         bpy.app.timers.register(_first_time, first_interval=1.0)
 
