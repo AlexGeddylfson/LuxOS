@@ -301,6 +301,11 @@ pub fn configure<D: InstallerDiskOps, P: AsRef<Path>, S: AsRef<str>, F: FnMut(i3
             if useradd.is_ok() && Path::new("/run/luxos/autologin-wanted").exists() {
                 if let Err(why) = chroot.autologin(&user.username) {
                     warn!("could not turn on logging in by itself: {}", why);
+                } else if Path::new("/run/luxos/keyring-open-wanted").exists() {
+                    // "Open saved passwords without asking": a login keyring with no password.
+                    if let Err(why) = chroot.keyring_open(&user.username) {
+                        warn!("could not open saved passwords without asking: {}", why);
+                    }
                 }
             }
         }

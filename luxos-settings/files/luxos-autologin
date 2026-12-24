@@ -4,8 +4,12 @@
 #   luxos-autologin on PERSON    log PERSON in at each start
 #   luxos-autologin off          ask for the password again
 #   luxos-autologin              say which it is
+#   luxos-autologin keyring-open PERSON   PERSON's saved passwords open without asking (unencrypted)
 # COSMIC's login screen is greetd; it logs in once by itself from [initial_session], and shows
 # the login screen again after logging out. cosmic-greeter's own file is left as it is.
+# Logged in by itself, nobody types the password that unlocks the login keyring, so the first program
+# after each start that needs a saved password asks for it. keyring-open gives a new account a login
+# keyring with no password instead: no question, but what is saved in it is unencrypted on the disk.
 set -eu
 CONF=/etc/greetd/luxos-autologin.toml
 DROPIN=/etc/systemd/system/cosmic-greeter.service.d/luxos-autologin.conf
@@ -44,6 +48,35 @@ off)
     systemctl daemon-reload 2>/dev/null || true
     echo "The password is asked for again from the next start."
     ;;
+keyring-open)
+    person=${2:?"say who: luxos-autologin keyring-open PERSON"}
+    id -u "$person" >/dev/null 2>&1 || { echo "There is nobody called $person here." >&2; exit 1; }
+    [ "$(id -u)" = 0 ] || [ "$(id -un)" = "$person" ] || exec pkexec "$0" "$@"
+    home=$(getent passwd "$person" | cut -d: -f6)
+    keyrings="$home/.local/share/keyrings"
+    if [ -e "$keyrings/login.keyring" ]; then
+        if [ "$(head -c 9 "$keyrings/login.keyring")" = "[keyring]" ]; then
+            echo "$person's saved passwords open without asking already."
+            exit 0
+        fi
+        # Its password is needed to change it: Passwords and Keys does that.
+        echo "$person has a login keyring with a password already. To open it without asking, open" >&2
+        echo "Passwords and Keys, right-click Login, Change Password, and leave the new one blank." >&2
+        exit 1
+    fi
+    group=$(id -gn "$person")
+    for dir in "$home/.local" "$home/.local/share" "$keyrings"; do
+        [ -d "$dir" ] || { mkdir "$dir"; chown "$person:$group" "$dir"; }
+    done
+    chmod 700 "$keyrings"
+    # gnome-keyring's own unencrypted form, as it writes a keyring whose password is blank.
+    printf '[keyring]\ndisplay-name=Login\nctime=%s\nmtime=0\nlock-on-idle=false\nlock-after=false\n' "$(date +%s)" \
+        > "$keyrings/login.keyring"
+    [ -e "$keyrings/default" ] || printf 'login' > "$keyrings/default"
+    chown "$person:$group" "$keyrings/login.keyring" "$keyrings/default"
+    chmod 600 "$keyrings/login.keyring" "$keyrings/default"
+    echo "$person's saved passwords open without asking from the next login (kept unencrypted)."
+    ;;
 "")
     if [ -f "$DROPIN" ] && [ -f "$CONF" ]; then
         echo "On: $(sed -n 's/^user = "\(.*\)"$/\1/p' "$CONF" | tail -1) is logged in by itself at each start."
@@ -52,7 +85,7 @@ off)
     fi
     ;;
 *)
-    sed -n '2,8s/^# \{0,1\}//p' "$0"
+    sed -n '2,9s/^# \{0,1\}//p' "$0"
     exit 2
     ;;
 esac

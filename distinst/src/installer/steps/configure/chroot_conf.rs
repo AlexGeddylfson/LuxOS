@@ -264,6 +264,13 @@ impl<'a> ChrootConfigurator<'a> {
         Ok(())
     }
 
+    /// "Open saved passwords without asking", beside logging in by itself: luxos-autologin gives the
+    /// new account a login keyring with no password (unencrypted), so nothing asks for it at each start.
+    pub fn keyring_open(&self, user: &str) -> io::Result<()> {
+        info!("{}'s saved passwords open without asking", user);
+        self.chroot.command("luxos-autologin", &["keyring-open", user]).run()
+    }
+
     /// Disable the nvidia fallback service.
     /// "Log in by itself when it starts": luxos-autologin, from luxos-settings, sets up greetd.
     pub fn autologin(&self, user: &str) -> io::Result<()> {

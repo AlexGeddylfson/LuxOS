@@ -10,11 +10,14 @@ public class UserView : AbstractInstallerView {
     private Gtk.LevelBar pw_levelbar;
     private Gtk.CheckButton ssh;
     private Gtk.CheckButton autologin;
+    private Gtk.CheckButton keyring_open;
 
     /** For distinst: it installs SSH, and luxos-firewall lets this network reach it. */
     private const string SSH_WANTED = "/run/luxos/ssh-wanted";
     /** For distinst: it runs luxos-autologin for this account. */
     private const string AUTOLOGIN_WANTED = "/run/luxos/autologin-wanted";
+    /** For distinst: it runs luxos-autologin keyring-open for this account. */
+    private const string KEYRING_OPEN_WANTED = "/run/luxos/keyring-open-wanted";
 
     public Gtk.Stack stack;
     public Gtk.Container password_section;
@@ -89,6 +92,19 @@ public class UserView : AbstractInstallerView {
         autologin.add (autologin_text);
         password_section.add (autologin);
 
+        // Logged in by itself, nobody types the password that unlocks saved passwords (the keyring).
+        keyring_open = new Gtk.CheckButton () { margin_start = 24, sensitive = false };
+        var keyring_text = new Gtk.Label (null) { max_width_chars = 40, wrap = true, xalign = 0 };
+        keyring_text.set_markup (_("<b>Open saved passwords without asking</b>\n<small>Without this, the first program after each start that needs a saved password (Wi-Fi, an app's login) asks for yours. With it, nothing asks, but saved passwords are kept unencrypted: anyone who can read this drive can read them.</small>"));
+        keyring_open.add (keyring_text);
+        password_section.add (keyring_open);
+        autologin.toggled.connect (() => {
+            keyring_open.sensitive = autologin.active;
+            if (!autologin.active) {
+                keyring_open.active = false;
+            }
+        });
+
         user_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 3) { valign = Gtk.Align.CENTER };
         user_section.add (user_icon);
         user_section.add (username);
@@ -125,6 +141,7 @@ public class UserView : AbstractInstallerView {
             config.profile_icon = user_icon.icon_path;
             save_ssh ();
             save_choice (AUTOLOGIN_WANTED, autologin.active);
+            save_choice (KEYRING_OPEN_WANTED, autologin.active && keyring_open.active);
             next_step ();
         });
 

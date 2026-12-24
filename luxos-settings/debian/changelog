@@ -4,6 +4,9 @@ luxos-settings (1.9) noble; urgency=medium
     a computer restarted from far away comes back with everything running.
   * The HiDPI daemon and NVIDIA's settings loader don't start with COSMIC:
     they can't work there, and failed at each login.
+  * luxos-autologin keyring-open PERSON: a new account's login keyring has no
+    password, so logging in by itself doesn't end in a question for it at each
+    start. Saved passwords are then unencrypted on the disk.
 
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:08:49 -0500
 
