@@ -23,12 +23,14 @@ luxos-extras (1.3) noble; urgency=medium
     comes back when the model is off it.
   * An extra can be offered only for some graphics cards ("cards"), and built
     by a script of its own ("build").
-  * Blender keeps off the graphics card while the AI model holds it: Blender's
-    look draws material shading, and a quick render with EEVEE, as solid (and
-    says so: luxos-mcp's look_on_gpu shows the real thing); scenes set to EEVEE
-    render with Cycles on the processor until the card is free, and get their
-    engine back then; views on the screen in material preview go to solid.
-    Material shading beside the model hung the driver twice.
+  * Blender runs on the processor only while the AI model holds the graphics
+    card: /usr/local/bin/blender is blender-run, which starts every Blender
+    (the person's, Crane's, renders from the shell) on Mesa's software drivers
+    with no CUDA card then, so it never opens NVIDIA's driver. Slower, but a
+    full card hung the driver and the computer twice. It gets the card when the
+    model is off it (render_on_gpu, look_on_gpu, gaming mode). A Blender on the
+    card anyway also has EEVEE switched to Cycles and material previews to
+    solid, and look draws those as solid, saying so.
  -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:05:06 -0500
 
 luxos-extras (1.2) noble; urgency=medium

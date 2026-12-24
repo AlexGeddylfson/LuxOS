@@ -1,0 +1,28 @@
+#!/bin/sh
+# Blender, as LuxOS starts it (/usr/local/bin/blender): every Blender, opened by the person, by Crane, or
+# rendering from the shell. While LuxOS's AI model holds the graphics card, Blender runs on the
+# processor only: Mesa's software drivers draw (Vulkan's lavapipe, OpenGL's llvmpipe), and Cycles sees
+# no CUDA card. It never opens NVIDIA's driver then, so nothing it does can fill the card: a full card
+# hangs the driver, the model and the computer with it. Slower, never stuck. The card is Blender's when
+# the model is off it: lent (render_on_gpu, look_on_gpu), or in gaming mode.
+REAL=/var/lib/luxos/extras/blender/blender/blender
+
+model_on_gpu() {
+    [ -e /run/luxos/lent ] && return 1
+    if [ -r /run/luxos/mode.json ]; then
+        ! grep -q '"mode": *"gaming"' /run/luxos/mode.json
+    else
+        [ -e /etc/luxos/model.conf ]
+    fi
+}
+
+if model_on_gpu; then
+    export LUXOS_BLENDER_SOFTWARE=1
+    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+    export __GLX_VENDOR_LIBRARY_NAME=mesa __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+    export CUDA_VISIBLE_DEVICES=
+else
+    unset LUXOS_BLENDER_SOFTWARE
+fi
+exec "$REAL" "$@"

@@ -44,7 +44,7 @@ LINKS = {
     'moonlight': {'/usr/local/bin/moonlight': 'moonlight/moonlight',
                   '/usr/local/share/applications/com.moonlight_stream.Moonlight.desktop': 'moonlight/com.moonlight_stream.Moonlight.desktop'},
     'android': {'/usr/local/bin/luxos-android': 'android/luxos-android'},
-    'blender': {'/usr/local/bin/blender': PLACE + '/blender/blender/blender',
+    'blender': {'/usr/local/bin/blender': 'blender/blender-run',    # on the processor while the model holds the card
                 '/usr/local/share/applications/blender.desktop': 'blender/blender.desktop',
                 '/usr/local/share/icons/hicolor/scalable/apps/blender.svg': PLACE + '/blender/blender/blender.svg',
                 '/usr/local/share/icons/hicolor/symbolic/apps/blender-symbolic.svg': PLACE + '/blender/blender/blender-symbolic.svg'},

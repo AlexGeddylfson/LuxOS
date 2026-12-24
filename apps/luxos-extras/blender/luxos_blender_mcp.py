@@ -116,12 +116,20 @@ def _cpu_while_the_model_runs(*_):
 ENGINE_WAS = 'luxos_engine'      # a scene's own engine, kept in the file while EEVEE is off
 
 
+def _drawing_on_the_card():
+    """Whether Blender draws (viewport, EEVEE) on the card the model holds. LuxOS's blender launcher
+    starts it on Mesa's software drivers then (LUXOS_BLENDER_SOFTWARE), which use no graphics memory:
+    EEVEE and material previews are only slow there. A Blender started while the card was free (a game,
+    a render) is on the card, and the model may come back meanwhile."""
+    return os.environ.get('LUXOS_BLENDER_SOFTWARE') != '1' and _model_on_gpu()
+
+
 def _no_eevee_while_the_model_runs():
     """EEVEE draws and renders only on the graphics card. While the model holds it, a scene set to EEVEE
     renders with Cycles (on the processor), in renders from the shell too, and gets its own engine back
     once the card is free: in render_on_gpu's Blender, after a game, when the model is gone. The engine
     it had is kept in the file, so a file saved meanwhile still renders with it on the card."""
-    on = _model_on_gpu()
+    on = _drawing_on_the_card()
     for scene in bpy.data.scenes:
         try:
             render = scene.render

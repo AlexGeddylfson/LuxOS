@@ -1,10 +1,12 @@
 """Blender's MCP server, with LuxOS's rule for the graphics card.
 
-LuxOS's AI model fills most of the card. Blender's look draws "material" shading with EEVEE, on the
-card, and a quick "rendered" look uses the scene's engine: on a city of 1,900 objects that ran the
-card out of memory and hung the driver (and the model with it). So while the model holds the card,
-look draws those as solid shading instead, and says so; luxos-mcp's look_on_gpu gives the full view,
-with the model away meanwhile. Blender itself also keeps EEVEE off then (luxos_blender_mcp.py)."""
+LuxOS's AI model fills most of the card. Blender's look draws "material" shading with EEVEE, and a
+quick "rendered" look uses the scene's engine: on a city of 1,900 objects that ran the card out of
+memory and hung the driver, and the model with it. While the model holds the card, LuxOS's launcher
+starts Blender on Mesa's software drivers, where those are only slow. A Blender on the card anyway
+(started while the card was free) gets them drawn as solid shading, with a note saying so;
+luxos-mcp's look_on_gpu gives the full view with the model away. Blender also keeps EEVEE off itself
+then (luxos_blender_mcp.py)."""
 import json
 import os
 import sys
@@ -37,13 +39,18 @@ def guarded(args, engine):
         return args, None
     shading = args.get('shading') or 'rendered'
     if shading == 'material':
-        return {**args, 'shading': 'solid'}, WHY.format(what='material shading')
+        try:
+            software = engine().startswith('SOFTWARE ')
+        except Exception:
+            software = False
+        if not software:
+            return {**args, 'shading': 'solid'}, WHY.format(what='material shading')
     if shading == 'rendered':
         try:
             current = engine()
         except Exception:
             current = 'unknown'
-        if 'CYCLES' not in current:
+        if 'CYCLES' not in current and not current.startswith('SOFTWARE '):
             return {**args, 'shading': 'solid'}, WHY.format(what='a quick render with ' + current)
     return args, None
 
@@ -52,10 +59,14 @@ def install(server, scripts):
     run, caption = server._run_script, server._look_caption
 
     def engine():
-        said = server.get_blender_connection().send_command(
-            'execute_code', {'code': 'import bpy\nprint("ENGINE=" + bpy.context.scene.render.engine)'}, read_only=True)
+        # "SOFTWARE <engine>" when LuxOS's launcher started Blender on Mesa's software drivers: it draws
+        # without the card then, so EEVEE and material shading are only slow, not a danger.
+        said = server.get_blender_connection().send_command('execute_code', {'code': (
+            'import bpy, os\nprint("ENGINE=" + ("SOFTWARE-" if os.environ.get("LUXOS_BLENDER_SOFTWARE") == "1" else "")'
+            ' + bpy.context.scene.render.engine)')}, read_only=True)
         text = said.get('result', '') if isinstance(said, dict) else str(said)
-        return text.rsplit('ENGINE=', 1)[-1].split()[0] if 'ENGINE=' in text else 'unknown'
+        found = text.rsplit('ENGINE=', 1)[-1].split()[0] if 'ENGINE=' in text else 'unknown'
+        return found.replace('SOFTWARE-', 'SOFTWARE ', 1)
 
     def _run_script(script, args):
         note = None
