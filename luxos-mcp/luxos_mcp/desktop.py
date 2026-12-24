@@ -5,6 +5,7 @@ import base64
 import glob
 import os
 import re
+import subprocess
 import tempfile
 
 from .history import write
@@ -235,6 +236,21 @@ def _bring_forward(app, path):
         return None
 
 
+def _launch(app):
+    """Starts an app the way the menu would. The app inherits gtk-launch's output, so that goes to
+    /dev/null and not to pipes: waiting for pipes would wait for the app to quit, and once they were
+    closed every line the app printed would fail (Blender's MCP add-on stopped running commands)."""
+    try:
+        done = subprocess.run(['gtk-launch', app], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=20, start_new_session=True)
+    except FileNotFoundError:
+        raise ToolError('gtk-launch is not installed.')
+    except subprocess.TimeoutExpired:
+        return  # gtk-launch itself was slow; the app is on its way
+    if done.returncode:
+        raise ToolError('{} would not open (gtk-launch failed with {}).'.format(app, done.returncode))
+
+
 @tool('Opens an app on the desktop. If it is open already, its window is brought forward and gets the '
       'keyboard instead, unless new_window is true.',
       {'app': {'type': 'string', 'description': 'An id from list_apps.'},
@@ -248,7 +264,7 @@ def open_app(app, new_window=False):
         title = _bring_forward(app, path)
         if title:
             return 'It was open already: brought {!r} forward. Keys and typing go to it now.'.format(title)
-    run(['gtk-launch', app], timeout=20)
+    _launch(app)
     return 'Opened.'
 
 

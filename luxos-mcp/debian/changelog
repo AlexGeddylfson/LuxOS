@@ -1,3 +1,12 @@
+luxos-mcp (2.2.2) noble; urgency=medium
+
+  * open_app starts apps with their output going to /dev/null. It used to give
+    them pipes and wait for those to close: every open "took longer than 20
+    seconds", and once the pipes were gone each line an app printed failed, which
+    stopped Blender's MCP add-on from running any more commands.
+
+ -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 21:30:00 -0500
+
 luxos-mcp (2.2.1) noble; urgency=medium
 
   * open_app brings an app that is open already forward, instead of opening

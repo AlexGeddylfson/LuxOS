@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -58,7 +59,7 @@ class Apps(Home):
             with open('{}/{}.desktop'.format(place, app), 'w') as file:
                 file.write('[Desktop Entry]\nName={}\n{}[Desktop Action new]\nStartupWMClass=nope\n'.format(app, extra))
         self.launched, self.focused = [], []
-        for patch in (mock.patch.object(desktop, 'run', lambda command, timeout: self.launched.append(command[1])),
+        for patch in (mock.patch.object(desktop, '_launch', self.launched.append),
                       mock.patch.object(desktop, '_desktop_files', lambda: {
                           n: '{}/{}.desktop'.format(place, n) for n in ('google-chrome', 'steam')}),
                       mock.patch('luxos_mcp.cosmic.activate', lambda wid: self.focused.append(wid))):
@@ -93,6 +94,26 @@ class Apps(Home):
             self.assertEqual(desktop.open_app('google-chrome'), 'Opened.')
         with self.assertRaises(registry.ToolError):
             desktop.open_app('nothing')
+
+
+class Launching(unittest.TestCase):
+    def test_an_app_that_keeps_printing_neither_holds_it_up_nor_breaks(self):
+        place = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ['rm', '-rf', place])
+        seen = os.path.join(place, 'seen')
+        with open(os.path.join(place, 'gtk-launch'), 'w') as file:
+            # Like an app: starts in the background and keeps the output it was given.
+            file.write('#!/bin/sh\nreadlink /proc/$$/fd/2 > {0}\n(sleep 5; echo still here) &\n'.format(seen))
+        os.chmod(os.path.join(place, 'gtk-launch'), 0o755)
+        with mock.patch.dict(os.environ, {'PATH': place + ':' + os.environ['PATH']}):
+            started = time.monotonic()
+            desktop._launch('anything')
+            self.assertLess(time.monotonic() - started, 4)
+        for _ in range(50):
+            if os.path.exists(seen) and open(seen).read():
+                break
+            time.sleep(0.1)
+        self.assertEqual(open(seen).read().strip(), '/dev/null')
 
 
 class Protocol(unittest.TestCase):
