@@ -49,6 +49,7 @@ install -D -m 0644 files/com.luxos.agent.policy "$ROOT/usr/share/polkit-1/action
 install -D -m 0644 files/luxos-gaming-mode.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/luxos-gaming-mode.svg"
 install -D -m 0644 files/luxos-gaming-mode.desktop "$ROOT/usr/share/applications/luxos-gaming-mode.desktop"
 install -D -m 0644 files/luxos-lend.service "$ROOT/usr/lib/systemd/system/luxos-lend.service"
+install -D -m 0644 files/luxos-lend@.service "$ROOT/usr/lib/systemd/system/luxos-lend@.service"
 install -D -m 0644 files/50-luxos-lend.rules "$ROOT/usr/share/polkit-1/rules.d/50-luxos-lend.rules"
 install -D -m 0644 files/mode.conf "$ROOT/etc/luxos/mode.conf"
 install -D -m 0644 files/agent.json "$ROOT/etc/luxos/agent.json"

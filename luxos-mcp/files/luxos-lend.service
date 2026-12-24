@@ -3,7 +3,7 @@ Description=Crane's model makes room on the graphics card for a picture
 # While this runs the main model is unloaded. It comes back when this stops, at the latest after 17 minutes.
 
 [Service]
-ExecStartPre=/usr/lib/luxos/luxos-helper lend take
+ExecStartPre=/usr/lib/luxos/luxos-helper lend take %n
 ExecStart=/usr/bin/sleep 1020
-ExecStopPost=/usr/lib/luxos/luxos-helper lend give
+ExecStopPost=/usr/lib/luxos/luxos-helper lend give %n
 SuccessExitStatus=SIGTERM

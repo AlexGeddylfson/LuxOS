@@ -1,6 +1,8 @@
-// Anybody who uses this computer may have a picture made, as they may switch to gaming mode.
+// Anybody who uses this computer may have a picture made or a render done on the graphics card, as
+// they may switch to gaming mode. luxos-lend@MINUTES.service: for a render, MINUTES long at most.
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("unit") == "luxos-lend.service" &&
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        /^luxos-lend(@[0-9]{1,3})?\.service$/.test(action.lookup("unit") || "") &&
         (action.lookup("verb") == "start" || action.lookup("verb") == "stop")) {
         return polkit.Result.YES;
     }

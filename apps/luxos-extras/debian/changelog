@@ -17,6 +17,10 @@ luxos-extras (1.3) noble; urgency=medium
     computer. Crane is told to render with Cycles and never EEVEE.
     A copy of the work goes to ~/Blender/recovery every two minutes when
     something changed, and Crane is told to save as it builds.
+    Final renders and animations go to luxos-mcp's render_on_gpu, on the
+    graphics card while the model is away; Crane tests one frame first. While
+    the card is lent Blender may use it, and the person's own choice of card
+    comes back when the model is off it.
   * An extra can be offered only for some graphics cards ("cards"), and built
     by a script of its own ("build").
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Crane's model leaves the graphics card for a Blender render, for %i minutes at most
+# luxos-gpu-render (a user unit that luxos-mcp's render_on_gpu starts) starts this before rendering and
+# stops it after, however the render ends. This is the last resort: when the minutes are up, the model
+# comes back even if nothing stopped this. The helper refuses more than 490 minutes.
+
+[Service]
+ExecStartPre=/usr/lib/luxos/luxos-helper lend take %n
+ExecStart=/usr/bin/sleep %im
+ExecStopPost=/usr/lib/luxos/luxos-helper lend give %n
+SuccessExitStatus=SIGTERM

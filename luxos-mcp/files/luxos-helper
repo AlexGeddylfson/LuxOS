@@ -16,7 +16,9 @@ import time
 
 HISTORY = '/var/lib/luxos/history'
 STATE = '/run/luxos/mode.json'
-LENT = '/run/luxos/lent'  # the main model is unloaded, for a picture
+LENT = '/run/luxos/lent'  # the card is lent: the unit it is lent to, and "start" if the model comes back after
+LEND_UNIT = re.compile(r'^luxos-lend(@([0-9]{1,3}))?\.service$')
+LEND_MOST = 490           # minutes: luxos-lend@MINUTES.service, a Blender render's longest and ten more
 MODE_CONFIG = '/etc/luxos/mode.conf'
 LIMIT = 1024 * 1024
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]*[a-z0-9+](:[a-z0-9]+)?$')
@@ -210,9 +212,13 @@ def mode(wanted, by='manual'):
             return now
         if wanted == 'gaming':
             stopped = [name for name in units() if active(name)]
-            if os.path.exists(LENT):  # it comes back after the game instead
+            if os.path.exists(LENT) and not active(holder()):
+                # Lent to something that ended without giving it back: it comes back after the game.
+                if returns():
+                    stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
                 os.remove(LENT)
-                stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
+            # Lent to something still running (a render): that gives it back, and if the game
+            # still runs then, it goes on the list that "ai" brings back.
             new = {'mode': 'gaming', 'by': by, 'stopped': stopped, 'profile': profile()}
             # First, so that they can be brought back if this is interrupted.
             put(STATE, json.dumps(new))
@@ -230,21 +236,53 @@ def mode(wanted, by='manual'):
 
 
 
-def lend(what):
-    """luxos-lend.service: the main model leaves the graphics card for a while, unless a game has it."""
+def holder():
+    """The unit the card is lent to (an empty file is from before there were several)."""
+    return ((read(LENT) or '').split() or ['luxos-lend.service'])[0]
+
+
+def returns():
+    """Whether the model was loaded when the card was lent, and so comes back after."""
+    words = (read(LENT) or '').split()
+    return len(words) < 2 or words[1] == 'start'
+
+
+def lend(what, owner='luxos-lend.service'):
+    """luxos-lend.service and luxos-lend@MINUTES.service: the main model leaves the graphics card for a
+    while, unless a game has it. Their ExecStopPost gives it back however they end, and only the unit
+    it was lent to can: a second one that was refused must not bring it back under the first.
+    luxos-model.service does not start while it is lent (ConditionPathExists=!/run/luxos/lent), so
+    nothing else can load it beside what borrowed the card."""
+    found = LEND_UNIT.match(owner)
+    if not found or found.group(2) and not 1 <= int(found.group(2)) <= LEND_MOST:
+        stop('That is not a lending unit.')
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + '.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        now = json.loads(read(STATE) or '{"mode": "ai"}')
         if what == 'take':
-            if json.loads(read(STATE) or '{"mode": "ai"}')['mode'] == 'gaming':
+            if now['mode'] == 'gaming':
                 stop('The graphics card is in gaming mode.')
-            if active('luxos-model.service'):
-                put(LENT, '')
+            if os.path.exists(LENT) and holder() != owner and active(holder()):
+                stop('The graphics card is lent already, to {}.'.format(holder()))
+            # Lent even if the model isn't loaded, so that nothing loads it meanwhile. A file left by one
+            # that ended without giving back: the model is stopped, and now this one returns it.
+            back = active('luxos-model.service') or (os.path.exists(LENT) and returns())
+            put(LENT, owner + (' start' if back else ' stay'))
+            if back:
                 run(['systemctl', 'stop', '--', 'luxos-model.service'])
         elif what == 'give':
-            if os.path.exists(LENT):
+            if os.path.exists(LENT) and holder() == owner:
+                back = returns()
                 os.remove(LENT)
-                run(['systemctl', 'start', '--no-block', '--', 'luxos-model.service'])
+                if not back:
+                    pass
+                elif now['mode'] == 'gaming':
+                    if 'luxos-model.service' not in now.get('stopped', []):
+                        now['stopped'] = now.get('stopped', []) + ['luxos-model.service']
+                        put(STATE, json.dumps(now))
+                else:
+                    run(['systemctl', 'start', '--no-block', '--', 'luxos-model.service'])
         else:
             stop('Unknown action.')
     return {}

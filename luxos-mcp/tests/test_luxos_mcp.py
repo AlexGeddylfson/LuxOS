@@ -325,6 +325,68 @@ class Helper(unittest.TestCase):
         self.refuses(mode, 'sleep')
 
     @unittest.skipUnless(os.geteuid() == 0, 'needs root')
+    def test_lending(self):
+        """Only the unit the card is lent to gives it back; nothing loads the model meanwhile; a game in
+        the middle is respected both ways."""
+        running = {'luxos-model.service', 'luxos-lend@70.service', 'luxos-lend.service'}
+        self.helper.LENT = os.path.dirname(self.helper.STATE) + '/lent'
+        os.makedirs(os.path.dirname(self.helper.STATE), exist_ok=True)
+
+        def run(command, check=True, **options):
+            if command[1] == 'is-active':
+                return 'active' if command[-1] in running else 'inactive'
+            if command[1] == 'stop':
+                running.difference_update(command[3:])
+            if command[1] == 'start':
+                # luxos-model.service: ConditionPathExists=!/run/luxos/lent
+                running.update(name for name in command[4:] if not (name == 'luxos-model.service' and os.path.exists(self.helper.LENT)))
+            return 'Power Profile: Balanced' if command[0] == 'system76-power' else ''
+        lend, mode, model = self.helper.lend, self.helper.mode, 'luxos-model.service'
+        with mock.patch.object(self.helper, 'run', run):
+            for bad in ('luxos-model.service', 'luxos-lend@491.service', 'luxos-lend@0.service', 'luxos-lend@x.service'):
+                self.refuses(lend, 'take', bad)
+            lend('take', 'luxos-lend@70.service')
+            self.assertNotIn(model, running)
+            self.refuses(lend, 'take', 'luxos-lend.service')       # a picture meanwhile
+            lend('give', 'luxos-lend.service')                       # its ExecStopPost: not its lend
+            self.assertNotIn(model, running)
+            mode('gaming', 'auto')                                   # a game starts mid-render
+            self.assertNotIn(model, json.loads(open(self.helper.STATE).read())['stopped'])
+            lend('give', 'luxos-lend@70.service')                    # the render ends during the game
+            self.assertNotIn(model, running)
+            mode('ai', 'auto')                                       # the game ends
+            self.assertIn(model, running)
+
+            lend('take', 'luxos-lend@70.service')
+            mode('gaming', 'auto')
+            mode('ai', 'auto')                                       # the game ends mid-render
+            self.assertNotIn(model, running)                         # not beside the render
+            lend('give', 'luxos-lend@70.service')
+            self.assertIn(model, running)
+
+            running.discard(model)                                   # not loaded when lent
+            lend('take', 'luxos-lend@70.service')
+            run(['systemctl', 'start', '--no-block', '--', model])   # someone starts it meanwhile
+            self.assertNotIn(model, running)
+            lend('give', 'luxos-lend@70.service')
+            self.assertNotIn(model, running)                         # it stays as it was
+
+            running.add(model)
+            lend('take', 'luxos-lend@70.service')
+            running.discard('luxos-lend@70.service')                 # ended without giving back
+            lend('take', 'luxos-lend.service')                       # the next one takes it over
+            lend('give', 'luxos-lend.service')
+            self.assertIn(model, running)
+            lend('take', 'luxos-lend@70.service')
+            mode('gaming')                                           # stale, then gaming by hand
+            self.assertFalse(os.path.exists(self.helper.LENT))
+            self.refuses(lend, 'take', 'luxos-lend@70.service')      # not in gaming mode
+            self.assertIn(model, mode('ai')['started'])
+            with open(self.helper.LENT, 'w'):                        # from before there were several
+                pass
+            self.assertEqual((self.helper.holder(), self.helper.returns()), ('luxos-lend.service', True))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'needs root')
     def test_write_and_restore(self):
         path = '/etc/luxos-test.conf'
         self.addCleanup(lambda: os.path.exists(path) and os.remove(path))

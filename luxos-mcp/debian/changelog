@@ -1,3 +1,21 @@
+luxos-mcp (2.2.3) noble; urgency=medium
+
+  * render_on_gpu: Crane renders a saved Blender file on the graphics card. The
+    main model leaves the card for the render and comes back by itself before
+    the answer, however the render ends: done, failed, crashed, stuck, out of
+    time, stopped, never started, or nobody left watching. The render is its
+    own user unit (luxos-gpu-render.service) whose last step gives the card
+    back; luxos-lend@MINUTES.service gives it back at the latest ten minutes
+    after the render's own limit. It won't unload a model that is answering
+    someone else, nor work in gaming mode.
+  * Only the unit the card is lent to can give it back, so a second one that
+    was refused can't bring the model back beside the first. The card is lent
+    even when no model is loaded, so that none is loaded meanwhile, and the
+    model comes back only if it was there. A game during a lend no longer ends
+    it early: the model returns after both are over.
+
+ -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 11:16:48 -0500
+
 luxos-mcp (2.2.2) noble; urgency=medium
 
   * open_app starts apps with their output going to /dev/null. It used to give

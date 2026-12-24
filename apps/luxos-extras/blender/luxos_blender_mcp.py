@@ -60,9 +60,15 @@ def _no_stale_copy():
         print('LuxOS: could not look at the MCP add-on copy:', problem)
 
 
+REMEMBERED = os.path.expanduser('~/.config/luxos/blender-compute-device')
+
+
 def _model_on_gpu():
-    """Whether LuxOS's AI model has the graphics card (AI mode; Gaming mode unloads it)."""
+    """Whether LuxOS's AI model has the graphics card: not in gaming mode, which unloads it, nor while
+    it is lent (/run/luxos/lent: a render through luxos-mcp's render_on_gpu, or a picture)."""
     import json
+    if os.path.exists('/run/luxos/lent'):
+        return False
     try:
         with open('/run/luxos/mode.json') as file:
             return json.load(file).get('mode') != 'gaming'
@@ -76,14 +82,28 @@ def _cpu_while_the_model_runs(*_):
     and froze the computer, so while the model is loaded Cycles renders on the processor: with no
     compute device, Blender has no GPU to pick, whatever a file asks for. EEVEE always uses the card,
     so Crane is told to render with Cycles."""
-    if not _model_on_gpu():
-        return None
     try:   # the Cycles add-on may not be loaded yet when the first file opens
         prefs = bpy.context.preferences.addons['cycles'].preferences
-        if prefs.compute_device_type != 'NONE':
-            prefs.compute_device_type = 'NONE'
-    except (KeyError, AttributeError, TypeError):
-        pass
+    except (KeyError, AttributeError):
+        prefs = None
+    if not _model_on_gpu():
+        # The person's own choice of card comes back, as Blender saves its preferences.
+        if prefs is not None and prefs.compute_device_type == 'NONE' and os.path.exists(REMEMBERED):
+            try:
+                with open(REMEMBERED) as file:
+                    prefs.compute_device_type = file.read().strip()
+                os.remove(REMEMBERED)
+            except (OSError, TypeError):
+                pass
+        return None
+    if prefs is not None and prefs.compute_device_type != 'NONE':
+        try:
+            os.makedirs(os.path.dirname(REMEMBERED), exist_ok=True)
+            with open(REMEMBERED, 'w') as file:
+                file.write(prefs.compute_device_type)
+        except OSError:
+            pass
+        prefs.compute_device_type = 'NONE'
     for scene in bpy.data.scenes:
         try:
             if scene.cycles.device != 'CPU':

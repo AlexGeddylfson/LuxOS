@@ -18,13 +18,14 @@ class ToolError(Exception):
     """Something the agent should be told, in words it can act on."""
 
 
-def tool(description, params=None, required=(), changes=False, destructive=False):
+def tool(description, params=None, required=(), changes=False, destructive=False, when=None):
     """Registers a function as a tool. `params` maps names to JSON schemas.
-    `changes` is for tools that change anything at all."""
+    `changes` is for tools that change anything at all. `when`: offered only while it returns true."""
     def add(function):
         TOOLS[function.__name__] = {
             'function': function,
             'changes': changes,
+            'when': when,
             'spec': {
                 'name': function.__name__,
                 'description': description,
@@ -61,7 +62,8 @@ def available():
     rules = settings()
     off = set(rules.get('disabled_tools', []))
     return {name: entry for name, entry in TOOLS.items()
-            if (name in ONLY if ONLY else name != 'generate_image') and name not in off and not (rules.get('read_only') and entry['changes'])}
+            if (name in ONLY if ONLY else name != 'generate_image') and name not in off and not (rules.get('read_only') and entry['changes'])
+            and (entry.get('when') is None or entry['when']())}
 
 
 def check(schema, arguments):

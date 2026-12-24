@@ -4,6 +4,8 @@ Documentation=file:///etc/luxos/model.conf
 After=network.target nvidia-persistenced.service
 # Until a model is imported there is nothing to run.
 ConditionPathExists=/var/lib/luxos/models/.ready
+# Not while the card is lent, for a picture or a render (luxos-lend*.service): it returns when that ends.
+ConditionPathExists=!/run/luxos/lent
 
 [Service]
 User=ollama
