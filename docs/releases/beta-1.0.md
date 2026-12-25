@@ -57,4 +57,4 @@ graphics card in the virtual machine, and installing on a computer that starts t
 - **The first update notice is signed "pop-system-updater".**
 - **No ISO for computers without NVIDIA** in this release.
 
-What comes next: [docs/beta-2-plan.md](https://git.obsrh.life/stephen/LuxOS/src/branch/iso-local-packages/docs/beta-2-plan.md).
+What comes next: [docs/beta-2-plan.md](https://git.obsrh.life/stephen/LuxOS/src/branch/main/docs/beta-2-plan.md).

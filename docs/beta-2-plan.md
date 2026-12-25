@@ -180,8 +180,9 @@ Collected from Beta 1's work. ✱ = found during Beta 1's testing or audit.
 
 ### Release and updates
 
-- **Gitea's default branch.** ✱ It was `rebrand-luxos`, 27 commits behind. Lined up at Beta 1's
-  release; keep it that way: release from one branch.
+- **One branch.** ✱ There were three (`rebrand-luxos`, the default, 27 commits behind;
+  `iso-local-packages`; `luxos-mcp-server`). At Beta 1's release they became one, `main`. Keep it that
+  way: work and release from `main`, and merge short-lived branches back into it.
 - **Test upgrading Beta 1 → Beta 2** through LuxOS's own package repository: see Part 3.
 - **Turn Beta 1's test into a script:** build, boot the ISO in QEMU, install with the options ticked,
   compare package versions with the expected list, take the README pictures. Then every beta gets the
