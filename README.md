@@ -7,7 +7,8 @@ its own, [Oracle](https://git.obsrh.life/stephen/Oracle) for files, and
 [Crane](https://git.obsrh.life/stephen/Crane) as the assistant, with its server and Ollama on the
 computer itself.
 
-> **Status:** running on its first real computer, built from the ISO. Still young: expect rough edges.
+> **Status:** [Beta 1.0](https://git.obsrh.life/stephen/LuxOS/releases/tag/beta-1.0), the first release:
+> the ISO is on that page. Still young: expect rough edges, and see its known issues.
 
 | | |
 | --- | --- |
@@ -17,8 +18,10 @@ computer itself.
 | Super+C asks Crane, from anywhere | The look Blueprint |
 | ![The installer](docs/screenshots/installer.png) | ![Extras](docs/screenshots/extras.png) |
 | The installer | Extras, with the AI models that fit the graphics card |
-| ![Your other drives](docs/screenshots/installer-drives.png) | |
-| The installer finds AI models, Steam games and ComfyUI on other drives | |
+| ![Your other drives](docs/screenshots/installer-drives.png) | ![Crane](docs/screenshots/crane-app.png) |
+| The installer finds AI models, Steam games and ComfyUI on other drives | Crane, the AI that runs on this computer |
+| ![Oracle](docs/screenshots/oracle.png) | |
+| Oracle, the file manager that searches what's inside files | |
 
 The Starship in Blueprint is made from an [illustration by FloraFallenrose](https://commons.wikimedia.org/wiki/File:Starship_Super_Heavy_V3_illustration_(2025-11-21).png),
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so are its two pictures here.
