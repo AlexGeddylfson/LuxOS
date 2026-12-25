@@ -6,6 +6,9 @@ Documentation=https://git.obsrh.life/stephen/Crane
 # Settings of your own, such as LLM_URL.
 EnvironmentFile=-%E/crane/server.env
 Environment=PYTHONDONTWRITEBYTECODE=1
+# Two memory pools instead of one per thread: freed memory goes back sooner, and a server that runs
+# for days stays smaller.
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=/usr/bin/crane-server
 Restart=on-failure
 RestartSec=5
