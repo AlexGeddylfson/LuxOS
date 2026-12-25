@@ -1,3 +1,12 @@
+luxos-settings (1.10) noble; urgency=medium
+
+  * The screen reader starts off at the first login. COSMIC's first-start
+    setup turns it on as it opens, so a new LuxOS talked on any computer with
+    speakers; luxos-quiet-first-start turns it off again, once, during that
+    first login only. Super+Alt+S turns it on.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 04:15:00 -0500
+
 luxos-settings (1.9) noble; urgency=medium
 
   * luxos-autologin: log in by itself at each start (COSMIC's greetd), so that

@@ -267,7 +267,7 @@ everything else.
 
 Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 
-1. Start the screen reader off at first login (Part 2, "Found while testing Beta 1").
+1. ~~Start the screen reader off at first login~~ **Done:** luxos-settings 1.10, `luxos-quiet-first-start`.
 2. The feed's priority pin, before Beta 2's first update (Part 3, item 2).
 3. luxos-icons wave 1 + the COSMIC app names.
 4. The `nvidia-smi` timeouts and the hung-driver warning.

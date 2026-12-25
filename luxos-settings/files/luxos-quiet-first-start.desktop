@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quiet first start
+Comment=Starts the screen reader off at the first login (Super+Alt+S turns it on)
+Exec=/usr/lib/luxos/luxos-quiet-first-start
+OnlyShowIn=COSMIC;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Initialization
