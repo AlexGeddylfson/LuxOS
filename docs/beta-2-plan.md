@@ -281,5 +281,11 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
    cursor and sounds, is still to do.
 4. ~~The `nvidia-smi` timeouts and the hung-driver warning~~ **Done:** luxos-mcp 2.2.5, luxos-looks 1.4,
    luxos-extras 1.4. The cause was subprocess.run waiting for an unkillable nvidia-smi after its timeout.
-5. `release.sh`, the release test script, and the upgrade test from Beta 1.
+5. `release.sh`, the release test script, and the upgrade test from Beta 1. **Partly done:**
+   `build-tools/release.sh prepare|publish TAG` and `build-tools/check-iso.sh` (the ISO's packages against
+   those built). Upgrade test, by hand: a fresh Beta 1 install, upgraded from the new packages, found two
+   bugs a fresh install hides (icons not reaching people with a look, the screen reader coming on a
+   second time), both fixed. Still to do: script the install and the upgrade (`boot-iso.py --iso`).
+   Note: `apt-get upgrade` holds back luxos-looks, which needs the new luxos-icons; `apt upgrade`,
+   `apt-get dist-upgrade` and the Store install it.
 6. Whatever of the rest fits.
