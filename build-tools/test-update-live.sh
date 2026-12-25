@@ -69,8 +69,8 @@ if [ "$model_was" = active ]; then
 fi
 check "ollama runs" 'systemctl is-active --quiet ollama'
 check "the feed pin is in place (999: no downgrades)" 'grep -q "Pin-Priority: 999" /etc/apt/preferences.d/luxos-settings'
-check "LuxOS's icons are installed" 'dpkg-query -W -f="\${Status}" luxos-icons 2>/dev/null | grep -q "ok installed"'
-check "plain app names are in place" 'dpkg-divert --list | grep -q "by luxos-settings"'
+check "LuxOS's icons are installed" '[ "$(dpkg-query -W -f="\${Status}" luxos-icons 2>/dev/null)" = "install ok installed" ]'
+check "plain app names are in place" '[ "$(grep -m1 "^Name=" /usr/share/applications/com.system76.CosmicTerm.desktop)" = Name=Terminal ]'
 check "luxos-model list works" 'luxos-model list >/dev/null'
 check "luxos-mode works" 'luxos-mode >/dev/null'
 say "Versions: before → after"
