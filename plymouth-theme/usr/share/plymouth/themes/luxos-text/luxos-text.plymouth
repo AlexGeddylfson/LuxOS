@@ -1,0 +1,11 @@
+[Plymouth Theme]
+Name=LuxOS Text
+Description=LuxOS in text mode: shown for a moment while the graphics driver starts
+ModuleName=ubuntu-text
+
+[ubuntu-text]
+title=LuxOS
+black=0x080c11
+white=0xffffff
+brown=0x3fa9f5
+blue=0x606060

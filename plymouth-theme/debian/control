@@ -8,7 +8,7 @@ Standards-Version: 4.5.0
 Package: luxos-plymouth-theme
 Architecture: all
 # Note: pop-fonts is a real Pop!_OS package from apt.pop-os.org (upstream name kept)
-Depends: ${misc:Depends}, plymouth, plymouth-label, plymouth-theme-spinner, pop-fonts
+Depends: ${misc:Depends}, plymouth, plymouth-label, plymouth-theme-spinner, plymouth-theme-ubuntu-text, pop-fonts
 # Pop's own splash has the same files; its settings package asks for it by name.
 Conflicts: pop-plymouth-theme, plymouth-theme-pop-basic
 Provides: pop-plymouth-theme, plymouth-theme-pop-basic

@@ -5,6 +5,8 @@ set -e
 if [ "x$1" = xremove ]; then
 	update-alternatives \
 		--remove default.plymouth /usr/share/plymouth/themes/pop-basic/pop-basic.plymouth
+	update-alternatives \
+		--remove text.plymouth /usr/share/plymouth/themes/luxos-text/luxos-text.plymouth
 fi
 
 #DEBHELPER#

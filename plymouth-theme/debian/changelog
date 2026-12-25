@@ -1,3 +1,11 @@
+luxos-plymouth-theme (3.0.0+lux3) noble; urgency=medium
+
+  * A LuxOS text-mode splash (luxos-text): "LuxOS" in LuxOS's colours, for the
+    moment before the graphics driver is ready, instead of Ubuntu's purple
+    "Ubuntu 24.04" with four dots.
+
+ -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 21:30:00 -0500
+
 luxos-plymouth-theme (3.0.0+lux2) noble; urgency=medium
 
   * LuxOS's own logo and colors.

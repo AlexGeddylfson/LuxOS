@@ -20,7 +20,11 @@ case "$1" in
     configure)
 	update-alternatives \
 		--install /usr/share/plymouth/themes/default.plymouth default.plymouth \
-		/usr/share/plymouth/themes/pop-basic/pop-basic.plymouth 200 \
+		/usr/share/plymouth/themes/pop-basic/pop-basic.plymouth 200
+	# Text mode, for the moment before the graphics driver is ready: LuxOS, not Ubuntu's purple.
+	update-alternatives \
+		--install /usr/share/plymouth/themes/text.plymouth text.plymouth \
+		/usr/share/plymouth/themes/luxos-text/luxos-text.plymouth 200
 
 	if which update-initramfs >/dev/null 2>&1
 	then

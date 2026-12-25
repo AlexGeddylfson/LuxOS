@@ -5,6 +5,7 @@
   build-tools/boot-iso.py FOLDER --disk FILE        that, with a disk to install to (made if missing)
   build-tools/boot-iso.py FOLDER --disk FILE --no-iso    what was installed there, through UEFI
   build-tools/boot-iso.py FOLDER --uefi             the ISO through UEFI and its boot menu
+Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT.
 
 FOLDER gets the pictures, console.log, and sockets: "console" to type into, and
 "qmp2" for QEMU's commands. Works without /dev/kvm, slowly.
@@ -21,7 +22,9 @@ import time
 
 BUILD = os.environ.get('LUXOS_BUILD_DIR', os.path.expanduser('~/.cache/luxos-build'))
 ISO = BUILD + '/iso/luxos/24.04/amd64/luxos_24.04_amd64.iso'
-FIRMWARE = '/usr/share/edk2/x64/OVMF_{}.4m.fd'
+# UEFI firmware: where Arch keeps it (edk2-ovmf), else where Debian and Ubuntu do (ovmf).
+FIRMWARE = next((f for f in ('/usr/share/edk2/x64/OVMF_{}.4m.fd', '/usr/share/OVMF/OVMF_{}_4M.fd')
+                 if os.path.exists(f.format('CODE'))), '/usr/share/edk2/x64/OVMF_{}.4m.fd')
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('folder')
 parser.add_argument('--disk')
@@ -29,6 +32,7 @@ parser.add_argument('--no-iso', action='store_true')
 parser.add_argument('--uefi', action='store_true')
 parser.add_argument('--second-disk', help='another disk, as it is: raw')
 parser.add_argument('--minutes', type=float, default=40)
+parser.add_argument('--ssh', type=int, metavar='PORT', help="this computer's port for the test computer's SSH")
 options = parser.parse_args()
 place = os.path.abspath(options.folder)
 os.makedirs(place, exist_ok=True)
@@ -69,7 +73,7 @@ qemu = subprocess.Popen([
     *(['-accel', 'kvm', '-cpu', 'host'] if fast else ['-accel', 'tcg,thread=multi', '-cpu', 'max']),
     '-device', 'virtio-scsi-pci', *start,
     '-device', 'virtio-vga,xres=1280,yres=800', '-display', 'none',
-    '-device', 'virtio-tablet-pci', '-device', 'virtio-keyboard-pci', '-nic', 'user,model=virtio-net-pci',
+    '-device', 'virtio-tablet-pci', '-device', 'virtio-keyboard-pci', '-nic', 'user,model=virtio-net-pci' + (',hostfwd=tcp:127.0.0.1:{}-:22'.format(options.ssh) if options.ssh else ''),
     '-chardev', 'socket,id=con,path={0}/console,server=on,wait=off,logfile={0}/console.log'.format(place),
     '-serial', 'chardev:con', '-qmp', 'unix:{}/qmp,server=on,wait=off'.format(place),
     '-qmp', 'unix:{}/qmp2,server=on,wait=off'.format(place)])
