@@ -6,6 +6,8 @@
   luxos-look NAME         use that one
   luxos-look next         the one after it
   luxos-look reset        COSMIC's own look
+  luxos-look screens main the top bar, the dock and the strip on the main screen only
+  luxos-look screens all  on every screen (as at first)
 
 It sets COSMIC's colors, bars, wallpaper and fonts. Change those in COSMIC's
 settings as you like: they stay until you choose another look here.
@@ -18,6 +20,7 @@ import sys
 import time
 
 sys.path.insert(0, '/usr/lib/luxos')
+from luxos_looks import screens  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS, icon_theme  # noqa: E402
 
 SHARE = '/usr/share/luxos/looks'
@@ -60,14 +63,16 @@ def bar(name, look):
     }
 
 
-def plan(key):
+def plan(key, output=None):
     """What to write for a look: {file under ~/.config/cosmic: text}."""
     look = LOOKS[key]
     files = {}
     bars = [('Panel', look['panel']), ('Dock', look['dock'])]
+    output = output or screens.bar_output()
     for name, one in bars:
         if one:
             files.update({'com.system76.CosmicPanel.{}/v1/{}'.format(name, k): v for k, v in bar(name, one).items()})
+            files['com.system76.CosmicPanel.{}/v1/output'.format(name)] = output
     files['com.system76.CosmicPanel/v1/entries'] = names(name for name, one in bars if one)
     files['com.system76.CosmicComp/v1/autotile'] = str(look['tile']).lower()
     files['com.system76.CosmicTk/v1/icon_theme'] = '"{}"'.format(icon_theme(key))
@@ -117,8 +122,25 @@ def choose(key):
     return 0
 
 
+def on_screens(word):
+    """The bars and the strip on every screen, or the main one only."""
+    screens.save(word)
+    output = screens.bar_output(word)
+    for name in ('Panel', 'Dock'):
+        place = os.path.join(COSMIC, 'com.system76.CosmicPanel.{}/v1'.format(name))
+        if os.path.isdir(place):
+            put(os.path.join(place, 'output'), output)
+    # COSMIC's bars don't move between screens while running; it starts them again at once.
+    subprocess.run(['pkill', '-x', '-u', str(os.getuid()), 'cosmic-panel'])
+    systemctl('restart', UNIT)
+    main = screens.main_screen(screens.outputs())
+    print('The top bar, the dock and the strip are on {}.'.format(
+        'every screen' if word == 'all' else 'the main screen only ({})'.format(main['name'] if main else '?')))
+    return 0
+
+
 def reset():
-    mine = {path for key in LOOKS for path in plan(key)}
+    mine = {path for key in LOOKS for path in plan(key, 'All')}
     for theme in ('Dark', 'Light'):
         for part in ('', '.Builder'):
             place = '{}/com.system76.CosmicTheme.{}{}/v2'.format(COSMIC, theme, part)
@@ -177,6 +199,13 @@ def window():
         scroll.add(grid)
         whole.add(scroll)
         whole.add(words)
+        if len(screens.outputs()) > 1:
+            line = Gtk.Box(spacing=10, margin_start=18, margin_bottom=14, halign=Gtk.Align.CENTER)
+            only = Gtk.Switch(active=screens.choice() == 'main', valign=Gtk.Align.CENTER)
+            only.connect('notify::active', lambda s, _: on_screens('main' if s.get_active() else 'all'))
+            line.add(only)
+            line.add(Gtk.Label(label='Top bar, dock and status strip on the main screen only'))
+            whole.add(line)
         top.add(whole)
         top.show_all()
 
@@ -197,6 +226,8 @@ def main(words):
         return choose(keys[(keys.index(current()) + 1) % len(keys)] if current() in keys else keys[0])
     if word == 'reset':
         return reset()
+    if word == 'screens' and words[1:] in (['main'], ['all']):
+        return on_screens(words[1])
     if word == 'welcome':  # once, when COSMIC's first setup is done
         return welcome()
     if word == 'first-run':  # the overlay's service calls this

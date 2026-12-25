@@ -2,6 +2,9 @@ luxos-looks (1.6) noble; urgency=medium
 
   * The looks no longer open by themselves at the first start: the Welcome
     tour (luxos-welcome, now needed) does, and has a page for them.
+  * With more than one screen, the top bar, the dock and the status strip can
+    stay on the main screen only (a switch in Looks, or luxos-look screens
+    main): a screen on its side is too narrow for them.
 
  -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:17:06 -0500
 

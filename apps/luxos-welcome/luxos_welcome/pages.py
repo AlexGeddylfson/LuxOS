@@ -40,7 +40,9 @@ PAGES = [
         '<b>Model</b>: the other models on this computer, and which graphics card to load one on.\n'
         '<b>GPU</b> and <b>VRAM</b>: the graphics card, live.\n'
         '<b>CPU</b> and <b>RAM</b>: the System Monitor, with what each program takes.',
-    ], buttons=[('System Monitor', MONITOR), ('Graphics card', GPU)]),
+        'With more than one screen, the top bar, the dock and the strip can stay on the main one '
+        '(handy when another stands on its side): the switch is at the bottom of <b>Looks</b>.',
+    ], buttons=[('System Monitor', MONITOR), ('Graphics card', GPU), ('Looks', LOOKS)]),
     dict(key='modes', title='AI, General and Gaming', icon='input-gaming-symbolic', text=[
         '<b>AI</b>: the model is loaded and ready. It uses most of the graphics card\'s memory.\n'
         '<b>General</b>: no model, normal power: the graphics card is free for other programs.\n'
