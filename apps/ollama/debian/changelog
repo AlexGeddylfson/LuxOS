@@ -1,3 +1,11 @@
+ollama (0.40.25+luxos11) noble; urgency=medium
+
+  * An update no longer stops the model: debhelper's preinst stopped
+    luxos-model on every upgrade, even with --no-start (seen on the first
+    real update to +luxos10).
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 10:29:33 -0500
+
 ollama (0.40.25+luxos10) noble; urgency=medium
 
   * luxos-model says draft-ahead is as ARGS sets it when ARGS has --spec-type.

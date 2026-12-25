@@ -19,9 +19,10 @@ override_dh_auto_install:
 
 override_dh_installsystemd:
 	dh_installsystemd --name=ollama ollama.service
-	dh_installsystemd --name=luxos-model --no-start luxos-model.service
+	# --no-stop-on-upgrade: an update must never stop the model (dh's preinst would, even with --no-start).
+	dh_installsystemd --name=luxos-model --no-start --no-stop-on-upgrade luxos-model.service
 	# Started by luxos-model itself; starting it alone would start the model too.
-	dh_installsystemd --name=luxos-model-awake --no-start luxos-model-awake.service
+	dh_installsystemd --name=luxos-model-awake --no-start --no-stop-on-upgrade luxos-model-awake.service
 
 # They are ready-made programs.
 override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_makeshlibs:

@@ -26,4 +26,4 @@ override_dh_auto_install:
 override_dh_installsystemduser:
 
 override_dh_installsystemd:
-	dh_installsystemd --name=luxos-look-login --no-start luxos-look-login.service
+	dh_installsystemd --name=luxos-look-login --no-start --no-stop-on-upgrade luxos-look-login.service

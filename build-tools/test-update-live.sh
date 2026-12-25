@@ -11,6 +11,7 @@ HOME_OF="$(getent passwd "$WHO" | cut -d: -f6)"
 REPO="${REPO:-$HOME_OF/.cache/luxos-build/out/repo}"
 PORT=8765
 LIST=/etc/apt/sources.list.d/luxos-update-test.list
+PIN=/etc/apt/preferences.d/luxos-update-test
 BACKUP="$HOME_OF/luxos-update-test-$(date +%Y%m%d-%H%M%S)"
 [ -f "$REPO/Packages" ] || { echo "No packages built in $REPO." >&2; exit 1; }
 
@@ -18,7 +19,7 @@ say() { printf '\n== %s\n' "$*"; }
 server=
 cleanup() {
   [ -z "$server" ] || kill "$server" 2>/dev/null || true
-  rm -f "$LIST" /var/lib/apt/lists/127.0.0.1:${PORT}_* 2>/dev/null || true
+  rm -f "$LIST" "$PIN" /var/lib/apt/lists/127.0.0.1:${PORT}_* 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -35,6 +36,9 @@ python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$REPO" >/dev/null 2
 server=$!
 sleep 1
 echo "deb [trusted=yes] http://127.0.0.1:$PORT ./" > "$LIST"
+# The feed is pinned at 999; this stands in for it, so it gets the same, or apt keeps the feed's
+# older versions of what's on both (crane-tui, luxos-safety...). Equal: the newer version wins.
+printf 'Package: *\nPin: origin 127.0.0.1\nPin-Priority: 999\n' > "$PIN"
 apt-get update -qq -o Dir::Etc::sourcelist="$LIST" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
 
 # LuxOS's packages that are installed here and have a newer version built.

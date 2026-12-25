@@ -17,4 +17,5 @@ override_dh_auto_install:
 	install -Dm644 org.luxos.extras.policy $(P)/usr/share/polkit-1/actions/org.luxos.extras.policy
 
 override_dh_installsystemd:
-	dh_installsystemd --no-start luxos-extras.service luxos-drives.service
+	# An update never stops an install that Extras is doing.
+	dh_installsystemd --no-start --no-stop-on-upgrade luxos-extras.service luxos-drives.service
