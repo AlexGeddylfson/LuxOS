@@ -7,3 +7,12 @@ Pin-Priority: -1
 Package: pop-plymouth-theme plymouth-theme-pop-basic system76-driver system76-driver-nvidia
 Pin: release o=pop-os-release
 Pin-Priority: -1
+
+# LuxOS's own feed, on its Gitea: above Ubuntu's 500, so its packages win where both have one.
+# 999: from 1000 up apt also downgrades, and would take back anything installed newer than
+# the feed (a test build, or one installed before it's published). Pop's 1001 still wins for the
+# installer's distinst, which only the live session has, built from LuxOS's own. Gitea names every
+# feed the same ("Gitea: ..."), so it's matched by its address.
+Package: *
+Pin: origin git.obsrh.life
+Pin-Priority: 999
