@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+"""luxos-report: a text file on how LuxOS is on this computer, for a problem report.
+
+  luxos-report [WHAT HAPPENED]   make it, save it in your home folder, and say where
+  luxos-report --print           print it instead
+
+Its version and packages, the graphics card, the mode and model, failed services and the errors
+since this start. Your user and computer names, home folder, network addresses and anything like a
+password are taken out. Nothing is sent anywhere: attach it yourself, at
+https://git.obsrh.life/stephen/LuxOS/issues
+"""
+import sys
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_welcome import report  # noqa: E402
+
+
+def main(words):
+    if words[:1] in (['-h'], ['--help'], ['help']):
+        print(__doc__.strip())
+        return 0
+    if words[:1] == ['--print']:
+        print(report.make(' '.join(words[1:])))
+        return 0
+    path = report.save(report.make(' '.join(words)))
+    print('Saved: {}\nRead it, then attach it to a report at {}'.format(path, report.ISSUES))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

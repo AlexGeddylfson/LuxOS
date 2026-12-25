@@ -179,6 +179,9 @@ def make():
                 with open(os.path.join(folder, file), 'w') as out:
                     out.write(text)
                 count += 1
+    # The system's logo in colour is LuxOS's own (asked for by updates' notices, Settings → About).
+    shutil.copy(os.path.join(HERE, '..', 'luxos-settings', 'files', 'luxos-logo.svg'),
+                os.path.join(OUT, 'scalable', 'places', 'distributor-logo.svg'))
     folder = os.path.join(OUT, 'scalable', 'status')
     for name, original in names.MIRRORED.items():
         for table in (names.SYMBOLIC, names.MIMETYPES, names.PLACES, names.APPS):
@@ -198,7 +201,7 @@ def used():
     for table in (names.APPS, names.PLACES, names.MIMETYPES, names.SYMBOLIC):
         for value in table.values():
             found.update(value.split('+'))
-    return found | set(SMALL.values())
+    return found | set(SMALL.values()) | names.CURSORS
 
 
 def take(source):

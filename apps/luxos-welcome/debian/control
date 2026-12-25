@@ -1,0 +1,17 @@
+Source: luxos-welcome
+Section: misc
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.6.2
+
+Package: luxos-welcome
+Architecture: all
+Depends: ${misc:Depends}, python3, python3-gi, gir1.2-gtk-3.0, rsync, libnotify-bin, xdg-utils, util-linux
+Description: LuxOS's welcome tour, help, backups and problem reports
+ One window: the tour at the first start, which is also the help (Crane,
+ the status strip, modes, models, Extras, updates, what to do when
+ something goes wrong, shortcuts); Backups of your home folder to another
+ drive, daily if you like (luxos-backup); and Report a problem, a text
+ file on how LuxOS is on this computer with names and addresses taken out
+ (luxos-report). Nothing is sent anywhere.

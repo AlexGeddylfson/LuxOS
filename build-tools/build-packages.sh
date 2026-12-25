@@ -11,7 +11,7 @@ set -euo pipefail
 
 WORK=/out/work REPO=/out/repo LOGS=/out/logs
 ALL=(luxos-settings luxos-icons plymouth-theme grub-theme gtk-theme luxos-driver luxos-mcp distinst installer oracle
-     prebuilt pinta luxos-looks signed luxos-webapps 
+     prebuilt pinta luxos-looks luxos-welcome signed luxos-webapps 
      dotool ollama crane-tui crane-desktop
      crane-server luxos-crane luxos-extras luxos-safety)
 mkdir -p "$WORK" "$REPO" "$LOGS"

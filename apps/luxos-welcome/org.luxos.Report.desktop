@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Report a problem
+Comment=A file on how LuxOS is on this computer, for a problem report
+Exec=luxos-welcome report
+Icon=luxos-report
+Terminal=false
+Categories=System;
+Keywords=bug;problem;report;issue;crash;

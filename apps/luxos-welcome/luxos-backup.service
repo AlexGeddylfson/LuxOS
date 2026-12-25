@@ -1,0 +1,9 @@
+[Unit]
+Description=LuxOS backup of your files, when it's due and the drive is connected
+Documentation=file:///usr/share/doc/luxos-welcome/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/luxos-backup auto
+Nice=10
+IOSchedulingClass=idle

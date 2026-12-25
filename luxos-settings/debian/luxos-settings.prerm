@@ -16,6 +16,7 @@ if [ "$1" = remove ]; then
         dpkg-divert --quiet --package luxos-settings --remove --rename --divert "$file.cosmic" "$file"
     done < /run/luxos-names.list
     rm -f /run/luxos-names.list
+    rm -f "/usr/lib/luxos/LuxOS Updates"
 fi
 
 #DEBHELPER#

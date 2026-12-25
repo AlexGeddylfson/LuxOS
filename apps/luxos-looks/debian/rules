@@ -20,7 +20,6 @@ override_dh_auto_install:
 	install -Dm644 luxos-look.desktop $(P)/usr/share/applications/luxos-look.desktop
 	install -Dm755 luxos-look-login $(P)/usr/lib/luxos/luxos-look-login
 	install -Dm644 luxos-look-login.service $(P)/usr/lib/systemd/system/luxos-look-login.service
-	install -Dm644 luxos-look-welcome.desktop $(P)/etc/xdg/autostart/luxos-look-welcome.desktop
 	install -Dm644 luxos-overlay.service $(P)/usr/lib/systemd/user/luxos-overlay.service
 	ln -s ../luxos-overlay.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
 

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# Programs outside COSMIC (X11 ones through XWayland) take the pointer from the system's default.
+if [ "$1" = configure ]; then
+    update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme \
+        /usr/share/icons/LuxOS/cursor.theme 110
+fi
+#DEBHELPER#

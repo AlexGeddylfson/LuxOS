@@ -1,0 +1,114 @@
+"""The Welcome app's pages. In order they're the tour, at the first start; each is also a help topic.
+
+Each page: its key, title, symbolic icon, paragraphs (Pango markup) and buttons (label, command).
+The Backups and Report pages have their own parts too, made by the app.
+"""
+
+CRANE = ['gapplication', 'action', 'org.luxos.CraneBar', 'toggle']
+LOOKS = ['luxos-look']
+EXTRAS = ['gtk-launch', 'org.luxos.Extras']
+MONITOR = ['gtk-launch', 'com.system76.CosmicMonitor']
+GPU = ['/usr/lib/luxos/luxos-gpu-watch']
+STORE = ['cosmic-store']
+SETTINGS = ['cosmic-settings']
+
+PAGES = [
+    dict(key='welcome', title='Welcome to LuxOS', icon='go-home-symbolic', text=[
+        'LuxOS is a desktop with an AI that runs on this computer itself: no account, no '
+        'subscription, and what you ask stays here.',
+        'This tour takes a minute. Everything in it is also here later: open <b>Help</b> from '
+        'the apps.',
+    ]),
+    dict(key='looks', title='Your look', icon='applications-graphics-symbolic', text=[
+        'A look sets the colours, the wallpaper, the fonts, the icons\' colour and the status '
+        'strip all at once. Mission control is the first; there are others, from Mars to a '
+        'blueprint.',
+        'Change any part of it in Settings afterwards: it stays until you choose another look.',
+    ], buttons=[('Choose a look', LOOKS)]),
+    dict(key='crane', title='Crane, your assistant', icon='dialog-question-symbolic', text=[
+        'Press <b>Super+C</b> (the Windows key and C), or click <b>Ask Crane</b> in the top bar, and '
+        'type. Crane can answer, look things up on this computer, write and run code, and drive '
+        'programs such as Blender.',
+        'It asks before it changes anything outside its own folder. You can answer those questions '
+        'from your phone, too, on Crane\'s web page.',
+        'While it works, a small card shows what it is doing, then tucks itself into the bar.',
+    ], buttons=[('Ask Crane', CRANE)]),
+    dict(key='strip', title='The status strip', icon='utilities-system-monitor-symbolic', text=[
+        'The strip along the top shows the mode, the model and how busy the computer is. Every '
+        'figure on it opens something:',
+        '<b>Mode</b>: AI, General or Gaming, and your own presets.\n'
+        '<b>Model</b>: the other models on this computer, and which graphics card to load one on.\n'
+        '<b>GPU</b> and <b>VRAM</b>: the graphics card, live.\n'
+        '<b>CPU</b> and <b>RAM</b>: the System Monitor, with what each program takes.',
+    ], buttons=[('System Monitor', MONITOR), ('Graphics card', GPU)]),
+    dict(key='modes', title='AI, General and Gaming', icon='input-gaming-symbolic', text=[
+        '<b>AI</b>: the model is loaded and ready. It uses most of the graphics card\'s memory.\n'
+        '<b>General</b>: no model, normal power: the graphics card is free for other programs.\n'
+        '<b>Gaming</b>: no model, and the computer set up to play.',
+        'Starting a game from Steam switches to Gaming by itself, and back when you stop playing. '
+        'Turn that off in the mode menu, or with <tt>luxos-mode auto off</tt>.',
+        'Your own presets (a mode, a model, a card) are saved from the mode menu: set things as you '
+        'like them, then <b>Save as a preset</b>.',
+    ]),
+    dict(key='models', title='Models', icon='applications-science-symbolic', text=[
+        'The model is the AI itself. Extras offers the ones that fit your graphics card; the strip\'s '
+        'model menu switches between them.',
+        'In a terminal: <tt>luxos-model</tt> says what is running, <tt>luxos-model list</tt> what '
+        'else is here, and <tt>sudo luxos-model import FILE.gguf</tt> adds one you downloaded. Each '
+        'model keeps its own settings, in <tt>/etc/luxos/models.d</tt>.',
+        'While the model runs the computer doesn\'t go to sleep, so an answer is never cut off. It '
+        'sleeps as usual in General or Gaming mode.',
+    ], buttons=[('Extras', EXTRAS)]),
+    dict(key='extras', title='Extras', icon='system-software-install-symbolic', text=[
+        'Extras installs what LuxOS doesn\'t carry on its disk: AI models sized for your card, '
+        'Blender, ComfyUI, Android tools, game streaming and more. It also adds Steam libraries '
+        'from other drives.',
+        'Ordinary apps are in the <b>Store</b>.',
+    ], buttons=[('Extras', EXTRAS), ('Store', STORE)]),
+    dict(key='backups', title='Backups', icon='drive-harddisk-symbolic', text=[
+        'Keep copies of your own files (your home folder) on another drive. Choose the drive once; '
+        'LuxOS can then back up every day by itself while it is connected.',
+        'Each backup is a folder of plain files, named by its date: to get something back, open it '
+        'and copy the file. Only what changed takes new space.',
+    ]),
+    dict(key='updates', title='Updates', icon='software-update-available-symbolic', text=[
+        'LuxOS\'s own programs (Crane, the looks, the model service) update from LuxOS\'s feed, '
+        'and the rest of the system from Pop!_OS and Ubuntu, together. <b>LuxOS Updates</b> says '
+        'when there are some; install them from the Store.',
+        'In a terminal: <tt>sudo apt update &amp;&amp; sudo apt full-upgrade</tt>.',
+    ], buttons=[('Store', STORE)]),
+    dict(key='trouble', title='If something goes wrong', icon='dialog-warning-symbolic', text=[
+        '<b>Crane doesn\'t answer.</b> Look at the model on the strip: if it says it\'s loading, '
+        'wait. If it says it\'s off, choose AI mode.',
+        '<b>"The graphics card isn\'t answering."</b> The graphics driver has hung. Save your work and '
+        'restart the computer: until then LuxOS doesn\'t start anything on the card, so nothing '
+        'else hangs with it.',
+        '<b>The screen reader talks.</b> <b>Super+Alt+S</b> turns it off (and on).',
+        '<b>Something else.</b> Make a problem report: it says how this computer is, without your '
+        'name or addresses, for you to attach to a report.',
+    ], buttons=[('Graphics card', GPU)]),
+    dict(key='report', title='Report a problem', icon='mail-send-symbolic', text=[
+        'This makes a text file about how LuxOS is on this computer: its version and packages, the '
+        'graphics card, the model, and the errors since it started. Your user name, computer name, '
+        'network addresses and anything like a password are taken out.',
+        'Nothing is sent: read it, then attach it to a report on LuxOS\'s page if you like.',
+    ]),
+    dict(key='keys', title='Keyboard shortcuts', icon='input-keyboard-symbolic', text=[
+        '<b>Super+C</b>  Ask Crane\n'
+        '<b>Super+A</b>  all the apps\n'
+        '<b>Super+T</b>  a terminal\n'
+        '<b>Super+F</b>  your files\n'
+        '<b>Super+Alt+S</b>  the screen reader, on or off\n'
+        '<b>Print Screen</b>  a screenshot',
+        'All of them, and your own, are in Settings, under Keyboard.',
+    ], buttons=[('Settings', SETTINGS)]),
+    dict(key='done', title='That\'s the tour', icon='emblem-ok-symbolic', text=[
+        'Everything here is in <b>Help</b>, in the apps, whenever you want it again.',
+        'Enjoy LuxOS.',
+    ]),
+]
+TOUR_ONLY = {'done'}
+
+
+def page(key):
+    return next((p for p in PAGES if p['key'] == key), PAGES[0])

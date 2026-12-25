@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Help
+Comment=How LuxOS works, and what to do when something goes wrong
+Exec=luxos-welcome help
+Icon=luxos-help
+Terminal=false
+Categories=System;Documentation;
+Keywords=help;manual;how;shortcuts;crane;modes;

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome
+Comment=The tour of LuxOS
+Exec=luxos-welcome
+Icon=luxos-welcome
+Terminal=false
+Categories=System;
+Keywords=tour;start;introduction;luxos;

@@ -1,0 +1,104 @@
+#!/usr/bin/python3 -I
+"""luxos-backup: copies of your own files (your home folder) on another drive.
+
+  luxos-backup              how backups are
+  luxos-backup to FOLDER    back up to that drive or folder from now on
+  luxos-backup now          make a backup now
+  luxos-backup list         the backups there, oldest first
+  luxos-backup daily on|off back up by itself every day while the drive is connected
+  luxos-backup keep N       how many to keep (14 at first); the oldest go first
+  luxos-backup auto         what the hourly timer runs: a backup if daily is on, the drive is
+                            connected and the last is a day old
+
+Each backup is a folder of plain files named by its date, in LuxOS-backups/USER on the drive: copy
+from it to get a file back. Left out: caches, the bin, games and models (they download again);
+~/.config/luxos/backup-skip, if you write it, says what to leave out instead.
+"""
+import datetime
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_welcome import backup  # noqa: E402
+
+NAGGED = os.path.join(backup.CONFIG, 'backup-nagged')
+
+
+def tell(title, words):
+    subprocess.run(['notify-send', '-a', 'LuxOS Backups', '-i', 'drive-harddisk', title, words],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def auto():
+    conf = backup.settings()
+    if conf['DAILY'] != 'yes' or not conf['TARGET']:
+        return 0
+    now = datetime.datetime.now()
+    made = backup.backups(conf['TARGET']) if os.path.isdir(conf['TARGET']) else []
+    if made and now - backup.when(made[-1][0]) < datetime.timedelta(hours=20):
+        return 0
+    if backup.problem(conf['TARGET']):
+        # Not connected: say so once a week at most, when the last backup is over a week old.
+        try:
+            nagged = datetime.datetime.fromtimestamp(os.path.getmtime(NAGGED))
+        except OSError:
+            nagged = datetime.datetime.min
+        last = backup.when(made[-1][0]) if made else None
+        if (last is None or now - last > datetime.timedelta(days=7)) and now - nagged > datetime.timedelta(days=7):
+            tell('Connect your backup drive', 'Your files haven\'t been backed up for over a week.')
+            open(NAGGED, 'w').close()
+        return 0
+    ok, message = backup.run()
+    if not ok:
+        tell('The backup didn\'t finish', message)
+    return 0 if ok else 1
+
+
+def main(words):
+    word = words[0] if words else 'status'
+    if word == 'status':
+        print(backup.summary())
+        return 0
+    if word == 'to' and len(words) == 2:
+        target = os.path.abspath(words[1])
+        why = backup.problem(target)
+        if why:
+            print(why, file=sys.stderr)
+            return 1
+        backup.save(TARGET=target)
+        if backup.kind_of_drive(target) in backup.NO_LINKS:
+            print('This drive can\'t keep links, so each backup will be a full copy.')
+        print(backup.summary())
+        return 0
+    if word == 'now':
+        last = ['']
+
+        def progress(line):
+            if line != last[0] and sys.stdout.isatty():
+                print('\r' + line[:100].ljust(100), end='', flush=True)
+            last[0] = line
+        ok, message = backup.run(progress=progress)
+        print(('\r' if sys.stdout.isatty() else '') + message.ljust(100 if sys.stdout.isatty() else 0))
+        return 0 if ok else 1
+    if word == 'list':
+        target = backup.settings()['TARGET']
+        for name, path in backup.backups(target) if target else []:
+            print(path)
+        return 0
+    if word == 'daily' and len(words) == 2 and words[1] in ('on', 'off'):
+        backup.save(DAILY='yes' if words[1] == 'on' else 'no')
+        print(backup.summary())
+        return 0
+    if word == 'keep' and len(words) == 2 and words[1].isdigit() and int(words[1]) > 0:
+        backup.save(KEEP=words[1])
+        print('Keeping the newest {}.'.format(words[1]))
+        return 0
+    if word == 'auto':
+        return auto()
+    print(__doc__.strip())
+    return 0 if word in ('help', '-h', '--help') else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

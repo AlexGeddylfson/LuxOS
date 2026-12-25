@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to LuxOS
+Comment=Opens the tour once, after COSMIC's first setup
+Exec=luxos-welcome first
+Icon=luxos-welcome
+Terminal=false
+NoDisplay=true
+OnlyShowIn=COSMIC;

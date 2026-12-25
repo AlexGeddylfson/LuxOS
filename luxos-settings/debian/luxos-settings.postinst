@@ -29,6 +29,17 @@ if [ "$1" = configure ] || [ "$1" = triggered ]; then
     /usr/lib/luxos/luxos-names || echo "luxos-names: the apps keep COSMIC's names for now" >&2
 fi
 
+# Pop's updater signs its notices with its program's file name ("pop-system-updater"): the same program
+# runs as "LuxOS Updates" (luxos-updates-name.conf), a copy made again whenever Pop updates it.
+if [ "$1" = configure ] || [ "$1" = triggered ]; then
+    if [ -x /usr/bin/pop-system-updater ]; then
+        install -m755 /usr/bin/pop-system-updater "/usr/lib/luxos/LuxOS Updates.new"
+        mv "/usr/lib/luxos/LuxOS Updates.new" "/usr/lib/luxos/LuxOS Updates"
+    else
+        rm -f "/usr/lib/luxos/LuxOS Updates"
+    fi
+fi
+
 # A mistake in Pop's sound files (an empty value that isn't allowed to be empty) made sound cards with
 # many channels, such as the GoXLR, one single output. Done again when those files are updated.
 if [ "$1" = configure ] || [ "$1" = triggered ]; then

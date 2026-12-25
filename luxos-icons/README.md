@@ -15,4 +15,8 @@ draws with.
 - `make-variants.py OUT`: one colour of the theme per line of `variants.txt` (`LuxOS-mars`…), the
   same drawings with the blue swapped. The package build runs it.
 
-`LuxOS/` is kept in git, so the package build needs neither Lucide nor picosvg.
+- `make-cursors.py`: makes `cursors/`, the mouse pointer: 40 pointers in the icons' drawings,
+  under all of Pop's pointer names. Needs `resvg-py` and `xcursorgen`.
+- `make-sounds.py`: makes `sounds/LuxOS/`, synthesised in Python (no recordings). Needs `ffmpeg`.
+
+`LuxOS/`, `cursors/` and `sounds/` are kept in git, so the package build needs none of these.

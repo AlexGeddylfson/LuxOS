@@ -8,8 +8,11 @@ Standards-Version: 4.6.2
 Package: luxos-icons
 Architecture: all
 Depends: ${misc:Depends}, cosmic-icons, pop-icon-theme
-Description: LuxOS's icon theme
+Description: LuxOS's icons, mouse pointer and sounds
  Lucide's line drawings in LuxOS's style: dark tiles with corner brackets
  for apps, line drawings for folders, files and devices, and symbolic icons
  that take each look's colours. One colour of it for each LuxOS look.
  Anything not drawn yet comes from COSMIC's and Pop's icons.
+ .
+ Also LuxOS's mouse pointer, in the same drawings, and its sounds:
+ synthesised bells and an ignition. Both are the default.

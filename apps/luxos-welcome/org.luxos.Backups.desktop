@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Backups
+Comment=Copies of your files on another drive
+Exec=luxos-welcome backups
+Icon=luxos-backups
+Terminal=false
+Categories=System;Utility;
+Keywords=backup;restore;copy;files;drive;

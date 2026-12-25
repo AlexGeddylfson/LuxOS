@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Choose a look
-Comment=Opens the looks once, after COSMIC's first setup
-Exec=luxos-look welcome
-Icon=preferences-desktop-theme
-Terminal=false
-NoDisplay=true
-OnlyShowIn=COSMIC;

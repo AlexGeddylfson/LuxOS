@@ -1,0 +1,7 @@
+luxos-welcome (1.0) noble; urgency=medium
+
+  * The first: a welcome tour that is also the help, backups of the home
+    folder to another drive (daily if chosen), and problem reports with
+    names and addresses taken out.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:15:19 -0500

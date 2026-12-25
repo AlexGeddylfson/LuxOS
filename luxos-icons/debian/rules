@@ -1,12 +1,19 @@
 #!/usr/bin/make -f
-# LuxOS/ is made by make-icons.py and kept in git; the looks' colours of it are made here.
+# LuxOS/, cursors/ and sounds/ are made by make-icons.py, make-cursors.py and make-sounds.py and kept
+# in git; the looks' colours of the icons are made here.
 P = debian/luxos-icons
 
 %:
 	dh $@
 
 override_dh_auto_install:
-	mkdir -p $(P)/usr/share/icons $(P)/usr/share/doc/luxos-icons
+	mkdir -p $(P)/usr/share/icons $(P)/usr/share/sounds $(P)/usr/share/doc/luxos-icons
 	cp -r LuxOS $(P)/usr/share/icons/
 	python3 make-variants.py $(P)/usr/share/icons
+	cp -a cursors $(P)/usr/share/icons/LuxOS/cursors
+	printf '[Icon Theme]\nName=LuxOS\nComment=LuxOS'"'"'s mouse pointer\nInherits=LuxOS\n' > $(P)/usr/share/icons/LuxOS/cursor.theme
+	cp -r sounds/LuxOS $(P)/usr/share/sounds/
 	cp lucide/LICENSE $(P)/usr/share/doc/luxos-icons/LICENSE.lucide
+
+override_dh_installgsettings:
+	dh_installgsettings --priority=60

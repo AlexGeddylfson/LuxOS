@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+P = debian/luxos-welcome
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 -t $(P)/usr/bin luxos-welcome luxos-backup luxos-report
+	install -Dm644 -t $(P)/usr/lib/luxos/luxos_welcome luxos_welcome/*.py
+	install -Dm644 -t $(P)/usr/share/applications org.luxos.Welcome.desktop org.luxos.Help.desktop \
+		org.luxos.Backups.desktop org.luxos.Report.desktop
+	install -Dm644 luxos-welcome-first.desktop $(P)/etc/xdg/autostart/luxos-welcome-first.desktop
+	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-backup.service luxos-backup.timer
+	# On for everyone: it does nothing until someone turns daily backups on.
+	mkdir -p $(P)/usr/lib/systemd/user/timers.target.wants
+	ln -s ../luxos-backup.timer $(P)/usr/lib/systemd/user/timers.target.wants/luxos-backup.timer
+	install -Dm644 README.md $(P)/usr/share/doc/luxos-welcome/README.md
+
+override_dh_auto_test:
+	cd $(CURDIR) && python3 -m unittest discover -s tests

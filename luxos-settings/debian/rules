@@ -26,6 +26,8 @@ override_dh_install:
 	# Pop's release-upgrade check would offer Pop!_OS's next release, whose upgrade turns every package
 	# source to it: LuxOS's packages aren't built for that, and LuxOS says when it moves on. Masked in
 	# /etc, as pop-upgrade has the unit itself in /usr/lib.
+	install -Dm644 files/luxos-updates-name.conf \
+		debian/luxos-settings/usr/lib/systemd/user/com.system76.SystemUpdater.Local.service.d/luxos-updates-name.conf
 	mkdir -p debian/luxos-settings/etc/systemd/user
 	ln -sf /dev/null debian/luxos-settings/etc/systemd/user/pop-upgrade-notify.timer
 	ln -sf /dev/null debian/luxos-settings/etc/systemd/user/pop-upgrade-notify.service

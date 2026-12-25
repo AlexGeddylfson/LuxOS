@@ -1,0 +1,20 @@
+# LuxOS's mouse pointer and sounds, above Pop's own (50_pop-desktop, 10_cosmic-session): COSMIC
+# reads the desktop-specific section, other desktops the plain one, the login screen the Greeter's.
+# People who chose others in Settings keep theirs.
+[org.gnome.desktop.interface]
+cursor-theme = "LuxOS"
+
+[org.gnome.desktop.interface:COSMIC]
+cursor-theme = "LuxOS"
+
+[org.gnome.desktop.interface:GNOME-Greeter]
+cursor-theme = "LuxOS"
+
+[org.gnome.desktop.sound]
+theme-name = "LuxOS"
+
+[org.gnome.desktop.sound:COSMIC]
+theme-name = "LuxOS"
+
+[org.gnome.desktop.sound:GNOME-Greeter]
+theme-name = "LuxOS"

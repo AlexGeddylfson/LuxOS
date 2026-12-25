@@ -36,6 +36,10 @@ APPS = {
     'luxos-gaming-mode': 'gamepad-2',
     'preferences-desktop-theme': 'palette',
     'luxos-extras': 'package-plus',
+    'luxos-welcome': 'rocket',
+    'luxos-help': 'life-buoy',
+    'luxos-backups': 'database-backup',
+    'luxos-report': 'message-square-warning',
     # common names
     'accessories-calculator': 'calculator',
     'accessories-character-map': 'whole-word',
@@ -131,6 +135,8 @@ APPS = {
 
 # ---- folders and other places. Full colour (a line drawing) and symbolic.
 PLACES = {
+    # The system's logo: in colour the LuxOS logo itself (make-icons.py), in one colour Lucide's sunrise.
+    'distributor-logo': 'sunrise',
     'folder': 'folder',
     'folder-documents': 'folder+file-text',
     'folder-download': 'folder+arrow-down',
@@ -649,3 +655,11 @@ for level in (0, 5, 10, 20, 35, 50, 65, 80, 90, 100):
     for limited in ('', '-limited'):
         SYMBOLIC['cosmic-applet-battery-level-{}{}'.format(level, limited)] = drawn
         SYMBOLIC['cosmic-applet-battery-level-{}{}-charging'.format(level, limited)] = 'battery-charging'
+
+# The drawings the mouse pointers use (make-cursors.py), kept in lucide/ by make-icons.py --take.
+CURSORS = {'pointer', 'hand', 'hand-grab', 'text-cursor', 'circle-help', 'loader-circle', 'crosshair',
+           'plus', 'link', 'menu', 'move', 'ban', 'pipette', 'pencil', 'zoom-in', 'zoom-out',
+           'move-vertical', 'move-horizontal', 'move-diagonal', 'move-diagonal-2', 'arrow-up-to-line',
+           'arrow-down-to-line', 'arrow-left-to-line', 'arrow-right-to-line', 'arrow-up-left',
+           'arrow-up-right', 'arrow-down-right', 'arrow-down-left', 'arrow-up', 'arrow-down',
+           'arrow-left', 'arrow-right', 'x'}

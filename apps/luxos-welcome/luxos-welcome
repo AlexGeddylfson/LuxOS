@@ -1,0 +1,325 @@
+#!/usr/bin/python3 -I
+"""luxos-welcome: LuxOS's welcome tour, its help, backups and problem reports, in one window.
+
+  luxos-welcome              the tour, from the start
+  luxos-welcome help [TOPIC] the help, at a topic (welcome looks crane strip modes models extras
+                             backups updates trouble report keys)
+  luxos-welcome backups      the Backups page
+  luxos-welcome report       the Report a problem page
+  luxos-welcome first        the tour once, after COSMIC's first setup (it starts at login)
+"""
+import os
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_welcome import backup, report  # noqa: E402
+from luxos_welcome.pages import PAGES, TOUR_ONLY, page  # noqa: E402
+
+CONFIG = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'luxos')
+SHOWN = os.path.join(CONFIG, 'welcome-shown')
+KEYS = [p['key'] for p in PAGES]
+
+
+def first():
+    """Once per person: after COSMIC's first setup on a new install, at the next login on an update."""
+    if os.path.exists(SHOWN):
+        return None
+    home = os.path.expanduser('~')
+    new = not os.path.exists(os.path.join(CONFIG, 'look'))
+    while new and not os.path.exists(home + '/.config/cosmic-initial-setup-done'):
+        time.sleep(3)
+    return 'welcome'
+
+
+def shown():
+    """Marked once the window is on screen: a login with no screen yet leaves it for the next."""
+    os.makedirs(CONFIG, exist_ok=True)
+    open(SHOWN, 'w').close()
+
+
+def dark():
+    """Whether COSMIC is in its dark mode (LuxOS's looks are dark unless set otherwise)."""
+    try:
+        path = os.path.join(os.path.dirname(CONFIG), 'cosmic', 'com.system76.CosmicTheme.Mode', 'v1', 'is_dark')
+        return open(path).read().strip() != 'false'
+    except OSError:
+        return True
+
+
+def start(command):
+    try:
+        subprocess.Popen(command, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+class Window:
+    def __init__(self, app, Gtk, GLib, Pango):
+        self.Gtk, self.GLib, self.Pango = Gtk, GLib, Pango
+        self.top = Gtk.ApplicationWindow(application=app, title='Welcome to LuxOS', default_width=900,
+                                         default_height=600)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True)
+        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.list.get_style_context().add_class('navigation-sidebar')
+        self.rows = {}
+        for p in PAGES:
+            self.stack.add_named(self.make_page(p), p['key'])
+            if p['key'] in TOUR_ONLY:
+                continue
+            row = Gtk.ListBoxRow()
+            line = Gtk.Box(spacing=10, margin=8)
+            line.add(Gtk.Image.new_from_icon_name(p['icon'], Gtk.IconSize.MENU))
+            line.add(Gtk.Label(label=p['title'], xalign=0))
+            row.add(line)
+            row.key = p['key']
+            self.rows[p['key']] = row
+            self.list.add(row)
+        self.list.connect('row-selected', lambda _, row: row and self.go(row.key, from_list=True))
+        side = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=230)
+        side.add(self.list)
+        self.back = Gtk.Button(label='Back')
+        self.next = Gtk.Button(label='Next')
+        self.next.get_style_context().add_class('suggested-action')
+        self.back.connect('clicked', lambda _: self.step(-1))
+        self.next.connect('clicked', lambda _: self.step(1))
+        steps = Gtk.Box(spacing=8, margin=16, halign=Gtk.Align.END)
+        steps.add(self.back)
+        steps.add(self.next)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.add(self.stack)
+        right.add(steps)
+        whole = Gtk.Box()
+        whole.add(side)
+        whole.add(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        whole.add(right)
+        self.top.add(whole)
+        self.top.show_all()
+
+    # The pages
+
+    def make_page(self, p):
+        Gtk = self.Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=32, valign=Gtk.Align.START)
+        head = Gtk.Box(spacing=12)
+        head.add(Gtk.Image.new_from_icon_name(p['icon'], Gtk.IconSize.DIALOG))
+        title = Gtk.Label(xalign=0)
+        title.set_markup('<span size="xx-large" weight="bold">{}</span>'.format(
+            self.GLib.markup_escape_text(p['title'])))
+        head.add(title)
+        box.add(head)
+        for text in p['text']:
+            words = Gtk.Label(xalign=0, wrap=True, max_width_chars=70, selectable=False)
+            words.set_markup(text)
+            box.add(words)
+        buttons = Gtk.Box(spacing=8)
+        for label, command in p.get('buttons', []):
+            button = Gtk.Button(label=label)
+            button.connect('clicked', lambda _, c=command: start(c))
+            buttons.add(button)
+        box.add(buttons)
+        if p['key'] == 'backups':
+            box.add(self.backups())
+        if p['key'] == 'report':
+            box.add(self.report())
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        scroll.add(box)
+        return scroll
+
+    def backups(self):
+        Gtk = self.Gtk
+        conf = backup.settings()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6)
+        self.state = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        box.add(self.state)
+        row = Gtk.Box(spacing=8)
+        row.add(Gtk.Label(label='Back up to'))
+        self.chooser = Gtk.FileChooserButton(title='The drive or folder for backups',
+                                             action=Gtk.FileChooserAction.SELECT_FOLDER, width_chars=28)
+        media = os.path.join('/media', os.environ.get('USER', ''))
+        if conf['TARGET'] and os.path.isdir(conf['TARGET']):
+            self.chooser.set_filename(conf['TARGET'])
+        elif os.path.isdir(media):
+            self.chooser.set_current_folder(media)
+        self.chooser.connect('file-set', self.chosen)
+        row.add(self.chooser)
+        box.add(row)
+        daily = Gtk.Box(spacing=8)
+        self.daily = Gtk.Switch(active=conf['DAILY'] == 'yes', valign=Gtk.Align.CENTER)
+        self.daily.connect('notify::active', lambda s, _: (backup.save(DAILY='yes' if s.get_active() else 'no'),
+                                                           self.refresh()))
+        daily.add(self.daily)
+        daily.add(Gtk.Label(label='Back up every day, whenever the drive is connected', xalign=0))
+        box.add(daily)
+        actions = Gtk.Box(spacing=8)
+        self.now = Gtk.Button(label='Back up now')
+        self.now.get_style_context().add_class('suggested-action')
+        self.now.connect('clicked', self.back_up)
+        actions.add(self.now)
+        open_them = Gtk.Button(label='Open the backups')
+        open_them.connect('clicked', lambda _: self.open_backups())
+        actions.add(open_them)
+        box.add(actions)
+        self.progress = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        self.progress.get_style_context().add_class('dim-label')
+        box.add(self.progress)
+        self.refresh()
+        return box
+
+    def refresh(self):
+        target = backup.settings()['TARGET']
+        why = backup.problem(target) if target else ''
+        self.state.set_text(backup.summary() + ('' if not why or 'not connected' in why else '\n' + why))
+        self.now.set_sensitive(bool(target) and not why)
+
+    def chosen(self, chooser):
+        target = chooser.get_filename() or ''
+        why = backup.problem(target)
+        if why:
+            self.progress.set_text(why)
+            return
+        backup.save(TARGET=target)
+        kind = backup.kind_of_drive(target)
+        self.progress.set_text('This drive can\'t keep links, so each backup will be a full copy.'
+                               if kind in backup.NO_LINKS else '')
+        self.refresh()
+
+    def open_backups(self):
+        target = backup.settings()['TARGET']
+        folder = backup.where(target) if target else ''
+        start(['xdg-open', folder if folder and os.path.isdir(folder) else (target or os.path.expanduser('~'))])
+
+    def back_up(self, _):
+        self.now.set_sensitive(False)
+        self.progress.set_text('Starting…')
+
+        def work():
+            def progress(line):
+                self.GLib.idle_add(self.progress.set_text, line)
+            ok, message = backup.run(progress=progress)
+            self.GLib.idle_add(done, message)
+
+        def done(message):
+            self.progress.set_text(message)
+            self.refresh()
+        threading.Thread(target=work, daemon=True).start()
+
+    def report(self):
+        Gtk = self.Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6)
+        box.add(Gtk.Label(label='What happened? (optional: this goes in the report too)', xalign=0))
+        self.what = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD, height_request=70, top_margin=6, left_margin=6)
+        frame = Gtk.Frame()
+        frame.add(self.what)
+        box.add(frame)
+        actions = Gtk.Box(spacing=8)
+        self.make = Gtk.Button(label='Make the report')
+        self.make.get_style_context().add_class('suggested-action')
+        self.make.connect('clicked', self.make_report)
+        actions.add(self.make)
+        self.open_file = Gtk.Button(label='Open the file', sensitive=False)
+        actions.add(self.open_file)
+        issues = Gtk.Button(label='LuxOS\'s problem page')
+        issues.connect('clicked', lambda _: start(['xdg-open', report.ISSUES]))
+        actions.add(issues)
+        box.add(actions)
+        self.made = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        box.add(self.made)
+        self.shown = Gtk.TextView(editable=False, monospace=True, top_margin=6, left_margin=6)
+        scroll = Gtk.ScrolledWindow(height_request=240)
+        scroll.add(self.shown)
+        box.add(scroll)
+        return box
+
+    def make_report(self, _):
+        self.make.set_sensitive(False)
+        self.made.set_text('Looking at this computer… (up to a minute)')
+        buffer = self.what.get_buffer()
+        what = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+
+        def work():
+            text = report.make(what)
+            path = report.save(text)
+            self.GLib.idle_add(done, text, path)
+
+        def done(text, path):
+            self.shown.get_buffer().set_text(text)
+            self.made.set_text('Saved as {}. Read it, then attach it to a report on LuxOS\'s problem page.'.format(
+                path.replace(os.path.expanduser('~'), '~')))
+            for handler in getattr(self, 'open_handlers', []):
+                self.open_file.disconnect(handler)
+            self.open_handlers = [self.open_file.connect('clicked', lambda _: start(['xdg-open', path]))]
+            self.open_file.set_sensitive(True)
+            self.make.set_sensitive(True)
+        threading.Thread(target=work, daemon=True).start()
+
+    # Moving about
+
+    def go(self, key, from_list=False):
+        key = key if key in KEYS else 'welcome'
+        self.stack.set_visible_child_name(key)
+        index = KEYS.index(key)
+        self.back.set_sensitive(index > 0)
+        self.next.set_label('Close' if index == len(KEYS) - 1 else 'Next')
+        if not from_list and key in self.rows:
+            self.list.select_row(self.rows[key])
+        elif key not in self.rows:
+            self.list.unselect_all()
+        if key == 'backups':
+            self.refresh()
+
+    def step(self, by):
+        index = KEYS.index(self.stack.get_visible_child_name()) + by
+        if index >= len(KEYS):
+            self.top.close()
+            return
+        self.go(KEYS[max(0, index)])
+
+
+def page_for(words):
+    """The page a command line asks for, '' for none (first, already shown), or None if not understood."""
+    word = words[0] if words else ''
+    if word == 'first':
+        return first() or ''
+    if word == 'help':
+        return words[1] if len(words) > 1 and words[1] in KEYS else 'welcome'
+    if word in KEYS or not word:
+        return word or 'welcome'
+    return None
+
+
+def main(words):
+    if words[:1] in (['-h'], ['--help']):
+        print(__doc__.strip())
+        return 0
+    if page_for(words) is None:
+        print(__doc__.strip())
+        return 2
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gio, GLib, Gtk, Pango
+    # One window: a second luxos-welcome (Help while the tour is open) turns it to its page.
+    app = Gtk.Application(application_id='org.luxos.Welcome', flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    holder = {}
+
+    def command_line(app, line):
+        args = line.get_arguments()[1:]
+        key = page_for(args)
+        if not key:
+            return 0
+        if 'window' not in holder:
+            Gtk.Settings.get_default().props.gtk_application_prefer_dark_theme = dark()
+            holder['window'] = Window(app, Gtk, GLib, Pango)
+            if args[:1] == ['first']:
+                shown()
+        holder['window'].go(key)
+        holder['window'].top.present()
+        return 0
+    app.connect('command-line', command_line)
+    return app.run([sys.argv[0]] + list(words))
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

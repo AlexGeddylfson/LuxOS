@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=LuxOS
+Comment=LuxOS's sounds: quiet bells and an ignition, synthesised
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
