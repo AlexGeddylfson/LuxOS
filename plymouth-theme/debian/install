@@ -1,2 +1,3 @@
 pop-basic/ usr/share/plymouth/themes/
 usr/share/initramfs-tools/hooks/plymouth-pop
+usr/share/plymouth/themes/luxos-text usr/share/plymouth/themes/
