@@ -38,7 +38,24 @@ the new icons package.
   graphics memory; `MTP=off` in `/etc/luxos/model.conf` turns it off.
 - **A hung graphics driver is said, not waited on.** When the NVIDIA driver stops answering, the
   card warns once and the AI tools refuse to start anything on it, instead of hanging with it.
-- **Crane:** stopping a chat frees it in seconds, and a run ends with its last word.
+- **Welcome, Help, Backups and Report a problem**, in one new app. The tour opens once at the first
+  start (and once after this update) and is also the help: Crane, the strip, modes, models, Extras,
+  updates, what to do when something goes wrong, shortcuts. **Backups** copy your home folder to
+  another drive as dated folders of plain files, daily if you like, costing only what changed.
+  **Report a problem** makes a text file on how LuxOS is on the computer, with your names and
+  addresses taken out; nothing is sent.
+- **LuxOS's own mouse pointer and sounds**: the pointer in the icons' drawings, quiet synthesised
+  bells and an ignition for logging in and out.
+- **Updates are signed "LuxOS Updates"**, with the LuxOS logo.
+- **A screen on its side?** The top bar, the dock and the strip can stay on the main screen only:
+  the switch is at the bottom of Looks (or `luxos-look screens main`).
+- **Crane:** "Always" now lasts: allowed in that folder from now on (an MCP tool everywhere), listed
+  and undone in the desktop app's settings or with `crane --allowed` / `crane --forget`. Crane
+  looks up Blender's Python API in the installed Blender (`blender_api`) instead of guessing. Stopping
+  a chat frees it in seconds, and a run ends with its last word.
+- **Crane and Oracle update themselves** once a day from LuxOS's feed, never while the model is
+  answering. Nothing else does: the installer, drivers and kernel wait for you
+  (`AUTO=no` in `/etc/luxos/auto-update.conf` turns it off).
 - **Updates from LuxOS's feed**, kept above Pop's and Ubuntu's (priority 999: never a downgrade).
   Pop's offer to upgrade to its next release is switched off: LuxOS says when it moves on.
 
@@ -57,8 +74,6 @@ a computer that starts the older way (BIOS), and graphics cards other than NVIDI
 
 ## Known issues
 
-- **The first update notice is still signed "pop-system-updater".**
-- **The mouse pointer and sounds are still Pop's.** LuxOS's own come later.
 - **No ISO for computers without NVIDIA** in this release.
 - **A 24 GB card with a 27B model, 160K context and draft-ahead has about 0.5 GB left** for the
   desktop when the screens are on the same card. A smaller context, or `MTP=off`, leaves more.

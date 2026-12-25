@@ -300,21 +300,24 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 - `build-tools/test-update-live.sh`: the update tested on the first real computer (Beta 1 stopgaps to
   Beta 2): passed, after one stopgap-only problem (the old ollama package stopped the model).
 
-### Still open for Beta 2 (decide: in, or Beta 3)
+### Done after the walkthrough (25 December)
 
-Quick:
-- "pop-system-updater" on the first update notice (the name is set inside Pop's program).
-- Search for "Pop!_OS" and "Ubuntu" where people see them: boot menu, error messages, Settings.
-- Rebuild the ISO with the latest packages, `check-iso.sh`, then `release.sh prepare beta-2.0`.
+- "LuxOS Updates" on the updater's notices, and the LuxOS logo (luxos-settings 1.12, luxos-icons 1.1).
+- The sweep for Pop and Ubuntu names: the boot menu, os-release, login message and partitions were
+  already LuxOS; the only notice left was the updater's (fixed).
+- Wave 4: the pointer and the sounds (luxos-icons 1.1).
+- luxos-welcome 1.0: the tour and Help, Backups, Report a problem.
+- The bars on the main screen only, for a screen on its side (luxos-looks 1.6).
+- Feed: the Crane commit in versions; Crane and Oracle updating themselves (luxos-safety 1.3); a
+  Gitea Actions workflow (needs a runner and a secret: see .gitea/workflows/packages.yml).
+- Crane: "always" that lasts, and undoable (CraneTUI, Crane-Desktop, Crane's web page);
+  blender_api (luxos-mcp 2.3.1).
 
-Bigger:
-- Wave 4: cursor and sound themes.
-- Script the install and the Beta 1 → Beta 2 upgrade in the VM (`boot-iso.py --iso`).
-- Test a BIOS install, and an ISO without NVIDIA.
-- Welcome tour and Help; "Report a problem"; backups of people's own files; recovery check.
-- Feed: the Crane commit in versions, LuxOS's own updates installing themselves (Crane, Oracle),
-  Gitea Actions.
-- Crane's own items: "always allow" that lasts, the Blender API lookup, the systemctl rule, hub.conf.
-- Gaming mode that keeps the AI (`docs/multi-gpu-ideas.md`): the installer's per-card
-  recommendation, the "while gaming" model, possibly on another computer.
+### Still open
 
+- Rebuild the ISO with all of it, check-iso.sh, then release.sh prepare beta-2.0.
+- Script the install and the Beta 1 → Beta 2 upgrade in the VM; test a BIOS install (Pop's
+  systemd-boot package warns on every kernel update there: harmless) and an ISO without NVIDIA.
+- Register a runner for the Actions build (your PC or .88).
+- Crane: the systemctl rule in its instructions; hub.conf on .88.
+- Gaming mode that keeps the AI (docs/multi-gpu-ideas.md).
