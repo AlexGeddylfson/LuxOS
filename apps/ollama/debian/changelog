@@ -1,3 +1,13 @@
+ollama (0.40.25+luxos9) noble; urgency=medium
+
+  * Draft-ahead (multi-token prediction) for models whose file has the layer
+    for it, such as Qwen3.8 27B: 1.5-2.4 times as fast, the same answers
+    (tested on an RTX 3090). MTP=auto|off and MTP_DRAFT in model.conf; left
+    alone when ARGS chooses speculative decoding itself. luxos-model says
+    whether it is on. /usr/lib/luxos/gguf-mtp reads it from the model file.
+
+ -- crane <crane@example.com>  Fri, 25 Dec 2026 02:18:35 -0500
+
 ollama (0.40.25+luxos8) noble; urgency=medium
 
   * luxos-model list, luxos-model use NAME (each model keeps its own settings) and luxos-model card N:

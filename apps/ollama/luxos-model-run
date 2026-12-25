@@ -2,7 +2,7 @@
 # Runs the model described in /etc/luxos/model.conf with the llama-server that
 # comes with Ollama.
 set -eu
-NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD=
+NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3
 . /etc/luxos/model.conf
 more=()
 # The vision part stays in main memory: graphics memory is for the model.
@@ -14,6 +14,13 @@ if [ -e /proc/driver/nvidia/version ]; then
     [ -e "$gpu/libggml-cuda.so" ] || continue
     export LD_LIBRARY_PATH="$gpu:/usr/lib/ollama" GGML_BACKEND_PATH="$gpu/libggml-cuda.so"
   done
+fi
+# Draft-ahead: a model with a built-in multi-token-prediction layer drafts a few tokens ahead and the
+# model checks them, 1.5-2.4 times as fast with the same answers (Qwen3.8 27B on a 3090). Only for
+# models that have the layer, and not if ARGS chooses speculative decoding itself.
+case " $ARGS " in *" --spec-type "*|*" --spec-type="*) MTP=off ;; esac
+if [ "$MTP" != off ] && /usr/lib/luxos/gguf-mtp "$MODEL" >/dev/null 2>&1; then
+  more+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DRAFT")
 fi
 # The card(s) it loads on, counted by slot as nvidia-smi and "luxos-model card" do (CUDA's own order
 # puts the fastest first, which differs on computers with two kinds of card).

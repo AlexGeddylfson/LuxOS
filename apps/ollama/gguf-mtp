@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""gguf-mtp FILE: says whether a GGUF model has a built-in draft-ahead (multi-token prediction) layer,
+which llama-server can use with --spec-type draft-mtp. Exit 0 and prints the number of layers if it
+has one, exit 1 if it doesn't, exit 2 if the file can't be read as GGUF. It reads only the header."""
+
+import struct
+import sys
+
+# GGUF value types: their sizes, for those of fixed size.
+FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+INTEGER = {0: '<B', 1: '<b', 2: '<H', 3: '<h', 4: '<I', 5: '<i', 10: '<Q', 11: '<q'}
+STRING, ARRAY = 8, 9
+
+
+def read(file, size):
+    data = file.read(size)
+    if len(data) != size:
+        raise ValueError('the file ends early')
+    return data
+
+
+def number(file, form):
+    return struct.unpack(form, read(file, struct.calcsize(form)))[0]
+
+
+def skip(file, kind):
+    if kind in FIXED:
+        file.seek(FIXED[kind], 1)
+    elif kind == STRING:
+        file.seek(number(file, '<Q'), 1)
+    elif kind == ARRAY:
+        inner, count = number(file, '<I'), number(file, '<Q')
+        if inner in FIXED:
+            file.seek(FIXED[inner] * count, 1)
+        else:
+            for _ in range(count):
+                skip(file, inner)
+    else:
+        raise ValueError('unknown value type {}'.format(kind))
+
+
+def draft_layers(path):
+    with open(path, 'rb') as file:
+        if read(file, 4) != b'GGUF':
+            raise ValueError('not a GGUF file')
+        if number(file, '<I') < 2:
+            raise ValueError('a GGUF version too old to read')
+        number(file, '<Q')                       # tensors
+        for _ in range(number(file, '<Q')):      # keys
+            key = read(file, number(file, '<Q')).decode('utf-8', 'replace')
+            kind = number(file, '<I')
+            if key.endswith('.nextn_predict_layers') and kind in INTEGER:
+                return number(file, INTEGER[kind])
+            skip(file, kind)
+    return 0
+
+
+def main(arguments):
+    if len(arguments) != 1:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        layers = draft_layers(arguments[0])
+    except (OSError, ValueError, struct.error) as problem:
+        print('{}: {}'.format(arguments[0], problem), file=sys.stderr)
+        return 2
+    print(layers)
+    return 0 if layers > 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

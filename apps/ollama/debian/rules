@@ -10,6 +10,7 @@ override_dh_auto_install:
 	tar -x --zstd -f dl/ollama-linux-amd64.tar.zst -C $D/usr --no-same-owner --exclude='lib/ollama/cuda_v12*' bin lib/ollama
 	install -Dm755 luxos-model $D/usr/bin/luxos-model
 	install -Dm755 luxos-model-run $D/usr/lib/luxos/luxos-model-run
+	install -Dm755 gguf-mtp $D/usr/lib/luxos/gguf-mtp
 	install -Dm755 luxos-ollama $D/usr/lib/luxos/luxos-ollama
 	install -Dm644 model.conf $D/etc/luxos/model.conf
 	install -Dm644 ollama.service $D/usr/lib/systemd/system/ollama.service
