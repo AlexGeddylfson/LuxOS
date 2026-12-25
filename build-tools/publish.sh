@@ -12,7 +12,8 @@ set -euo pipefail
 OWNER="${LUXOS_OWNER:-stephen}" SITE="${LUXOS_SITE:-https://git.obsrh.life}" DIST=noble
 BASE="$SITE/api/packages/$OWNER/debian" REPO="${LUXOS_BUILD:-$HOME/.cache/luxos-build}/out/repo"
 list=; [ "${1:-}" != --list ] || { list=1; shift; }
-there="$(curl -fsS "$BASE/dists/$DIST/main/binary-amd64/Packages" 2>/dev/null || true)"
+# Two lists: packages for amd64, and those for any architecture ("all").
+there="$(for arch in amd64 all; do curl -fsS "$BASE/dists/$DIST/main/binary-$arch/Packages" 2>/dev/null || true; echo; done)"
 new=()
 while read -r name version file; do
     case "$name" in gh|*-dev) continue ;; esac  # gh has a source of its own
