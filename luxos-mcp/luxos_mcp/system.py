@@ -27,7 +27,14 @@ def attempt(function, *arguments, **options):
 def gpus():
     fields = ['name', 'driver_version', 'memory.total', 'memory.used', 'memory.free',
               'utilization.gpu', 'temperature.gpu']
-    out = attempt(run, ['nvidia-smi', '--query-gpu=' + ','.join(fields), '--format=csv,noheader'])
+    try:
+        out = run(['nvidia-smi', '--query-gpu=' + ','.join(fields), '--format=csv,noheader'], timeout=10)
+    except ToolError as problem:
+        if 'stopped answering' in str(problem):
+            return [{'problem': str(problem)}]
+        out = None
+    except OSError:
+        out = None
     if out is None:
         out = attempt(run, ['lspci']) or ''
         return [line.split(': ', 1)[-1] for line in out.splitlines()

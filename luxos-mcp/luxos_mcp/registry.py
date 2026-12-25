@@ -119,15 +119,31 @@ def find_session():
 
 
 def run(command, timeout=30, stdin=None, ok=(0,)):
-    """Runs a program, never through a shell. Returns what it printed."""
+    """Runs a program, never through a shell. Returns what it printed.
+
+    After the time is up it's killed, and then waited for only briefly: a program stuck in a driver
+    that has hung (nvidia-smi, when the NVIDIA driver hangs) can't be killed, and subprocess.run
+    would wait for it forever."""
     try:
-        done = subprocess.run(command, input=stdin, capture_output=True, text=True, errors='replace',
-                              timeout=timeout, env=dict(os.environ, LC_ALL='C.UTF-8'),
-                              **({} if stdin is not None else {'stdin': subprocess.DEVNULL}))
+        process = subprocess.Popen(command, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace',
+                                   env=dict(os.environ, LC_ALL='C.UTF-8'), start_new_session=True)
     except FileNotFoundError:
         raise ToolError('{} is not installed.'.format(command[0]))
+    try:
+        stdout, stderr = process.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            stuck = ' It can\'t be stopped: the driver it uses has stopped answering.'
+            if os.path.basename(command[0]) == 'nvidia-smi':
+                stuck = (' The graphics card\'s driver has stopped answering. Save what you can: the '
+                         'computer may not shut down normally, and need its power button held.')
+            raise ToolError('{} took longer than {} seconds.{}'.format(command[0], timeout, stuck))
         raise ToolError('{} took longer than {} seconds.'.format(command[0], timeout))
+    done = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
     if done.returncode not in ok:
         raise ToolError((done.stderr.strip() or done.stdout.strip() or
                          '{} failed ({}).'.format(command[0], done.returncode))[-3000:])

@@ -270,6 +270,7 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 1. ~~Start the screen reader off at first login~~ **Done:** luxos-settings 1.10, `luxos-quiet-first-start`.
 2. ~~The feed's priority pin~~ **Done:** luxos-settings 1.10, priority 999 (1000 and up downgrade: tested).
 3. luxos-icons wave 1 + the COSMIC app names.
-4. The `nvidia-smi` timeouts and the hung-driver warning.
+4. ~~The `nvidia-smi` timeouts and the hung-driver warning~~ **Done:** luxos-mcp 2.2.5, luxos-looks 1.4,
+   luxos-extras 1.4. The cause was subprocess.run waiting for an unkillable nvidia-smi after its timeout.
 5. `release.sh`, the release test script, and the upgrade test from Beta 1.
 6. Whatever of the rest fits.

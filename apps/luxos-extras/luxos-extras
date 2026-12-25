@@ -63,13 +63,31 @@ def extras():
     return {name: ini[name] for name in ini.sections()}
 
 
+def ask_card(*query, seconds=10):
+    """What nvidia-smi says, or None. Not waited for after the time is up: when the NVIDIA driver
+    hangs, nvidia-smi is stuck in it and can't be killed, and subprocess.run would wait forever."""
+    try:
+        smi = subprocess.Popen(['nvidia-smi', *query, '--format=csv,noheader,nounits'], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+    except OSError:
+        return None
+    try:
+        out, _ = smi.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        smi.kill()
+        try:
+            smi.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        return None
+    return out if smi.returncode == 0 else None
+
+
 def graphics():
     """The graphics card with the most memory, and its GB; None if there is none that a model fits in."""
     cards = []
     try:
-        told = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv,noheader,nounits'],
-                              capture_output=True, text=True, timeout=20)
-        for line in told.stdout.splitlines() if told.returncode == 0 else []:
+        for line in (ask_card('--query-gpu=name,memory.total', seconds=20) or '').splitlines():
             name, _, memory = line.rpartition(',')
             if memory.strip().isdigit():
                 cards.append((round(int(memory) / 1024), name.strip()))

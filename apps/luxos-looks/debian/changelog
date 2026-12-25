@@ -1,3 +1,12 @@
+luxos-looks (1.4) noble; urgency=medium
+
+  * When the graphics card's driver hangs, the overlay says so once: save your
+    work, the computer may need its power button held. It writes what's
+    waiting to the disks first, clears the card's numbers, and stops asking
+    the driver, since each nvidia-smi would get stuck too.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 05:00:00 -0500
+
 luxos-looks (1.3) noble; urgency=medium
 
   * The panel's Crane readout says Ready from the start: it showed Offline

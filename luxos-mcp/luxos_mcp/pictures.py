@@ -171,7 +171,11 @@ def free():
     try:
         out = run(['nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits'], timeout=20)
         return max(int(line) for line in out.split()) / 1024
-    except (ToolError, ValueError):
+    except ToolError as problem:
+        if 'stopped answering' in str(problem):
+            raise    # a hung driver: nothing may be started on the card
+        return None
+    except ValueError:
         return None
 
 

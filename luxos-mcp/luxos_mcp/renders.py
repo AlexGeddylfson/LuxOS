@@ -122,12 +122,15 @@ def unit_state(name, user=True):
 
 
 def free_memory():
-    """Free and total graphics memory in GB, of the card with the most free."""
+    """Free and total graphics memory in GB, of the card with the most free; None if no card says;
+    'hung' if the driver has stopped answering, when nothing may be started on the card."""
     try:
         out = run(['nvidia-smi', '--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'], timeout=20)
         best = max((int(free), int(total)) for free, total in (line.split(',') for line in out.splitlines() if line.strip()))
         return best[0] / 1024, best[1] / 1024
-    except (ToolError, ValueError):
+    except ToolError as problem:
+        return 'hung' if 'stopped answering' in str(problem) else None
+    except ValueError:
         return None
 
 
@@ -168,6 +171,10 @@ def gpu_free():
     while True:
         model = unit_state('luxos-model.service', user=False)
         memory = free_memory()
+        if memory == 'hung':
+            print("LUXOS: the graphics card's driver has stopped answering: nothing is started on it. "
+                  'Save what you can; the computer may need its power button held to restart.', flush=True)
+            return 1
         if model not in ('active', 'activating', 'deactivating') and (memory is None or memory[0] >= ENOUGH):
             print('LUXOS: the graphics card is free{}.'.format('' if memory is None else ': {:.1f} of {:.0f} GB'.format(*memory)), flush=True)
             return 0

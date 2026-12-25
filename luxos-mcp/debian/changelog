@@ -1,3 +1,15 @@
+luxos-mcp (2.2.5) noble; urgency=medium
+
+  * A hung NVIDIA driver no longer freezes the tools. nvidia-smi gets stuck in
+    it and can't be killed, and subprocess.run waited for it forever after its
+    timeout (system_overview, 24 December). Programs are now given up on after
+    their time; system_overview says the driver has stopped answering.
+  * Nothing is started on a card whose driver has stopped answering: GPU
+    renders and pictures refuse, where they took "no answer" for "free".
+  * luxos-mode: the same, when it reads the card's free memory.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 05:00:00 -0500
+
 luxos-mcp (2.2.4) noble; urgency=medium
 
   * look_on_gpu: a picture of one frame of a saved Blender file with its real

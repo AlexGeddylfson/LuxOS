@@ -35,10 +35,29 @@ def state():
         return {'mode': 'ai'}
 
 
+def ask_card(*query, seconds=10):
+    """What nvidia-smi says, or None. Not waited for after the time is up: when the NVIDIA driver
+    hangs, nvidia-smi is stuck in it and can't be killed, and subprocess.run would wait forever."""
+    try:
+        smi = subprocess.Popen(['nvidia-smi', *query, '--format=csv,noheader,nounits'], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+    except OSError:
+        return None
+    try:
+        out, _ = smi.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        smi.kill()
+        try:
+            smi.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        return None
+    return out if smi.returncode == 0 else None
+
+
 def free_memory():
     try:
-        out = subprocess.run(['nvidia-smi', '--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'],
-                             capture_output=True, text=True, timeout=10).stdout
+        out = ask_card('--query-gpu=memory.free,memory.total') or ''
         free, total = (int(part) / 1024 for part in out.splitlines()[0].split(','))
         return ' {:.1f} of {:.0f} GB graphics memory is free.'.format(free, total)
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):

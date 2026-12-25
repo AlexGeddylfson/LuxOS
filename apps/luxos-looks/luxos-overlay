@@ -25,23 +25,55 @@ EDGES = {name: getattr(GtkLayerShell.Edge, name.upper()) for name in ('top', 'ri
 data = {'mode': 'ai'}
 
 
+HUNG_AFTER = 15   # seconds without a word from nvidia-smi, which says something every 2
+
+
+def graphics_hung():
+    """The NVIDIA driver has stopped answering: nvidia-smi is stuck in it and can't be killed. A normal
+    shutdown would wait for it too. Write what's waiting to the disks, and say what to do, once."""
+    subprocess.Popen(['sync'], start_new_session=True)
+    try:
+        subprocess.Popen(['notify-send', '--urgency=critical', '--app-name=LuxOS', '--icon=dialog-warning',
+                          'The graphics card has stopped answering',
+                          'Save your work now. The computer may not restart normally: if it hangs, hold its '
+                          'power button. What was waiting has been written to the disks.'],
+                         start_new_session=True, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+    print('luxos-overlay: the graphics driver has stopped answering', file=sys.stderr, flush=True)
+
+
 def watch_graphics():
-    """nvidia-smi says how the graphics card is, every two seconds."""
+    """nvidia-smi says how the graphics card is, every two seconds. If it falls silent, the driver
+    has hung: then nothing more is asked of it."""
+    import selectors
     while True:
         try:
-            with subprocess.Popen(['nvidia-smi', '--query-gpu=memory.used,memory.total,temperature.gpu,utilization.gpu',
-                                   '--format=csv,noheader,nounits', '--loop=2'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as smi:
-                for row in smi.stdout:
-                    try:
-                        used, total, heat, load = (float(part) for part in row.split(','))
-                    except ValueError:
-                        break
-                    data.update(vram=used / 1024, vram_total=round(total / 1024), gpu_temp=heat, gpu=load)
-                smi.kill()
+            smi = subprocess.Popen(['nvidia-smi', '--query-gpu=memory.used,memory.total,temperature.gpu,utilization.gpu',
+                                    '--format=csv,noheader,nounits', '--loop=2'], stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         except OSError:
             return
+        waiting = selectors.DefaultSelector()
+        waiting.register(smi.stdout, selectors.EVENT_READ)
+        hung = False
+        while True:
+            if not waiting.select(timeout=HUNG_AFTER):
+                hung = smi.poll() is None   # still running, and silent
+                break
+            row = smi.stdout.readline()
+            try:
+                used, total, heat, load = (float(part) for part in row.split(','))
+            except ValueError:
+                break
+            data.update(vram=used / 1024, vram_total=round(total / 1024), gpu_temp=heat, gpu=load)
+        smi.kill()      # not waited for: stuck in a hung driver, it can't die
         for key in ('vram', 'vram_total', 'gpu_temp', 'gpu'):
             data.pop(key, None)
+        if hung:
+            graphics_hung()
+            return
+        smi.wait()
         time.sleep(30)
 
 
@@ -250,4 +282,5 @@ def main():
     return 0
 
 
-sys.exit(main())
+if __name__ == '__main__':
+    sys.exit(main())
