@@ -140,8 +140,10 @@ status)
   echo "Model: ${NAME:-none yet, see luxos-model --help}"
   if [ -n "$NAME" ]; then
     echo "Service: $(systemctl is-active luxos-model || true), $(luxos-mode)"
-    MTP=auto; . "$CONFIG"
-    if [ "$MTP" = off ]; then echo "Draft-ahead: off (MTP=off)"
+    MTP=auto ARGS=; . "$CONFIG"
+    case " $ARGS " in *" --spec-type "*|*" --spec-type="*) spec=1 ;; *) spec= ;; esac
+    if [ -n "$spec" ]; then echo "Draft-ahead: as ARGS sets it (--spec-type)"
+    elif [ "$MTP" = off ]; then echo "Draft-ahead: off (MTP=off)"
     elif /usr/lib/luxos/gguf-mtp "$MODEL" >/dev/null 2>&1; then echo "Draft-ahead: on, the model has the layer for it"
     else echo "Draft-ahead: no, the model has no layer for it"; fi
     if systemctl is-active --quiet luxos-model-awake; then echo "Keeps this computer awake: yes, while the model runs"

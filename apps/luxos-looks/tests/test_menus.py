@@ -70,6 +70,14 @@ class Reading(unittest.TestCase):
             raise subprocess.TimeoutExpired('nvidia-smi', 12)
         self.assertEqual(menus.cards(hung), [])
 
+    def test_busy(self):
+        self.assertEqual(menus.busy('/nonexistent', lambda port: [{'is_processing': True}, {'is_processing': False}]), 1)
+        self.assertEqual(menus.busy('/nonexistent', lambda port: {'error': 'slots are off'}), 0)
+
+        def down(port):
+            raise OSError('refused')
+        self.assertEqual(menus.busy('/nonexistent', down), 0)
+
     def test_model_card(self):
         path = os.path.join(tempfile.mkdtemp(), 'model.conf')
         with open(path, 'w') as file:

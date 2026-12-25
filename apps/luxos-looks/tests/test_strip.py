@@ -14,6 +14,8 @@ if cairo:
     from luxos_crane import corner
 
 W, H = 2000, 40
+# Every figure on the strip opens something.
+CLICKABLE = ['mode', 'crane', 'model', 'gpu', 'gpu', 'monitor', 'monitor']
 DATA = dict(mode='ai', crane='working', model='Qwen3.8-27B', vram=20.0, vram_total=24, gpu=10, gpu_temp=50, cpu=2, ram=12, ram_total=63)
 
 
@@ -39,7 +41,7 @@ class Strip(unittest.TestCase):
 
     def test_idle_it_is_as_before_and_leaves_the_bar_alone(self):
         image, spots = self.draw(crane='idle')
-        self.assertEqual([s[4] for s in spots], ['mode', 'crane'])
+        self.assertEqual([s[4] for s in spots], CLICKABLE)
         self.assertFalse(self.painted(image, W - 50))
 
     def test_while_crane_works_the_bar_shows_it_and_opens_the_chat(self):
@@ -56,7 +58,7 @@ class Strip(unittest.TestCase):
         f.event('run', {'active': False})
         self.assertEqual(self.draw(crane='idle', crane_follow=f)[1][-1][4], 'chat:session_1')
         f.stopped = time.monotonic() - corner.LINGER - 1
-        self.assertEqual([s[4] for s in self.draw(crane='idle', crane_follow=f)[1]], ['mode', 'crane'])
+        self.assertEqual([s[4] for s in self.draw(crane='idle', crane_follow=f)[1]], CLICKABLE)
 
     def test_a_long_line_keeps_its_newest_words(self):
         image = cairo.ImageSurface(cairo.FORMAT_ARGB32, 10, 10)

@@ -6,6 +6,7 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import unittest
@@ -15,6 +16,10 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def load_overlay():
+    # The overlay puts /usr/lib/luxos first on the path: this repo's luxos_looks is loaded before it, so
+    # that the tests (these and the others after them) use this repo's code and not the installed copy.
+    sys.path.insert(0, HERE)
+    import luxos_looks.draw, luxos_looks.looks, luxos_looks.menus  # noqa: F401,E401
     loader = importlib.machinery.SourceFileLoader('luxos_overlay', os.path.join(HERE, 'luxos-overlay'))
     spec = importlib.util.spec_from_loader('luxos_overlay', loader)
     module = importlib.util.module_from_spec(spec)

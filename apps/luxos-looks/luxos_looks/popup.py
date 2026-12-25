@@ -100,7 +100,8 @@ class Menu(Gtk.Window):
             row.pack_end(cross, False, False, 0)
         self.box.add(row)
 
-    def show_at(self, monitor, x, y):
+    def show_at(self, monitor, x, y, upward=False):
+        """At x, y of the monitor: below that point, or above it near the bottom of the screen."""
         close()
         catcher = Gtk.Window()
         layer(catcher, monitor, ('top', 'bottom', 'left', 'right'))
@@ -111,7 +112,14 @@ class Menu(Gtk.Window):
         catcher.connect('button-press-event', close)
         catcher.show_all()
         area = monitor.get_geometry()
-        layer(self, monitor, ('top', 'left'), (int(y), int(max(0, min(x, area.width - 380)))))
+        self.box.show_all()
+        width = self.box.get_preferred_width()[1]        # its own width, to keep it on the screen
+        x = int(max(8, min(x, area.width - width - 8)))
+        if upward:
+            layer(self, monitor, ('bottom', 'left'), (0, x))
+            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, int(max(0, area.height - y + 24)))
+        else:
+            layer(self, monitor, ('top', 'left'), (int(y), x))
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)   # Escape closes it
         self.set_app_paintable(True)
         self.connect('draw', clear)

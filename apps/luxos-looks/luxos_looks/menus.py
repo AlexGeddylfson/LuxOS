@@ -112,6 +112,29 @@ def cards(run=subprocess.run):
     return found
 
 
+def busy(config='/etc/luxos/model.conf', fetch=None):
+    """How many conversations the main model is answering now (0 if it can't say)."""
+    import urllib.request
+    port = '1234'
+    try:
+        with open(config) as file:
+            for line in file:
+                if line.startswith('PORT='):
+                    port = line.partition('=')[2].strip().strip('"') or port
+    except OSError:
+        pass
+    try:
+        if fetch is None:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open('http://127.0.0.1:{}/slots'.format(port), timeout=2) as answer:
+                slots = json.load(answer)
+        else:
+            slots = fetch(port)
+        return sum(1 for slot in slots if isinstance(slot, dict) and slot.get('is_processing'))
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
 def model_card(config='/etc/luxos/model.conf'):
     """The card the model is set to load on: '0', '0,1', or None for all of them."""
     try:

@@ -1,6 +1,9 @@
 luxos-looks (1.5.1) noble; urgency=medium
 
   * luxos-look-login can be loaded without running (for tests and by hand).
+  * The menus open where they were clicked on every look (the card and the dial
+    are on the right), above the click near the bottom, and inside the screen.
+  * The model menu says when the model is answering chats, which switching stops.
 
  -- crane <crane@example.com>  Fri, 25 Dec 2026 02:32:43 -0500
 

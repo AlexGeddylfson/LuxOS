@@ -237,6 +237,10 @@ def model_menu(menu):
                   about='{:.1f} GB'.format(size), mark='on' if running else 'off')
     if not found:
         menu.item('No models yet', about='Get one in the app Extras')
+    answering = menus.busy() if found else 0
+    if answering:
+        menu.item('Answering {} chat{} now'.format(answering, '' if answering == 1 else 's'),
+                  about='Switching the model or its card stops {}'.format('it' if answering == 1 else 'them'))
     cards = menus.cards()
     if len(cards) > 1:
         menu.separator()
@@ -256,8 +260,8 @@ def act(what, event=None, widget=None):
     if what in ('mode', 'model') and widget is not None:
         menu = popup.Menu()
         (mode_menu if what == 'mode' else model_menu)(menu)
-        # Under the click: the piece's own position on its monitor is its margins (Wayland gives no other).
-        menu.show_at(widget.monitor, (event.x if event else 0) + widget.left - 20, widget.get_allocated_height() + widget.top + 4)
+        x, y = widget.on_screen(event.x if event else 0, event.y if event else 0)
+        menu.show_at(widget.monitor, x - 20, y + 12, upward=y > widget.monitor.get_geometry().height / 2)
     elif what == 'mode':
         subprocess.Popen(['luxos-mode', 'toggle'])
     elif what == 'model':
@@ -288,7 +292,7 @@ class Piece(Gtk.Window):
         super().__init__()
         self.look, self.spots, self.hover = look, [], None
         layer, edges, width, height, margins, room, self.how = PIECES[name]
-        self.monitor, self.top, self.left = monitor, margins[0], margins[3]
+        self.monitor, self.edges, self.margins = monitor, edges.split(), margins
         self.pressed = None
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'luxos-' + name)
@@ -327,6 +331,25 @@ class Piece(Gtk.Window):
         """Clicks anywhere else go to what is behind."""
         import cairo
         self.input_shape_combine_region(cairo.Region([cairo.RectangleInt(*map(int, spot[:4])) for spot in self.spots]))
+
+    def on_screen(self, x, y):
+        """Where a point of this piece is on its monitor. Wayland doesn't say where a window is, but a
+        layer window's place follows from its edges, margins and size."""
+        area, width, height = self.monitor.get_geometry(), self.get_allocated_width(), self.get_allocated_height()
+        top, right, bottom, left = self.margins
+        if 'left' in self.edges:
+            x0 = left
+        elif 'right' in self.edges:
+            x0 = area.width - right - width
+        else:
+            x0 = (area.width - width) / 2
+        if 'top' in self.edges:
+            y0 = top
+        elif 'bottom' in self.edges:
+            y0 = area.height - bottom - height
+        else:
+            y0 = (area.height - height) / 2
+        return x0 + x, y0 + y
 
     def at(self, event):
         for x, y, width, height, what in self.spots:
