@@ -64,6 +64,12 @@ Taken from what LuxOS already looks like: the logo, the Mission control strip, B
 
 ### How they get made
 
+**As built (Beta 2):** instead of drawing by hand, the drawings are [Lucide](https://lucide.dev)'s
+(ISC licence), the set Oracle already draws with, so LuxOS, Oracle and Crane match. `luxos-icons/names.py`
+maps each icon name to a drawing; `make-icons.py` makes the tiles (dark, white drawing, corner brackets
+in the accent), line drawings and symbolic icons; `check-icons.py` draws the contact sheet with resvg.
+The plan below was the first idea.
+
 Drawing 665 icons by hand isn't realistic for a beta. Proposed:
 
 1. **About 40 drawn by hand:** the ones on screen all the time (wave 1 below). They set the style.
@@ -269,7 +275,10 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 
 1. ~~Start the screen reader off at first login~~ **Done:** luxos-settings 1.10, `luxos-quiet-first-start`.
 2. ~~The feed's priority pin~~ **Done:** luxos-settings 1.10, priority 999 (1000 and up downgrade: tested).
-3. luxos-icons wave 1 + the COSMIC app names.
+3. ~~luxos-icons, and COSMIC's app names~~ **Done:** luxos-icons 1.0 (waves 1 to 3: every COSMIC icon
+   name, its apps' and top bar's own, in Lucide's drawings as Oracle uses them; one colour per look),
+   luxos-settings 1.10 (plain app names, "LuxOS" at the login screen, XTerm hidden). Wave 4,
+   cursor and sounds, is still to do.
 4. ~~The `nvidia-smi` timeouts and the hung-driver warning~~ **Done:** luxos-mcp 2.2.5, luxos-looks 1.4,
    luxos-extras 1.4. The cause was subprocess.run waiting for an unkillable nvidia-smi after its timeout.
 5. `release.sh`, the release test script, and the upgrade test from Beta 1.

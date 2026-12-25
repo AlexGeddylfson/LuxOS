@@ -10,6 +10,12 @@ if [ "$1" = remove ]; then
     file=/usr/share/cosmic/com.system76.CosmicAppList/v1/favorites
     if [ -L "$file" ]; then rm "$file"; fi
     dpkg-divert --quiet --package luxos-settings --remove --rename --divert "$file.pop" "$file"
+    /usr/lib/luxos/luxos-names --list > /run/luxos-names.list || true
+    /usr/lib/luxos/luxos-names --remove || true
+    while read -r file; do
+        dpkg-divert --quiet --package luxos-settings --remove --rename --divert "$file.cosmic" "$file"
+    done < /run/luxos-names.list
+    rm -f /run/luxos-names.list
 fi
 
 #DEBHELPER#

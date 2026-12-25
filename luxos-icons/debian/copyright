@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: luxos-icons
+
+Files: *
+Copyright: 2026 Stephen Robinson and Crane
+License: MIT
+
+Files: lucide/* LuxOS*/*
+Copyright: 2026 Lucide Icons and Contributors
+License: ISC
+ The drawings are Lucide's (https://lucide.dev), arranged and coloured for LuxOS.
+ See /usr/share/doc/luxos-icons/LICENSE.lucide.

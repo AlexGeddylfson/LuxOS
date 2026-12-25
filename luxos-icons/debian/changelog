@@ -1,0 +1,8 @@
+luxos-icons (1.0) noble; urgency=medium
+
+  * LuxOS's own icons, from Lucide's drawings (the set Oracle uses): all 481
+    of COSMIC's icon names and its apps' own, plus LuxOS's apps. App tiles,
+    line drawings for places, files and devices, and symbolic icons. Each
+    look whose colour isn't LuxOS blue gets its own colour of the theme.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 06:00:00 -0500

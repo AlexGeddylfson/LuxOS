@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# LuxOS/ is made by make-icons.py and kept in git; the looks' colours of it are made here.
+P = debian/luxos-icons
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p $(P)/usr/share/icons $(P)/usr/share/doc/luxos-icons
+	cp -r LuxOS $(P)/usr/share/icons/
+	python3 make-variants.py $(P)/usr/share/icons
+	cp lucide/LICENSE $(P)/usr/share/doc/luxos-icons/LICENSE.lucide

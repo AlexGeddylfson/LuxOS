@@ -3,12 +3,12 @@
 import re
 import sys
 
-from luxos_looks.looks import LOOKS
+from luxos_looks.looks import LOOKS, icon_theme
 
 RADII = ('radius_xs', 'radius_s', 'radius_m', 'radius_l', 'radius_xl')
 
 
-def theme(look):
+def theme(key, look):
     with open('base-{}.ron'.format('dark' if look['dark'] else 'light')) as file:
         text = file.read()
 
@@ -32,7 +32,7 @@ def theme(look):
     put('window_hint', color(look['accent']))
     put('gaps', '({}, {})'.format(*look['gaps']))
     put('active_hint', str(look['hint']))
-    put('icon_theme', '"Cosmic"')
+    put('icon_theme', '"{}"'.format(icon_theme(key)))
     for part in ('system_interface', 'panel', 'applets'):
         put('frosted_' + part, str(look.get('frosted', False)).lower())
     for part, font in (('font', look['font']), ('mono_font', look['mono'])):
@@ -43,4 +43,4 @@ def theme(look):
 
 for key, look in LOOKS.items():
     with open('{}/{}/theme.ron'.format(sys.argv[1], key), 'w') as file:
-        file.write(theme(look))
+        file.write(theme(key, look))

@@ -69,3 +69,8 @@ LOOKS = {
         panel=panel(opacity=0.9), dock=dock(), hud=['card']),
 }
 DEFAULT = 'mission-control'
+
+
+def icon_theme(key):
+    """The icon theme a look uses (luxos-icons): LuxOS, in LuxOS blue, or the look's own colour of it."""
+    return 'LuxOS' if LOOKS[key]['accent'].lower() == '#3fa9f5' else 'LuxOS-' + key

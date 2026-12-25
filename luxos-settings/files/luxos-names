@@ -1,0 +1,95 @@
+#!/usr/bin/python3 -I
+"""Plain names for COSMIC's apps ("Terminal", not "COSMIC Terminal"), LuxOS as the desktop's name at
+the login screen, and XTerm hidden, since LuxOS has its own terminal.
+
+    luxos-names            write LuxOS's copies (luxos-settings' postinst, and its trigger when an
+                           app's own file changes)
+    luxos-names --list     the files it looks after, one a line (for the postinst's dpkg-divert)
+    luxos-names --remove   delete LuxOS's copies (luxos-settings' prerm, before the diversions go)
+
+COSMIC's own files are never edited: luxos-settings diverts each to NAME.cosmic, where its updates
+keep arriving, and this writes NAME from it again. An app that isn't installed gets no copy."""
+import os
+import re
+import subprocess
+import sys
+
+APPS = '/usr/share/applications/'
+FILES = {
+    APPS + 'com.system76.CosmicTerm.desktop': 'Terminal',
+    APPS + 'com.system76.CosmicEdit.desktop': 'Text Editor',
+    APPS + 'com.system76.CosmicSettings.desktop': 'Settings',
+    APPS + 'com.system76.CosmicStore.desktop': 'Store',
+    APPS + 'com.system76.CosmicMonitor.desktop': 'System Monitor',
+    APPS + 'com.system76.CosmicPlayer.desktop': 'Media Player',
+    APPS + 'com.system76.CosmicScreenshot.desktop': 'Screenshot',
+    APPS + 'com.system76.CosmicViewer.desktop': 'Image Viewer',
+    APPS + 'com.system76.CosmicFiles.desktop': 'Files',
+    APPS + 'com.system76.Popsicle.desktop': 'USB Flasher',
+    APPS + 'debian-xterm.desktop': None,       # hidden
+    APPS + 'debian-uxterm.desktop': None,
+    '/usr/share/wayland-sessions/cosmic.desktop': 'LuxOS',
+}
+SUFFIX = '.cosmic'
+
+
+def rename(text, name):
+    """The file with the new name, translations without "COSMIC", and hidden if name is None."""
+    out, section = [], ''
+    for line in text.splitlines():
+        if line.startswith('['):
+            section = line.strip()
+        elif section == '[Desktop Entry]':
+            key = line.split('=', 1)[0].strip()
+            if key == 'Name' and name:
+                line = 'Name=' + name
+            elif key.startswith(('Name[', 'GenericName')):
+                # "COSMIC Terminal" becomes "Terminal"; where a language joins a word to it
+                # (Georgian's "COSMIC-ის"), it becomes LuxOS's.
+                line = re.sub(r'=\s*COSMIC\s+', '=', line).replace('COSMIC', 'LuxOS')
+            elif key.startswith('Comment'):
+                line = line.replace('COSMIC', 'LuxOS')
+            elif key == 'NoDisplay' and name is None:
+                continue
+        out.append(line)
+        if line.strip() == '[Desktop Entry]' and name is None:
+            out.append('NoDisplay=true')
+    return '\n'.join(out) + '\n'
+
+
+def ours(path):
+    """Whether luxos-settings has moved the app's own file aside, so that PATH is LuxOS's copy."""
+    done = subprocess.run(['dpkg-divert', '--listpackage', path], capture_output=True, text=True)
+    return done.stdout.strip() == 'luxos-settings'
+
+
+def write():
+    for path, name in FILES.items():
+        if not ours(path):
+            continue
+        source = path + SUFFIX
+        if not os.path.exists(source):      # the app has gone: so does its copy
+            if os.path.exists(path):
+                os.remove(path)
+            continue
+        with open(source, encoding='utf-8') as file:
+            text = rename(file.read(), name)
+        with open(path + '.new', 'w', encoding='utf-8') as file:
+            file.write(text)
+        os.chmod(path + '.new', 0o644)
+        os.replace(path + '.new', path)
+
+
+def remove():
+    for path in FILES:
+        if ours(path) and os.path.exists(path):
+            os.remove(path)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--list']:
+        print('\n'.join(FILES))
+    elif sys.argv[1:] == ['--remove']:
+        remove()
+    else:
+        write()

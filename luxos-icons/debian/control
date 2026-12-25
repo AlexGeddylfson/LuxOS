@@ -1,0 +1,15 @@
+Source: luxos-icons
+Section: x11
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.6.2
+
+Package: luxos-icons
+Architecture: all
+Depends: ${misc:Depends}, cosmic-icons, pop-icon-theme
+Description: LuxOS's icon theme
+ Lucide's line drawings in LuxOS's style: dark tiles with corner brackets
+ for apps, line drawings for folders, files and devices, and symbolic icons
+ that take each look's colours. One colour of it for each LuxOS look.
+ Anything not drawn yet comes from COSMIC's and Pop's icons.

@@ -17,6 +17,18 @@ if [ "$1" = configure ]; then
     ln -sfn /usr/lib/luxos/dock-favorites "$file"
 fi
 
+# Plain names for COSMIC's apps, LuxOS at the login screen, XTerm hidden: each app's own file is
+# moved aside (NAME.cosmic, where its updates arrive) and luxos-names writes LuxOS's copy from it,
+# again whenever it changes (the trigger on /usr/share/applications).
+if [ "$1" = configure ]; then
+    /usr/lib/luxos/luxos-names --list | while read -r file; do
+        dpkg-divert --quiet --package luxos-settings --add --rename --divert "$file.cosmic" "$file"
+    done
+fi
+if [ "$1" = configure ] || [ "$1" = triggered ]; then
+    /usr/lib/luxos/luxos-names || echo "luxos-names: the apps keep COSMIC's names for now" >&2
+fi
+
 # A mistake in Pop's sound files (an empty value that isn't allowed to be empty) made sound cards with
 # many channels, such as the GoXLR, one single output. Done again when those files are updated.
 if [ "$1" = configure ] || [ "$1" = triggered ]; then

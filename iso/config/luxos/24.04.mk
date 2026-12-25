@@ -42,6 +42,7 @@ DISTRO_PKGS=\
 	pop-desktop \
 	luxos-settings \
 	luxos-looks \
+	luxos-icons \
 	luxos-plymouth-theme \
 	luxos-mcp \
 	oracle

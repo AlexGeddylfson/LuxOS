@@ -6,6 +6,10 @@ luxos-settings (1.10) noble; urgency=medium
     first login only. Super+Alt+S turns it on.
   * LuxOS's own feed on its Gitea gets priority 999: its packages win over
     Ubuntu's, and nothing installed newer than the feed is taken back.
+  * COSMIC's apps have plain names: Terminal, Text Editor, Settings, Store…
+    The login screen calls the desktop LuxOS. XTerm and UXTerm are hidden.
+    COSMIC's own files are moved aside and LuxOS's copies are written from
+    them again when they change, so its updates still arrive.
 
  -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 04:15:00 -0500
 

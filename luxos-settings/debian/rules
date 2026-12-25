@@ -12,6 +12,7 @@ override_dh_install:
 	install -Dm644 files/crane.json debian/luxos-settings/etc/crane/config.json
 	install -Dm755 files/nvidia-devices debian/luxos-settings/usr/lib/luxos/nvidia-devices
 	install -Dm755 files/luxos-autologin debian/luxos-settings/usr/bin/luxos-autologin
+	install -Dm755 files/luxos-names debian/luxos-settings/usr/lib/luxos/luxos-names
 	# The screen reader starts off at the first login: COSMIC's first-start setup turns it on.
 	install -Dm755 files/luxos-quiet-first-start debian/luxos-settings/usr/lib/luxos/luxos-quiet-first-start
 	install -Dm644 files/luxos-quiet-first-start.desktop debian/luxos-settings/etc/xdg/autostart/luxos-quiet-first-start.desktop

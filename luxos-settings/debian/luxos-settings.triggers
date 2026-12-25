@@ -1,1 +1,3 @@
 interest-noawait /usr/share/alsa/ucm2/common/pcm/split.conf
+interest-noawait /usr/share/applications
+interest-noawait /usr/share/wayland-sessions

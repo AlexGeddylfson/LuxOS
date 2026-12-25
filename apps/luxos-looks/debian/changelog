@@ -4,6 +4,8 @@ luxos-looks (1.4) noble; urgency=medium
     work, the computer may need its power button held. It writes what's
     waiting to the disks first, clears the card's numbers, and stops asking
     the driver, since each nvidia-smi would get stuck too.
+  * Each look brings its icons: LuxOS's own (luxos-icons), in the look's
+    colour where it isn't LuxOS blue.
 
  -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 05:00:00 -0500
 
