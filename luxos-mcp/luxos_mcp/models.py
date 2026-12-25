@@ -74,10 +74,11 @@ def model_status():
 
 
 @tool('Switches the graphics card between games and AI. "gaming" unloads the AI models, freeing their '
-      'graphics memory, and raises performance; "ai" brings the models back. If you are an agent that runs '
-      'on the main model, "gaming" stops you too: tell the person that first. They get you back with '
-      '"luxos-mode ai", or when the game ends if it was started with GameMode.',
-      {'mode': {'type': 'string', 'enum': ['gaming', 'ai']}}, ['mode'], changes=True)
+      'graphics memory, and raises performance; "general" unloads them and changes nothing else; "ai" brings '
+      'the models back. If you are an agent that runs on the main model, "gaming" and "general" stop you too: '
+      'tell the person that first. They get you back with "luxos-mode ai", or when the game ends if it was '
+      'started from AI mode.',
+      {'mode': {'type': 'string', 'enum': ['gaming', 'general', 'ai']}}, ['mode'], changes=True)
 def set_mode(mode):
     return json.loads(as_root('mode', mode, timeout=180))
 

@@ -1,3 +1,10 @@
+ollama (0.40.25+luxos8) noble; urgency=medium
+
+  * luxos-model list, luxos-model use NAME (each model keeps its own settings) and luxos-model card N:
+    the card(s) the model loads on, counted by slot (CUDA_DEVICE_ORDER=PCI_BUS_ID).
+
+ -- crane <crane@example.com>  Fri, 25 Dec 2026 01:31:32 -0500
+
 ollama (0.40.25+luxos7) noble; urgency=medium
 
   * The main model doesn't start while the graphics card is lent, for a

@@ -108,7 +108,7 @@ def share(part, whole):
 
 
 def mode(data):
-    return 'Gaming' if data.get('mode') == 'gaming' else 'AI'
+    return {'gaming': 'Gaming', 'general': 'General'}.get(data.get('mode'), 'AI')
 
 
 def model(data, most=22):
@@ -116,7 +116,7 @@ def model(data, most=22):
     Qwen3.8-27B-Uncensored-OrcaRouter, and with too little room Qwen3.8-27B-OrcaRouter."""
     name = data.get('model')
     if not name:
-        return 'Unloaded' if data.get('mode') == 'gaming' else 'None loaded'
+        return 'Unloaded' if data.get('mode') in ('gaming', 'general') else 'None loaded'
     name, _, tag = str(name).rsplit('/', 1)[-1].partition(':')
     quant = r'(i?q\d\w*|[bf]f?16|f32)'
     name = re.sub(r'([-_.](gguf|' + quant + r'))+$', '', name, flags=re.I)
@@ -153,7 +153,8 @@ def card(pen, w, h, data):
     pen.rule((x, y + 174), (x + width, y + 174))
     pen.label(x, y + 200, 'Mode')
     pen.say(x + width, y + 201, mode(data), 16, pen.accent, 'right', True)
-    return [(0, h - 56, w, 56, 'mode')]
+    return [(0, 0, w, y + 60, 'gpu'), (0, y + 60, w, 64, 'model'), (0, y + 124, w / 2, 50, 'gpu'),
+            (w / 2, y + 124, w / 2, 50, 'monitor'), (0, h - 56, w, 56, 'mode')]
 
 
 def strip(pen, w, h, data):
@@ -163,11 +164,11 @@ def strip(pen, w, h, data):
     live = follow is not None and follow.chat and follow.shown()
     for name, value, color, what in (
             ('Mode', mode(data), pen.accent, 'mode'), ('Crane', crane(data), pen.accent if data.get('crane') in ('working', 'waiting') else None, 'crane'),
-            ('Model', model(data), None, None),
-            ('VRAM', '{} / {} GB'.format(number(data.get('vram'), '{:.1f}'), number(data.get('vram_total'))), None, None),
-            ('GPU', '{}  {}'.format(number(data.get('gpu'), '{:.0f}%'), number(data.get('gpu_temp'), '{:.0f}°')), None, None),
-            ('CPU', number(data.get('cpu'), '{:.0f}%'), None, None),
-            ('RAM', '{} / {} GB'.format(number(data.get('ram')), number(data.get('ram_total'))), None, None)):
+            ('Model', model(data), None, 'model'),
+            ('VRAM', '{} / {} GB'.format(number(data.get('vram'), '{:.1f}'), number(data.get('vram_total'))), None, 'gpu'),
+            ('GPU', '{}  {}'.format(number(data.get('gpu'), '{:.0f}%'), number(data.get('gpu_temp'), '{:.0f}°')), None, 'gpu'),
+            ('CPU', number(data.get('cpu'), '{:.0f}%'), None, 'monitor'),
+            ('RAM', '{} / {} GB'.format(number(data.get('ram')), number(data.get('ram_total'))), None, 'monitor')):
         width = max(pen.label(x, h / 2 - 4, name, size=9), pen.say(x, h / 2 + 11, value, 14, color))
         if what:
             spots.append((x - 14, 0, width + 28, h, what))

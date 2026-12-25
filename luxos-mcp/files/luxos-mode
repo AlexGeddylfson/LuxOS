@@ -3,13 +3,15 @@
 
   luxos-mode                 which mode it is
   luxos-mode gaming          unload the AI models and get ready to play
+  luxos-mode general         unload the AI models, and nothing else: the desktop, with the
+                             graphics card free for other programs
   luxos-mode ai              bring the models back
-  luxos-mode toggle          the other one
+  luxos-mode toggle          AI mode, or gaming mode from AI mode
   luxos-mode auto on|off     whether starting a game switches by itself
   luxos-mode watch           what does that (luxos-gamewatch.service runs it)
 
 A mode chosen by hand stays until you choose again. One that a game switched on
-goes when the game does.
+goes when the game does, back to the mode before it.
 """
 
 import json
@@ -25,6 +27,9 @@ HELPER = '/usr/lib/luxos/luxos-helper'
 SERVICE = 'luxos-gamewatch.service'
 EVERY = 2         # seconds between looks
 AFTER = 15        # seconds without a game before the models return: games restart themselves
+
+
+NAMES = {'ai': 'AI', 'general': 'General', 'gaming': 'Gaming'}
 
 
 def state():
@@ -83,7 +88,9 @@ def switch(mode, by='manual'):
     result = json.loads(done.stdout)
     if result['mode'] == before:
         print('It is in {} mode{}.'.format(before, ', until you switch it back' if result.get('by') == 'manual' else ''))
-    elif mode == 'gaming':
+    elif result['mode'] == 'general':     # also a game ending that was started from general mode
+        tell('General mode', ('The AI models are unloaded.' if before == 'ai' and result.get('stopped') else 'No AI model is loaded.') + free_memory())
+    elif result['mode'] == 'gaming':
         tell('Gaming mode', ('The AI models are unloaded.' if result.get('stopped') else 'No AI model was loaded.') + free_memory())
     else:
         tell('AI mode', 'The models are loading again.' if result.get('started') else 'There were no models to bring back.')
@@ -181,12 +188,12 @@ def main(arguments):
         now = state()
         auto = subprocess.run(['systemctl', '--user', 'is-active', SERVICE], capture_output=True, text=True).stdout.strip()
         print('{} mode.{} Games switch it by themselves: {}.'.format(
-            'Gaming' if now['mode'] == 'gaming' else 'AI', free_memory(), 'yes' if auto == 'active' else 'no'))
+            NAMES.get(now['mode'], 'AI'), free_memory(), 'yes' if auto == 'active' else 'no'))
         return 0
-    if arguments in (['gaming'], ['ai']):
+    if arguments in (['gaming'], ['general'], ['ai']):
         return switch(arguments[0])
     if arguments == ['toggle']:
-        return switch('ai' if state()['mode'] == 'gaming' else 'gaming')
+        return switch('gaming' if state()['mode'] == 'ai' else 'ai')
     if arguments in (['auto', 'on'], ['auto', 'off']):
         # "mask" because it is on for everyone by default.
         steps = [['unmask'], ['start']] if arguments[1] == 'on' else [['mask', '--now']]

@@ -15,6 +15,7 @@ override_dh_auto_install:
 	cp -r luxos_looks $(P)/usr/lib/luxos/
 	install -Dm755 luxos-look $(P)/usr/bin/luxos-look
 	install -Dm755 luxos-overlay $(P)/usr/lib/luxos/luxos-overlay
+	install -Dm755 luxos-gpu-watch $(P)/usr/lib/luxos/luxos-gpu-watch
 	./first-wallpaper $(P)/usr/lib/luxos/first-wallpaper
 	install -Dm644 luxos-look.desktop $(P)/usr/share/applications/luxos-look.desktop
 	install -Dm755 luxos-look-login $(P)/usr/lib/luxos/luxos-look-login

@@ -333,8 +333,9 @@ def on_the_card(file, frames, max_minutes, before=''):
         STOP.pop(call, None)
         ONE.release()
     ended = outcome()
-    back = 'gaming mode: it comes back after the game'
-    if mode() != 'gaming':
+    back = {'gaming': 'gaming mode: it comes back after the game',
+            'general': 'general mode: it comes back with AI mode'}.get(mode())
+    if back is None:
         end = time.monotonic() + MODEL_BACK
         while not model_answers() and time.monotonic() < end:
             time.sleep(2)

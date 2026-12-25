@@ -2,7 +2,7 @@
 # Runs the model described in /etc/luxos/model.conf with the llama-server that
 # comes with Ollama.
 set -eu
-NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS=
+NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD=
 . /etc/luxos/model.conf
 more=()
 # The vision part stays in main memory: graphics memory is for the model.
@@ -15,5 +15,9 @@ if [ -e /proc/driver/nvidia/version ]; then
     export LD_LIBRARY_PATH="$gpu:/usr/lib/ollama" GGML_BACKEND_PATH="$gpu/libggml-cuda.so"
   done
 fi
+# The card(s) it loads on, counted by slot as nvidia-smi and "luxos-model card" do (CUDA's own order
+# puts the fastest first, which differs on computers with two kinds of card).
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+if [ -n "$CARD" ]; then export CUDA_VISIBLE_DEVICES="$CARD"; fi
 # shellcheck disable=SC2086  # ARGS is several arguments
 exec /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" "${more[@]}" $ARGS

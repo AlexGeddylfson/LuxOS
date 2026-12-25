@@ -8,7 +8,7 @@ Homepage: https://ollama.com
 
 Package: ollama
 Architecture: amd64
-Depends: ${misc:Depends}, adduser, curl, libc6 (>= 2.35), libstdc++6, libgomp1, libvulkan1
+Depends: ${misc:Depends}, adduser, curl, python3, libc6 (>= 2.35), libstdc++6, libgomp1, libvulkan1
 Description: runs AI models on this computer
  Ollama, as its makers build it, with a service that starts it. For NVIDIA
  graphics it needs driver 580 or newer; others use Vulkan.

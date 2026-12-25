@@ -197,7 +197,7 @@ def make_room():
 
 def give_back():
     run(['systemctl', '--no-ask-password', 'stop', LEND], timeout=90)
-    if mode() == 'gaming':
+    if mode() != 'ai':      # it comes back with AI mode
         return
     port, end = _config().get('PORT', '1234'), time.monotonic() + 240
     while not answers('http://127.0.0.1:{}/health'.format(port)) and time.monotonic() < end:

@@ -10,6 +10,12 @@ sudo luxos-model import FILE.gguf [options]     copy a model here and keep it ru
     --name NAME          what programs call it (default: the file's name)
     --in-place           use the file where it is, instead of copying it. The disk
                          has to be mounted at startup, and readable for everyone
+luxos-model list                                the models it can run: NAME, GB, where from,
+                                                * for the one running, saved if it has its settings
+sudo luxos-model use NAME                       run another of them. The settings of the one that
+                                                was running are kept, and come back with it
+sudo luxos-model card N|N,M|all                 which graphics card(s) it loads on, counted in the
+                                                order of their slots, as nvidia-smi does
 sudo luxos-model off                            stop running a model, but keep the file
 sudo luxos-model share on|off                   let other computers on this network use
                                                 the model. There is no password.
@@ -18,6 +24,10 @@ TEXT
 
 CONFIG=/etc/luxos/model.conf
 PLACE=/var/lib/luxos/models
+SAVED=/etc/luxos/models.d      # each model's own settings, kept when another runs
+# What a model gets the first time it runs: one conversation, 32K tokens. Its own settings
+# (context, conversations at once) are for the person to tune in /etc/luxos/model.conf.
+FIRST_ARGS="--no-webui -c 32768 -np 1 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on -ngl 99"
 SHARED=/var/lib/luxos/shared   # the port that is open, if one is
 
 share() {
@@ -40,7 +50,91 @@ share() {
   sed -i "s/^HOST=.*/HOST=$host/" "$CONFIG"
   systemctl try-restart ollama luxos-model
 }
+saved_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }   # a file name for a model name
+
+ollama_models() { # NAME<tab>MB of each of Ollama's, if it runs
+  curl --noproxy '*' -s -m 5 http://127.0.0.1:11434/api/tags \
+    | python3 -c 'import json,sys
+for m in json.load(sys.stdin).get("models", []): print("%s\t%d" % (m["name"], m["size"] // 2**20))' 2>/dev/null || true
+}
+
+ollama_files() { # NAME -> the model file, and its vision part if it has one, one a line
+  curl --noproxy '*' -s -m 10 http://127.0.0.1:11434/api/show -d "{\"model\": \"$1\"}" \
+    | python3 -c 'import json,sys
+d = json.load(sys.stdin)
+for line in d.get("modelfile", "").splitlines():
+    if line.startswith("FROM /"): print(line[5:].strip())' 2>/dev/null || true
+}
+
+graphics_mb() { # graphics memory of the card(s) it loads on ($1: CARD), or nothing. Never waits on a hung driver.
+  timeout -k 2 10 nvidia-smi ${1:+-i "$1"} --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null \
+    | awk -v all="${1:-}" '$1 ~ /^[0-9]+$/ { n++; if (all != "") sum += $1; else if ($1 + 0 > sum) sum = $1 + 0 } END { if (n) print sum }' || true
+}
+
+ai_mode() { ! grep -qE '"mode": *"(gaming|general)"' /run/luxos/mode.json 2>/dev/null; }
+
 case "${1:-status}" in
+list)
+  NAME=; . "$CONFIG"
+  # Ollama's, except the one that is the running model's own file under another name.
+  { ollama_models | while IFS=$'\t' read -r name mb; do
+      [ -n "$MODEL" ] && [ "$(ollama_files "$name" | head -1)" = "$MODEL" ] && continue
+      printf '%s\t%s\tollama\n' "$name" "$mb"
+    done
+    for file in "$PLACE"/*.gguf; do
+      [ -e "$file" ] || continue
+      case "$file" in *mmproj*) continue ;; esac
+      printf '%s\t%d\tfile\n' "$(basename "$file" .gguf)" "$(( $(stat -Lc %s "$file") / 1048576 ))"
+    done
+    [ -z "$NAME" ] || printf '%s\t%d\tfile\n' "$NAME" "$(( $( stat -Lc %s "$MODEL" 2>/dev/null || echo 0) / 1048576 ))"
+  } | awk -F'\t' '!seen[$1]++' | while IFS=$'\t' read -r name mb from; do
+    mark=; [ "$name" != "$NAME" ] || mark='*'
+    kept=; [ ! -e "$SAVED/$(saved_name "$name").conf" ] || kept=saved
+    printf '%s\t%s\t%s\t%s\t%s\n' "$mark" "$name" "$(awk -v m="$mb" 'BEGIN {printf "%.1f", m / 1024}')" "$from" "$kept"
+  done ;;
+use)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  want="${2:?which model? See luxos-model list}"
+  [[ "$want" =~ ^[A-Za-z0-9._:/-]+$ ]] || { echo "That is not a model name." >&2; exit 1; }
+  NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234; . "$CONFIG"
+  [ "$want" != "$NAME" ] || { echo "$want is the one running."; exit 0; }
+  install -d -m 755 "$SAVED"
+  new="$(mktemp "$CONFIG.XXXX")"
+  if [ -e "$SAVED/$(saved_name "$want").conf" ]; then
+    # Its own settings, as they were; sharing with the network stays as it is now.
+    grep -vE '^(HOST|PORT)=' "$SAVED/$(saved_name "$want").conf" > "$new"
+    printf 'HOST=%s\nPORT=%s\n' "$HOST" "$PORT" >> "$new"
+    model="$(. "$new"; echo "$MODEL")"
+  else
+    model= mmproj=
+    if [ -e "$PLACE/$want.gguf" ]; then model="$PLACE/$want.gguf"
+    else
+      mapfile -t files < <(ollama_files "$want")
+      model="${files[0]:-}" mmproj="${files[1]:-}"
+    fi
+    [ -n "$model" ] || { rm -f "$new"; echo "No model called $want here. See luxos-model list" >&2; exit 1; }
+    [ "$(head -c 4 -- "$model")" = GGUF ] || { rm -f "$new"; echo "$model is not a GGUF model." >&2; exit 1; }
+    runuser -u ollama -- test -r "$model" || { rm -f "$new"; echo "The model service may not read $model." >&2; exit 1; }
+    grep -vE '^(NAME|MODEL|MMPROJ|ARGS)=' "$CONFIG" > "$new"
+    printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\nARGS="%s"\n' "$want" "$model" "$mmproj" "$FIRST_ARGS" >> "$new"
+  fi
+  # A model bigger than the graphics card never fits: refused before anything stops.
+  card="$(graphics_mb "$(CARD=; . "$new"; echo "$CARD")")" size=$(( $(stat -Lc %s "$model") / 1048576 ))
+  if [ -n "$card" ] && [ "$size" -gt $(( card - 1024 )) ]; then
+    rm -f "$new"; echo "$want needs about $((size / 1024)) GB, more than the $((card / 1024)) GB of graphics memory it may use." >&2; exit 1
+  fi
+  [ -z "$NAME" ] || cp -- "$CONFIG" "$SAVED/$(saved_name "$NAME").conf"
+  chmod 644 "$new"; mv "$new" "$CONFIG"
+  touch "$PLACE/.ready"
+  systemctl enable --quiet luxos-model
+  if ! ai_mode; then
+    echo "$want will run in AI mode."
+  elif [ -n "${LATER:-}" ]; then
+    echo "$want is next."
+  else
+    systemctl restart luxos-model
+    echo "$want is loading${NAME:+, instead of $NAME, whose settings are kept}."
+  fi ;;
 status)
   NAME= PORT=1234; . "$CONFIG"
   echo "Model: ${NAME:-none yet, see luxos-model --help}"
@@ -94,6 +188,24 @@ import)
   [ ! -e "$SHARED" ] || share on
   systemctl restart luxos-model
   echo "$name is loading. See how it goes with: luxos-model" ;;
+card)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  want="${2:?which card? 0, 1, 0,1 or all}"
+  [[ "$want" =~ ^([0-9]{1,2}(,[0-9]{1,2})*|all)$ ]] || { echo "A card is a number (0 is the first slot), numbers like 0,1, or all." >&2; exit 1; }
+  [ "$want" != all ] || want=
+  if [ -n "$want" ]; then
+    # Only the lines that are numbers: when it fails, nvidia-smi says why on the same output.
+    count="$(timeout -k 2 10 nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c '^[0-9]' || true)"
+    for one in ${want//,/ }; do
+      [ -z "$count" ] || [ "$count" = 0 ] || [ "$one" -lt "$count" ] || { echo "There is no card $one: the cards are 0 to $((count - 1))." >&2; exit 1; }
+    done
+  fi
+  new="$(mktemp "$CONFIG.XXXX")"
+  grep -v '^CARD=' "$CONFIG" > "$new"; printf 'CARD="%s"\n' "$want" >> "$new"
+  chmod 644 "$new"; mv "$new" "$CONFIG"
+  # LATER=1: it restarts in a moment anyway (the bar's menu changes both at once).
+  if [ -z "${LATER:-}" ] && systemctl is-enabled --quiet luxos-model && ai_mode; then systemctl restart luxos-model; fi
+  if [ -n "$want" ]; then echo "It loads on card $want."; else echo "It loads on every card."; fi ;;
 off)
   [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
   systemctl disable --now luxos-model

@@ -324,6 +324,50 @@ class Helper(unittest.TestCase):
             self.assertEqual(mode('ai')['started'], ['luxos-model.service'])
         self.refuses(mode, 'sleep')
 
+    def test_general_mode(self):
+        """General mode: the models stop and the power stays as it was. A game started from it goes back
+        to it, with the models still stopped; AI mode then brings them back."""
+        running, power = {'luxos-model.service', 'ollama.service'}, ['balanced']
+
+        def run(command, check=True, **options):
+            if command[0] == 'system76-power':
+                if command[1:3] == ['profile'] and len(command) == 2 or command[1:] == ['profile']:
+                    return 'Power Profile: ' + power[0].title()
+                if command[1] == 'profile':
+                    power[0] = command[2]
+                return ''
+            if command[1] == 'is-active':
+                return 'active' if command[-1] in running else 'inactive'
+            if command[1] == 'stop':
+                running.difference_update(command[3:])
+            if command[1] == 'start':
+                running.update(command[4:])
+            return ''
+
+        def put(path, content, mode=0o644, owner=(0, 0)):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as file:
+                file.write(content)
+        self.helper.LENT = os.path.dirname(self.helper.STATE) + '/lent'
+        mode = self.helper.mode
+        with mock.patch.object(self.helper, 'run', run), mock.patch.object(self.helper, 'put', put), \
+                mock.patch.object(self.helper, 'profile', lambda name=None: power.__setitem__(0, name) if name else power[0]):
+            self.assertEqual(mode('general')['mode'], 'general')
+            self.assertEqual(running, set())
+            self.assertEqual(power[0], 'balanced')
+            new = mode('gaming', 'auto')                      # a game starts
+            self.assertEqual((new['back'], power[0]), ('general', 'performance'))
+            self.assertEqual(set(new['stopped']), {'luxos-model.service', 'ollama.service'})
+            self.assertEqual(mode('ai', 'auto')['mode'], 'general')   # it ends: back to general
+            self.assertEqual((running, power[0]), (set(), 'balanced'))
+            self.assertEqual(set(mode('ai')['started']), {'luxos-model.service', 'ollama.service'})
+            self.assertEqual(running, {'luxos-model.service', 'ollama.service'})
+            mode('gaming', 'auto')                            # from AI mode, back to AI mode
+            self.assertEqual(mode('ai', 'auto')['mode'], 'ai')
+            mode('general')
+            self.assertEqual(mode('ai', 'auto')['mode'], 'general')  # chosen by hand: stays
+        self.refuses(mode, 'desktop')
+
     @unittest.skipUnless(os.geteuid() == 0, 'needs root')
     def test_lending(self):
         """Only the unit the card is lent to gives it back; nothing loads the model meanwhile; a game in

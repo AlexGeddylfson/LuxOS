@@ -1,3 +1,11 @@
+luxos-mcp (2.3.0) noble; urgency=medium
+
+  * General mode: the AI models unloaded and nothing else changed. A game started from it goes back to
+    it. Renders and pictures in general mode leave the model unloaded after.
+  * luxos-helper model NAME [CARD]: runs another model, on the card(s) given, for the bar's menu.
+
+ -- crane <crane@example.com>  Fri, 25 Dec 2026 01:31:32 -0500
+
 luxos-mcp (2.2.5) noble; urgency=medium
 
   * A hung NVIDIA driver no longer freezes the tools. nvidia-smi gets stuck in

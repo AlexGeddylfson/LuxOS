@@ -1,0 +1,102 @@
+#!/usr/bin/python3 -I
+"""luxos-gpu-watch: nvidia-smi, refreshed every two seconds, in the colours of the chosen look. The GPU
+figures on the bar open it. A driver that stops answering is said plainly, and nothing waits on it."""
+
+import os
+import subprocess
+import sys
+
+sys.path[:0] = ['/usr/lib/luxos']
+import gi  # noqa: E402
+
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk  # noqa: E402
+
+from luxos_looks.looks import LOOKS  # noqa: E402
+
+EVERY = 2         # seconds
+WAIT = 8          # seconds nvidia-smi may take
+
+
+def look():
+    try:
+        with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
+            return LOOKS[file.read().strip()]
+    except (OSError, KeyError):
+        return LOOKS['mission-control']
+
+
+class Watch(Gtk.ApplicationWindow):
+    def __init__(self, application):
+        super().__init__(application=application, title='Graphics card')
+        self.set_default_size(800, 520)
+        self.set_icon_name('utilities-system-monitor')
+        colours = look()
+        css = Gtk.CssProvider()
+        css.load_from_data('''
+            window, textview, textview text {{ background: {back}; color: {text}; }}
+            textview {{ font-family: "{mono}", monospace; font-size: 11pt; padding: 14px; }}
+            .head {{ background: {raised}; color: {accent}; padding: 8px 14px; font-weight: bold; }}
+        '''.format(**colours).encode())
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.head = Gtk.Label(xalign=0)
+        self.head.get_style_context().add_class('head')
+        self.text = Gtk.TextView(editable=False, cursor_visible=False, monospace=True)
+        scroll = Gtk.ScrolledWindow()
+        scroll.add(self.text)
+        box.pack_start(self.head, False, False, 0)
+        box.pack_start(scroll, True, True, 0)
+        self.add(box)
+        self.running = None
+        self.refresh()
+        GLib.timeout_add_seconds(EVERY, self.refresh)
+
+    def refresh(self):
+        if self.running is not None:          # the one before has not answered yet
+            return True
+        try:
+            self.running = subprocess.Popen(['nvidia-smi'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, start_new_session=True)
+        except OSError:
+            self.show_text('nvidia-smi is not on this computer: there is no NVIDIA driver.', 'No NVIDIA card')
+            return False
+        self.waited = 0
+        GLib.timeout_add(250, self.collect)
+        return True
+
+    def collect(self):
+        if self.running.poll() is None:
+            self.waited += .25
+            if self.waited < WAIT:
+                return True
+            self.running.kill()
+            self.show_text('The graphics card\'s driver has stopped answering. Save your work: the computer may '
+                           'need its power button held to restart.', 'Not answering')
+            return False                        # never waits on it again; reopen to try
+        out = self.running.stdout.read()
+        self.running = None
+        self.show_text(out.rstrip(), 'Every {} seconds'.format(EVERY))
+        return False
+
+    def show_text(self, text, state):
+        self.head.set_text('nvidia-smi  ·  ' + state)
+        # nvidia-smi's table keeps its lines; a message wraps.
+        self.text.set_wrap_mode(Gtk.WrapMode.NONE if '|' in text else Gtk.WrapMode.WORD)
+        self.text.get_buffer().set_text(text)
+
+
+def main():
+    # One window: opening it again brings that one forward.
+    application = Gtk.Application(application_id='org.luxos.GpuWatch')
+
+    def activate(application):
+        window = application.get_active_window() or Watch(application)
+        window.show_all()
+        window.present()
+    application.connect('activate', activate)
+    return application.run([])
+
+
+if __name__ == '__main__':
+    sys.exit(main())

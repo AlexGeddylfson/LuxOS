@@ -1,3 +1,12 @@
+luxos-looks (1.5) noble; urgency=medium
+
+  * Every figure on the strip opens something: the mode and the model have menus (modes, presets
+    of the person's own, models, and which graphics card on computers with more than one), GPU and
+    graphics memory open luxos-gpu-watch (nvidia-smi, refreshed), CPU and RAM the System Monitor.
+  * General mode shown as such.
+
+ -- crane <crane@example.com>  Fri, 25 Dec 2026 01:31:32 -0500
+
 luxos-looks (1.4) noble; urgency=medium
 
   * When the graphics card's driver hangs, the overlay says so once: save your

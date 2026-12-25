@@ -195,36 +195,57 @@ def active(name):
     return run(['systemctl', 'is-active', '--', name], check=False).strip() in ('active', 'activating', 'reloading')
 
 
+OFF = ('gaming', 'general')   # the modes without the AI models: playing, and the desktop with nothing loaded
+
+
 def mode(wanted, by='manual'):
-    if wanted not in ('gaming', 'ai') or by not in ('manual', 'auto'):
-        stop('The modes are gaming and ai.')
+    """ai: the models run. general: they don't, nothing else changes (the card is free for other
+    programs). gaming: they don't, and the computer runs at full power. A game that starts in general
+    mode goes back to general mode when it ends."""
+    if wanted not in ('ai', *OFF) or by not in ('manual', 'auto'):
+        stop('The modes are ai, general and gaming.')
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + '.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = json.loads(read(STATE) or '{"mode": "ai"}')
-        if by == 'auto' and wanted == 'ai' and now.get('by') == 'manual':
-            return dict(now, note='Left as it is: gaming mode was chosen by hand.')
+        if by == 'auto' and wanted == 'ai':
+            if now.get('by') == 'manual':
+                return dict(now, note='Left as it is: {} mode was chosen by hand.'.format(now['mode']))
+            wanted = now.get('back', 'ai')
         if now['mode'] == wanted:
             # Choosing by hand what was automatic makes it stay.
             if by == 'manual' and now.get('by') == 'auto':
                 now['by'] = by
                 put(STATE, json.dumps(now))
             return now
-        if wanted == 'gaming':
+        if wanted in OFF and now['mode'] in OFF:
+            # From one to the other: the models are stopped already, and stay on the list to bring back.
+            new = {'mode': wanted, 'by': by, 'stopped': now.get('stopped', []), 'profile': now.get('profile')}
+            if wanted == 'gaming' and by == 'auto':
+                new['back'] = now['mode']
+            put(STATE, json.dumps(new))
+            if wanted == 'gaming':
+                profile('performance')
+            elif now.get('profile') in ('battery', 'balanced', 'performance'):
+                profile(now['profile'])
+            return new
+        if wanted in OFF:
             stopped = [name for name in units() if active(name)]
-            if os.path.exists(LENT) and not active(holder()):
+            if wanted == 'gaming' and os.path.exists(LENT) and not active(holder()):
                 # Lent to something that ended without giving it back: it comes back after the game.
                 if returns():
                     stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
                 os.remove(LENT)
             # Lent to something still running (a render): that gives it back, and if the game
-            # still runs then, it goes on the list that "ai" brings back.
-            new = {'mode': 'gaming', 'by': by, 'stopped': stopped, 'profile': profile()}
+            # still runs then, it goes on the list that "ai" brings back. In general mode the card
+            # stays lent: the render goes on.
+            new = {'mode': wanted, 'by': by, 'stopped': stopped, 'profile': profile()}
             # First, so that they can be brought back if this is interrupted.
             put(STATE, json.dumps(new))
             if stopped:
                 run(['systemctl', 'stop', '--', *stopped])
-            profile('performance')
+            if wanted == 'gaming':
+                profile('performance')
             return new
         if now.get('profile') in ('battery', 'balanced', 'performance'):
             profile(now['profile'])
@@ -234,6 +255,26 @@ def mode(wanted, by='manual'):
         put(STATE, json.dumps(new))
         return new
 
+
+
+def model(name, card=''):
+    """Runs another of the models on this computer (luxos-model use), keeping the settings of the one
+    that ran, and on the card(s) given (luxos-model card): '0', '0,1', 'all', or '' to leave it. The
+    bar's model menu asks for it."""
+    if not re.fullmatch(r'[A-Za-z0-9._:/-]{1,200}', name):
+        stop('That is not a model name.')
+    if card and not re.fullmatch(r'\d{1,2}(,\d{1,2})*|all', card):
+        stop('A card is a number, numbers like 0,1, or all.')
+    said = []
+    # The model first, as it brings its own settings (its card among them), then the card asked for;
+    # only the last step restarts it.
+    for command in [['use', name]] + ([['card', card]] if card else []):
+        done = subprocess.run(['/usr/bin/luxos-model', *command], capture_output=True, text=True, timeout=120,
+                              env=dict(os.environ, LATER='1') if card and command[0] == 'use' else None)
+        if done.returncode:
+            stop(done.stderr.strip() or done.stdout.strip() or 'The model did not change.')
+        said.append(done.stdout.strip())
+    return {'model': name, 'card': card or None, 'said': ' '.join(said)}
 
 
 def holder():
@@ -277,7 +318,7 @@ def lend(what, owner='luxos-lend.service'):
                 os.remove(LENT)
                 if not back:
                     pass
-                elif now['mode'] == 'gaming':
+                elif now['mode'] in OFF:
                     if 'luxos-model.service' not in now.get('stopped', []):
                         now['stopped'] = now.get('stopped', []) + ['luxos-model.service']
                         put(STATE, json.dumps(now))
@@ -296,6 +337,7 @@ ACTIONS = {
     'config-write': config_write,
     'config-restore': config_restore,
     'mode': mode,
+    'model': model,
     'lend': lend,
 }
 
