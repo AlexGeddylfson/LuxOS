@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos5) noble; urgency=medium
+
+  * Crane 972a163: stopping a chat frees it again in seconds, whatever the run
+    was waiting for.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 01:57:22 -0500
+
 crane-server (0.1.0+luxos4) noble; urgency=medium
 
   * Asks for the model luxos-model serves, by its name: it asked for Crane's
