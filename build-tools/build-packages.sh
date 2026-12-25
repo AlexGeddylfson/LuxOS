@@ -47,7 +47,24 @@ prepare_app() {
     # What's committed, not whatever is being worked on.
     git -c safe.directory='*' -C "$file" archive HEAD | tar -x -C checkout.d
     git -c safe.directory='*' -C "$file" log -1 --format="$(cat checkout) %h %s"
+    stamp_checkout "$file" "$(cat checkout)"
   fi
+}
+
+# The checkout's commit goes into the version, so that a change in it alone makes a new version
+# for the feed: 0.1.0+luxos6 becomes 0.1.0+luxos6+git202612241530.84bef6c (the commit's time in
+# UTC first, so versions grow with time; hashes alone don't sort). Only in the work copy.
+stamp_checkout() { # the repository, its name
+  local base stamp short subject package
+  base="$(dpkg-parsechangelog -S Version)" package="$(dpkg-parsechangelog -S Source)"
+  case "$base" in *+git*) return ;; esac
+  stamp="$(TZ=UTC git -c safe.directory='*' -C "$1" log -1 --date=format-local:%Y%m%d%H%M --format=%cd)"
+  short="$(git -c safe.directory='*' -C "$1" log -1 --format=%h)"
+  subject="$(git -c safe.directory='*' -C "$1" log -1 --format=%s)"
+  { printf '%s (%s+git%s.%s) noble; urgency=medium\n\n  * Built from %s %s: %s\n\n -- LuxOS Team <maintainer@luxos.org>  %s\n\n' \
+      "$package" "$base" "$stamp" "$short" "$2" "$short" "$subject" "$(date -R)"; cat debian/changelog; } > debian/changelog.new
+  mv debian/changelog.new debian/changelog
+  echo "version $base+git$stamp.$short"
 }
 
 build_source() {

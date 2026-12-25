@@ -1,0 +1,49 @@
+# Builds LuxOS's packages and puts the new versions on LuxOS's feed, so that LuxOS computers get
+# them as updates. Runs for a release tag (beta-2.0, ...) or by hand (Actions → Run workflow).
+#
+# It needs a runner of your own, registered with the label luxos-build and in host mode (the build
+# makes its own rootless container: build-tools/env.sh), on a Linux computer with about 50 GB free,
+# git, curl, util-linux 2.38+ and newuidmap, with an entry in /etc/subuid and /etc/subgid:
+#
+#   act_runner register --instance https://git.obsrh.life --token TOKEN --labels luxos-build:host
+#
+# TOKEN is the runner token from the repository's Settings → Actions → Runners. The upload needs a
+# secret LUXOS_PACKAGES_TOKEN (Settings → Actions → Secrets): an access token with "package: read
+# and write". Only versions not on the feed yet are uploaded (build-tools/publish.sh).
+name: packages
+on:
+  push:
+    tags: ['beta-*', 'v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: luxos-build
+    timeout-minutes: 240
+    env:
+      SITE: https://git.obsrh.life/stephen
+    steps:
+      - name: Sources
+        run: |
+          set -eu
+          rm -rf work && mkdir work && cd work
+          git clone --quiet "$SITE/LuxOS.git" LuxOS
+          git -C LuxOS checkout --quiet "$GITHUB_SHA"
+          for repo in Crane CraneTUI Crane-Desktop Oracle; do
+            git clone --quiet "$SITE/$repo.git" "$repo"
+          done
+          git -C Oracle checkout --quiet "$(cat LuxOS/build-tools/oracle-commit)"
+      - name: Build
+        run: |
+          set -eu
+          cd work/LuxOS
+          LUXOS_CRANE_SRC="$PWD/.." LUXOS_ORACLE_SRC="$PWD/../Oracle" \
+            build-tools/env.sh build-tools/build-packages.sh
+      - name: Publish
+        env:
+          GITEA_TOKEN: ${{ secrets.LUXOS_PACKAGES_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GITEA_TOKEN" ] || { echo "No LUXOS_PACKAGES_TOKEN secret: built, not uploaded."; exit 0; }
+          cd work/LuxOS
+          build-tools/publish.sh

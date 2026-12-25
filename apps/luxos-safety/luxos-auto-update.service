@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Crane and Oracle from LuxOS's feed
+Wants=network-online.target
+After=network-online.target luxos-updates.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/luxos/luxos-auto-update
+Nice=10
+IOSchedulingClass=idle

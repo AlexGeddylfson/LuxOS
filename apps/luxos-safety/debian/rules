@@ -6,11 +6,12 @@ P = debian/luxos-safety
 
 override_dh_auto_install:
 	install -Dm755 -t $(P)/usr/bin luxos-snapshot
-	install -Dm755 -t $(P)/usr/lib/luxos luxos-updates luxos-firewall
+	install -Dm755 -t $(P)/usr/lib/luxos luxos-updates luxos-firewall luxos-auto-update
 	install -Dm644 luxos.sources $(P)/usr/share/luxos/luxos.sources
 	install -Dm644 luxos.asc $(P)/usr/share/keyrings/luxos.asc
+	install -Dm644 auto-update.conf $(P)/etc/luxos/auto-update.conf
 	install -Dm644 52luxos-safety $(P)/etc/apt/apt.conf.d/52luxos-safety
 	install -Dm644 -t $(P)/usr/lib/systemd/system *.service *.timer
 
 override_dh_installsystemd:
-	dh_installsystemd --no-start luxos-firewall.service luxos-snapshot.timer luxos-updates.timer
+	dh_installsystemd --no-start luxos-firewall.service luxos-snapshot.timer luxos-updates.timer luxos-auto-update.timer

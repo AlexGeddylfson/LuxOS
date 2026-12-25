@@ -1,0 +1,52 @@
+#!/bin/bash
+# LuxOS's own apps that update themselves: Crane (its server, app, terminal app and bar) and Oracle,
+# from LuxOS's feed, once a day. Never the installer, the drivers, the kernel or the desktop: those
+# wait for you, in the Store. Ubuntu's security updates install themselves separately (52luxos-safety).
+#
+#   /etc/luxos/auto-update.conf   AUTO=yes|no, PACKAGES="..." (which ones)
+#
+# It waits while the model is answering, so that an update never competes with a chat. Crane's
+# server is a per-person service: an update takes effect when it next starts (a login, or
+# systemctl --user restart crane-server), never in the middle of a chat.
+set -u
+AUTO=yes
+PACKAGES="crane-server crane-desktop crane-tui luxos-crane oracle"
+[ -r /etc/luxos/auto-update.conf ] && . /etc/luxos/auto-update.conf
+[ "$AUTO" = yes ] || { echo "luxos-auto-update: off (/etc/luxos/auto-update.conf)"; exit 0; }
+grep -qs '^Enabled: yes' /etc/apt/sources.list.d/luxos.sources || { echo "luxos-auto-update: LuxOS's feed is off"; exit 0; }
+
+busy() {   # chats the model is answering now (0 when there's no model)
+    local port
+    port=$(sed -n 's/^PORT=//p' /etc/luxos/model.conf 2>/dev/null | head -1)
+    [ -n "$port" ] || { echo 0; return; }
+    local body code
+    body=$(curl -sS -m 5 -w '\n%{http_code}' "http://127.0.0.1:$port/slots" 2>/dev/null) || { echo 0; return; }
+    code=${body##*$'\n'}
+    # 503: loading, or too busy to say: as good as busy.
+    [ "$code" = 503 ] && { echo 1; return; }
+    printf '%s' "${body%$'\n'*}" | grep -o '"is_processing": *true' | wc -l
+}
+for _ in $(seq 12); do      # an hour at most
+    [ "$(busy)" = 0 ] && break
+    sleep 300
+done
+[ "$(busy)" = 0 ] || { echo "luxos-auto-update: the model is still answering; tomorrow, then"; exit 0; }
+
+installed=()
+for name in $PACKAGES; do
+    dpkg-query -W -f '${db:Status-Abbrev}' "$name" 2>/dev/null | grep -q '^ii' && installed+=("$name")
+done
+[ ${#installed[@]} -gt 0 ] || exit 0
+export DEBIAN_FRONTEND=noninteractive
+apt-get -q update -o APT::Update::Error-Mode=any >/dev/null 2>&1 || apt-get -q update >/dev/null 2>&1 || true
+# Only these, only newer, and never anything removed for them.
+plan=$(apt-get -s -o Debug::NoLocking=1 install --only-upgrade --no-remove "${installed[@]}" 2>/dev/null | grep '^Inst ' | awk '{print $2}')
+[ -n "$plan" ] || { echo "luxos-auto-update: all up to date"; exit 0; }
+for name in $plan; do       # what they need may come too (libraries, LuxOS's own parts), nothing else
+    case " $PACKAGES " in *" $name "*) continue ;; esac
+    case "$name" in python3-*|lib*|luxos-mcp|luxos-looks|luxos-icons|luxos-welcome) continue ;; esac
+    echo "luxos-auto-update: $name would come too; that waits for you"
+    exit 0
+done
+echo "luxos-auto-update: $(echo $plan)"
+apt-get -q -y -o Dpkg::Options::=--force-confold install --only-upgrade --no-remove "${installed[@]}"

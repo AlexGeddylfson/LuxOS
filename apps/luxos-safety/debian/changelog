@@ -1,3 +1,12 @@
+luxos-safety (1.3) noble; urgency=medium
+
+  * Crane and Oracle update themselves once a day from LuxOS's feed
+    (luxos-auto-update), waiting while the model is answering. Nothing else
+    does: the installer, drivers, kernel and desktop wait for you. AUTO=no
+    in /etc/luxos/auto-update.conf turns it off.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:26:15 -0500
+
 luxos-safety (1.2) noble; urgency=medium
 
   * The firewall lets local networks reach SSH, if it is installed.
