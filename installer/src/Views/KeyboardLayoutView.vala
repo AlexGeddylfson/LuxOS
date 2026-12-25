@@ -298,6 +298,8 @@ public class KeyboardLayoutView : AbstractInstallerView {
             var label = new Gtk.Label (layout_description);
             label.margin = 6;
             label.xalign = 0;
+            label.ellipsize = Pango.EllipsizeMode.END;   // as on the language page
+            label.tooltip_text = layout_description;
             label.get_style_context ().add_class ("h3");
             add (label);
             show_all ();
@@ -313,6 +315,8 @@ public class KeyboardLayoutView : AbstractInstallerView {
             var label = new Gtk.Label (description);
             label.margin = 6;
             label.xalign = 0;
+            label.ellipsize = Pango.EllipsizeMode.END;   // as on the language page
+            label.tooltip_text = description;
             label.get_style_context ().add_class ("h3");
             add (label);
             show_all ();

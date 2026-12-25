@@ -102,8 +102,12 @@ public class ExtrasView : AbstractInstallerView {
             warning ("could not read the extras: %s", e.message);
         }
 
+        // The scrollbar always shows: with GTK's, which appear only under the pointer, the list looked
+        // like it ended at the model, though six recommended apps were ticked below it.
         var scroll = new Gtk.ScrolledWindow (null, null) {
             hscrollbar_policy = Gtk.PolicyType.NEVER,
+            vscrollbar_policy = Gtk.PolicyType.ALWAYS,
+            overlay_scrolling = false,
             vexpand = true
         };
         scroll.add (grid);
@@ -317,13 +321,17 @@ public class ExtrasView : AbstractInstallerView {
 
     private void update_total () {
         int size = 0;
-        foreach (unowned string id in wanted ()) {
+        string[] chosen = wanted ();
+        foreach (unowned string id in chosen) {
             size += sizes[id];
         }
 
+        // Says how many are ticked, since some may be below, out of sight.
         total.label = size == 0
             ? _("Nothing to download. You can always choose more in the app Extras.")
-            : _("%s to download once LuxOS has started, in the background. It needs the internet. You can change this later in the app Extras.").printf (amount (size));
+            : ngettext ("%d chosen: %s to download once LuxOS has started, in the background. It needs the internet. You can change this later in the app Extras.",
+                        "%d chosen: %s to download once LuxOS has started, in the background. It needs the internet. You can change this later in the app Extras.",
+                        chosen.length).printf (chosen.length, amount (size));
     }
 
     private void save () {

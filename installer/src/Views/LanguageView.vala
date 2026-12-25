@@ -299,6 +299,10 @@ public class Installer.LanguageView : AbstractInstallerView {
             var label = new Gtk.Label (lang_entry.name);
             label.get_style_context ().add_class ("h3");
             label.xalign = 0;
+            // Long names end in "…" rather than widening the page past the window: COSMIC opens
+            // windows no wider than two thirds of the screen, 853 px of 1280.
+            label.ellipsize = Pango.EllipsizeMode.END;
+            label.tooltip_text = lang_entry.name;
 
             var grid = new Gtk.Grid ();
             grid.column_spacing = 6;
@@ -341,6 +345,10 @@ public class Installer.LanguageView : AbstractInstallerView {
             var label = new Gtk.Label (country_entry.name);
             label.get_style_context ().add_class ("h3");
             label.xalign = 0;
+            // Long names end in "…" rather than widening the page past the window: COSMIC opens
+            // windows no wider than two thirds of the screen, 853 px of 1280.
+            label.ellipsize = Pango.EllipsizeMode.END;
+            label.tooltip_text = country_entry.name;
 
             var grid = new Gtk.Grid ();
             grid.column_spacing = 6;

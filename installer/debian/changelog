@@ -1,3 +1,14 @@
+luxos-installer (0.0.2+lux8) noble; urgency=medium
+
+  * Long language, country and keyboard names end in "…" (the full name on
+    hover) instead of widening the page past the window, which cut off the
+    language page's right edge: COSMIC opens windows no wider than two
+    thirds of the screen.
+  * Extras: the scrollbar always shows, and the total says how many are
+    chosen. Six recommended apps were ticked below the model, out of sight.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 07:00:00 -0500
+
 luxos-installer (0.0.2+lux7) noble; urgency=medium
 
   * An option to log in by itself when the computer starts.
