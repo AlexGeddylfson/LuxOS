@@ -1,3 +1,10 @@
+luxos-extras (1.5) noble; urgency=medium
+
+  * Crane's Blender instructions: look bpy up with blender_api instead of
+    guessing names.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:38:56 -0500
+
 luxos-extras (1.4) noble; urgency=medium
 
   * Reading the graphics card never waits forever on a hung NVIDIA driver.

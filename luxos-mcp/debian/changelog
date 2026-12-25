@@ -1,3 +1,11 @@
+luxos-mcp (2.3.1) noble; urgency=medium
+
+  * blender_api: Blender's Python API looked up in the installed Blender
+    (operators, types, modules, a search), in the background on the
+    processor, so that the model's bpy fits the version instead of guessing.
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:38:56 -0500
+
 luxos-mcp (2.3.0) noble; urgency=medium
 
   * General mode: the AI models unloaded and nothing else changed. A game started from it goes back to

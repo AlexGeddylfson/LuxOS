@@ -296,3 +296,38 @@ class Steps(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BlenderApi(unittest.TestCase):
+    """blender_api: the lookups, with Blender when it's here; the checks and the trimming without."""
+
+    def test_bad_paths_and_searches_are_refused_before_blender(self):
+        from luxos_mcp import blender_api
+        for bad in ('bpy.ops.mesh;rm', 'a..b', '', 'x' * 201, '__import__("os")'):
+            with self.assertRaises(blender_api.ToolError):
+                blender_api.blender_api(path=bad)
+        with self.assertRaises(blender_api.ToolError):
+            blender_api.blender_api(search='two words')
+
+    def test_trimmed_cuts_long_lists_and_nested_types(self):
+        from luxos_mcp import blender_api
+        big = {'kind': 'type', 'properties': [{'name': 'p%d' % i, 'description': 'x' * 100} for i in range(400)]}
+        cut = blender_api.trimmed(big, 5000)
+        self.assertLessEqual(len(json.dumps(cut)), 5000)
+        self.assertIn('cut', cut)
+        nested = {'kind': 'property', 'its_type': dict(big)}
+        self.assertLessEqual(len(json.dumps(blender_api.trimmed(nested, 5000))), 5000)
+        small = {'kind': 'operator', 'parameters': []}
+        self.assertEqual(blender_api.trimmed(small), small)
+
+    @unittest.skipUnless(shutil.which('blender'), 'needs Blender')
+    def test_real_lookups(self):
+        from luxos_mcp import blender_api
+        cube = blender_api.blender_api(path='bpy.ops.mesh.primitive_cube_add')
+        self.assertEqual(cube['kind'], 'operator')
+        self.assertIn('size', [p['name'] for p in cube['parameters']])
+        typo = blender_api.blender_api(path='bpy.ops.mesh.primitve_cube_add')
+        self.assertIn('bpy.ops.mesh.primitive_cube_add', typo['near'])
+        self.assertIn('error', blender_api.blender_api(path='os.system'))
+        scene = blender_api.blender_api(path='bpy.context.scene')
+        self.assertLessEqual(len(json.dumps(scene)), blender_api.LIMIT)
