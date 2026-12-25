@@ -8,7 +8,7 @@ apt-get update -q
 apt-get install -y -q --no-install-recommends \
   build-essential devscripts debhelper dh-python fakeroot sudo git curl ca-certificates gnupg dirmngr \
   apt-utils debootstrap germinate isolinux syslinux-common mtools dosfstools squashfs-tools xorriso zsync \
-  rsync cpio file unzip desktop-file-utils \
+  rsync cpio file unzip zstd desktop-file-utils \
   grub-common grub2-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed \
   python3-all python3-pip python3-tk python3-wheel python3-setuptools python3-dbus python3-evdev python3-gi python3-distro python3-systemd \
   pyflakes3 xbacklight gir1.2-gtk-3.0 gir1.2-notify-0.7 \

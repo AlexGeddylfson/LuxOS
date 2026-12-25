@@ -28,6 +28,7 @@ collect() { # package names to replace, then the folder with the new ones
 download() { # the file that lists them
   local sum url file
   mkdir dl
+  mkdir -p /out/dl     # the downloads kept between builds; a first build has none yet
   while read -r sum url; do
     file="/out/dl/${url##*/}"
     if [ ! -f "$file" ]; then curl -fsSL "$url" -o "$file.part"; mv "$file.part" "$file"; fi
