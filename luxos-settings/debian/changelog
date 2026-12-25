@@ -4,6 +4,8 @@ luxos-settings (1.10) noble; urgency=medium
     setup turns it on as it opens, so a new LuxOS talked on any computer with
     speakers; luxos-quiet-first-start turns it off again, once, during that
     first login only. Super+Alt+S turns it on.
+    Setup turns it on more than once (at the session's start and again when
+    its page opens), so each time is caught until setup has run 20 seconds.
   * LuxOS's own feed on its Gitea gets priority 999: its packages win over
     Ubuntu's, and nothing installed newer than the feed is taken back.
   * COSMIC's apps have plain names: Terminal, Text Editor, Settings, Store…

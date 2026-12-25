@@ -1,21 +1,27 @@
 #!/bin/sh
 # COSMIC's first-start setup (cosmic-initial-setup) switches the screen reader on as it opens, so a
 # blind person can set up alone; on a computer with speakers, a new LuxOS then talks at the first
-# login. LuxOS starts it off instead: during that first login only, the first time the screen reader
-# comes on in the first 30 seconds, this turns it off again, once. Super+Alt+S turns it on.
+# login. LuxOS starts it off instead, during that first login only. Super+Alt+S turns it on.
+#
+# It comes on more than once: at the start of the session, and again a few seconds later when setup's
+# accessibility page starts (Beta 2's test: off at 5 s, on again at 8 s). So until setup has run for
+# 20 seconds, each time it comes on it goes off again. Then this stops, and the person decides.
 [ -e "$HOME/.config/cosmic-initial-setup-done" ] && exit 0
-status() {
-    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-        --method org.freedesktop.DBus.Properties.Get org.a11y.Status ScreenReaderEnabled 2>/dev/null
-}
-i=0
-while [ $i -lt 60 ]; do
+status() { gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Get org.a11y.Status ScreenReaderEnabled 2>/dev/null; }
+off() { gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<false>' >/dev/null 2>&1; }
+
+ticks=0 setup_at= turned=0        # a tick is half a second
+while [ $ticks -lt 240 ]; do      # two minutes at most
+    if [ -z "$setup_at" ] && pgrep -u "$(id -u)" -f /usr/bin/cosmic-initial-setup >/dev/null; then
+        setup_at=$ticks
+    fi
+    if [ -n "$setup_at" ] && [ $((ticks - setup_at)) -ge 40 ]; then break; fi
+    [ -e "$HOME/.config/cosmic-initial-setup-done" ] && break
     case "$(status)" in
-        *true*)
-            gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-                --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<false>' >/dev/null
-            echo "luxos-quiet-first-start: screen reader off (Super+Alt+S turns it on)"
-            exit 0 ;;
+        *true*) off && turned=$((turned + 1)) ;;
     esac
-    sleep 0.5; i=$((i + 1))
+    sleep 0.5; ticks=$((ticks + 1))
 done
+echo "luxos-quiet-first-start: screen reader turned off $turned time(s) (Super+Alt+S turns it on)"

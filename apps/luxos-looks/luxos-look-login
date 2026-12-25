@@ -1,17 +1,23 @@
 #!/usr/bin/python3 -I
 """Gives the first look to people who have never signed in, before the login screen starts: it shows
-each person's own look, and has COSMIC's for whoever has none. luxos-look-login.service runs it."""
+each person's own look, and has COSMIC's for whoever has none. luxos-look-login.service runs it.
+
+People who had a look before LuxOS had its own icons (Beta 1) get their look's icons, once: after
+that, icons they choose themselves stay."""
 
 import glob
 import os
 import pwd
+import re
 import subprocess
 import sys
 
 sys.path.insert(0, '/usr/lib/luxos')
-from luxos_looks.looks import DEFAULT  # noqa: E402
+from luxos_looks.looks import DEFAULT, LOOKS, icon_theme  # noqa: E402
 
 STATE = '.local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers'
+ICONS = '.config/cosmic/com.system76.CosmicTk/v1/icon_theme'
+ICONS_GIVEN = '.config/luxos/icons-given'
 
 
 def screens():
@@ -24,14 +30,51 @@ def screens():
     return sorted(found)
 
 
+def give_icons(home, run, name):
+    """Once: the icons of each look someone has, wherever COSMIC keeps an icon theme (the toolkit's
+    setting, the theme and its builder, and each saved look's bundle), unless they chose others."""
+    if os.path.exists(os.path.join(home, ICONS_GIVEN)):
+        return
+    try:
+        with open(home + '/.config/luxos/look') as file:
+            look = file.read().strip()
+    except OSError:
+        return
+    cosmic = os.path.join(home, '.config/cosmic')
+    changes = []
+    for path in glob.glob(cosmic + '/*/v*/icon_theme') + [os.path.join(home, ICONS)]:
+        folder = os.path.basename(os.path.dirname(os.path.dirname(path)))
+        bundle = re.match(r'com\.system76\.CosmicThemeBundle\.(.+)\.(Theme|Builder)$', folder)
+        key = bundle.group(1) if bundle else look
+        try:
+            with open(path) as file:
+                chosen = file.read().strip().strip('"')
+        except FileNotFoundError:
+            chosen = ''
+        except OSError:
+            continue
+        if key in LOOKS and chosen in ('', 'Cosmic'):
+            changes.append((path, '"{}"'.format(icon_theme(key))))
+    pairs = [part for change in changes for part in change]
+    try:
+        subprocess.run(['sh', '-c', 'given=$1; shift; while [ $# -gt 1 ]; do mkdir -p "${1%/*}" && printf %s "$2" > "$1"; '
+                        'shift 2; done; mkdir -p "${given%/*}" && : > "$given"', 'sh',
+                        os.path.join(home, ICONS_GIVEN), *pairs], check=True, **run)
+    except (OSError, subprocess.SubprocessError) as problem:
+        print(name, problem, file=sys.stderr)
+
+
 def main():
     for person in pwd.getpwall():
         home = person.pw_dir
-        if not 1000 <= person.pw_uid < 60000 or not os.path.isdir(home) or os.path.exists(home + '/.config/luxos/look'):
+        if not 1000 <= person.pw_uid < 60000 or not os.path.isdir(home):
             continue
         # All of it with that person's own rights: the folder is theirs.
         run = dict(user=person.pw_uid, group=person.pw_gid, extra_groups=[], cwd='/', timeout=60,
                    env={'HOME': home, 'USER': person.pw_name, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'})
+        if os.path.exists(home + '/.config/luxos/look'):
+            give_icons(home, run, person.pw_name)
+            continue
         paper = '/usr/share/luxos/looks/{}/wallpaper.png'.format(DEFAULT)
         state = '[\n{}]'.format(''.join('    ("{}", Path("{}")),\n'.format(screen, paper) for screen in screens()))
         try:
