@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Releases LuxOS, in two steps. TAG is like beta-2.0; docs/releases/TAG.md is its notes, whose first
+# line ("# LuxOS Beta 2.0") is the release's name.
+#
+#   build-tools/release.sh prepare TAG   on this computer only: checks, the ISO into the release
+#                                        folder with its checksum, and the tag. Nothing goes online.
+#   build-tools/release.sh publish TAG   pushes main and the tag, uploads the ISO and the packages,
+#                                        and makes the release page. Asks for a Gitea token.
+#
+# The token needs "repository: read and write" and "package: read and write" (made at
+# SITE/user/settings/applications). It's asked for once or taken from GITEA_TOKEN, kept in this run's
+# memory only, and given to curl and git through a file descriptor and a helper: never on a command
+# line or on disk. Both steps are safe to run again: what's done already is skipped.
+#
+#   LUXOS_SITE (https://git.obsrh.life), LUXOS_OWNER (stephen), LUXOS_DIRECT: Gitea's own address on
+#   the home network for the ISO (http://192.168.1.112:3000), since Apache stops waiting after 60 s.
+set -euo pipefail
+STEP="${1:-}" TAG="${2:-}"
+SITE="${LUXOS_SITE:-https://git.obsrh.life}" OWNER="${LUXOS_OWNER:-stephen}" REPO=LuxOS
+DIRECT_SITE="${LUXOS_DIRECT:-http://192.168.1.112:3000}"
+LUX="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD="${LUXOS_BUILD:-$HOME/.cache/luxos-build}"
+REL="$BUILD/release" BUILT="$BUILD/iso/luxos/24.04/amd64/luxos_24.04_amd64.iso"
+ISO="luxos-$TAG-amd64-nvidia.iso"
+NOTES="$LUX/docs/releases/$TAG.md"
+GENERIC="$SITE/api/packages/$OWNER/generic/luxos/$TAG"
+stop() { echo; echo "STOPPED: $*" >&2; exit 1; }
+
+[[ "$STEP" =~ ^(prepare|publish)$ ]] && [[ "$TAG" =~ ^[a-z]+-[0-9][0-9.]*$ ]] || {
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -f "$NOTES" ] || stop "no release notes: write $NOTES first (its first line is the name)"
+NAME=$(head -1 "$NOTES" | sed 's/^# *//')
+
+prepare() {
+    echo "== $NAME ($TAG)"
+    [ "$(git -C "$LUX" branch --show-current)" = main ] || stop "not on the branch main"
+    [ -z "$(git -C "$LUX" status --porcelain --untracked-files=no)" ] || stop "there are changes not committed"
+    [ -f "$BUILT" ] || stop "no ISO: build-tools/env.sh build-tools/build-iso.sh NVIDIA=1"
+
+    echo "== The ISO's packages against the ones built"
+    "$LUX/build-tools/check-iso.sh" "$BUILT" | tail -4 || stop "the ISO is older than the packages: rebuild it"
+
+    echo "== Into $REL"
+    mkdir -p "$REL"
+    # A hard link: the next ISO build writes a new file and renames it, so this one stays as it is.
+    if [ ! "$REL/$ISO" -ef "$BUILT" ]; then
+        [ ! -e "$REL/$ISO" ] || stop "$REL/$ISO is there already and is another ISO: move it away first"
+        ln "$BUILT" "$REL/$ISO"
+    fi
+    (cd "$REL" && sha256sum "$ISO" > "$ISO.sha256")
+    echo "   $ISO, $(numfmt --to=iec --suffix=B "$(stat -c %s "$REL/$ISO")")"
+    echo "   SHA-256 $(cut -d' ' -f1 "$REL/$ISO.sha256")"
+    grep -q "$(cut -d' ' -f1 "$REL/$ISO.sha256")" "$NOTES" \
+        || echo "   (put this checksum in $NOTES, commit, and run prepare again)"
+
+    echo "== The tag"
+    if git -C "$LUX" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+        [ "$(git -C "$LUX" rev-parse "$TAG^{commit}")" = "$(git -C "$LUX" rev-parse HEAD)" ] \
+            || stop "the tag $TAG is on another commit"
+        echo "   $TAG is here already"
+    else
+        grep -q "$(cut -d' ' -f1 "$REL/$ISO.sha256")" "$NOTES" || stop "the notes don't have the checksum yet"
+        git -C "$LUX" tag -a "$TAG" -m "$NAME"
+        echo "   $TAG made"
+    fi
+    echo
+    echo "Ready. To publish: build-tools/release.sh publish $TAG"
+}
+
+publish() {
+    [ -f "$REL/$ISO" ] && [ -f "$REL/$ISO.sha256" ] || stop "run prepare first"
+    (cd "$REL" && sha256sum -c --quiet "$ISO.sha256") || stop "the ISO doesn't match its checksum"
+    git -C "$LUX" rev-parse -q --verify "refs/tags/$TAG" >/dev/null || stop "no tag $TAG: run prepare first"
+
+    if [ -z "${GITEA_TOKEN:-}" ]; then read -rsp "Gitea token: " GITEA_TOKEN; echo; fi
+    export GITEA_TOKEN
+    auth() { printf 'header = "Authorization: token %s"\n' "$GITEA_TOKEN"; }
+    api() { # METHOD PATH [JSON]: prints the body; the HTTP code goes in $code
+        local out; out=$(mktemp)
+        code=$(curl -sS -o "$out" -w '%{http_code}' -K <(auth) -X "$1" -H 'Content-Type: application/json' \
+            ${3:+--data-binary "$3"} "$SITE/api/v1$2") || code=000
+        cat "$out"; rm -f "$out"
+    }
+    # A wrong token gets 401 here; this needs no "user" scope.
+    api GET "/repos/$OWNER/$REPO" >/dev/null; [ "$code" = 200 ] || stop "Gitea didn't accept the token (HTTP $code)"
+
+    echo "== 1. Push main and $TAG"
+    ASK=$(mktemp -d); trap 'rm -rf "$ASK"' EXIT
+    printf '#!/bin/sh\ncase "$1" in Username*) echo %s ;; *) printf "%%s\\n" "$GITEA_TOKEN" ;; esac\n' "$OWNER" > "$ASK/ask"
+    chmod 700 "$ASK/ask"
+    push() { GIT_ASKPASS="$ASK/ask" GIT_TERMINAL_PROMPT=0 git -C "$LUX" -c credential.helper= push origin "$@"; }
+    [ "$(git -C "$LUX" branch --show-current)" = main ] || stop "not on the branch main"
+    push main || stop "push main"
+    push "refs/tags/$TAG" || stop "push the tag"
+
+    echo "== 2. The ISO and its checksum, as a Gitea package"
+    remote_size() { curl -s -r 0-0 -D - -o /dev/null "$GENERIC/$1" | tr -d '\r' | awk -F/ 'tolower($0) ~ /^content-range: bytes/ {print $NF}'; }
+    upload() { # FILE [ADDRESS]
+        local name to got; name=$(basename "$1") to="${2:-$GENERIC}"
+        if [ "$(remote_size "$name")" = "$(stat -c %s "$1")" ]; then echo "   $name: there already"; return 0; fi
+        echo "   $name"
+        got=$(curl -fS --progress-bar -o /dev/null -w '%{http_code}' -K <(auth) --upload-file "$1" "$to/$name") || got=fail
+        [ "$got" = 201 ] || [ "$got" = 200 ]
+    }
+    upload "$REL/$ISO.sha256" || stop "upload the checksum"
+    if ! upload "$REL/$ISO" "$DIRECT_SITE/api/packages/$OWNER/generic/luxos/$TAG"; then
+        sleep 20   # Gitea may still be storing it
+        [ "$(remote_size "$ISO")" = "$(stat -c %s "$REL/$ISO")" ] || stop "the ISO didn't upload. Gitea needs about
+twice its size free while storing it: look at its disk and its log (journalctl -u gitea), then run this again."
+    fi
+    [ "$(remote_size "$ISO")" = "$(stat -c %s "$REL/$ISO")" ] || stop "the ISO on Gitea isn't the whole ISO"
+    echo "   checked: the whole ISO is there"
+
+    echo "== 3. The release page"
+    api GET "/repos/$OWNER/$REPO/releases/tags/$TAG" >/dev/null
+    if [ "$code" = 200 ]; then
+        echo "   there already"
+    else
+        local json
+        json=$(python3 -c 'import json,sys; t=open(sys.argv[1]).read().split("\n",2); print(json.dumps({"tag_name":sys.argv[2],"name":sys.argv[3],"body":t[2] if len(t)>2 else "","draft":False,"prerelease":sys.argv[2].startswith(("beta","alpha","rc"))}))' "$NOTES" "$TAG" "$NAME")
+        api POST "/repos/$OWNER/$REPO/releases" "$json" >/dev/null
+        [ "$code" = 201 ] || stop "make the release page (HTTP $code)"
+        echo "   made"
+    fi
+
+    echo "== 4. LuxOS's packages, for installed computers' updates"
+    "$LUX/build-tools/publish.sh" || stop "upload the packages"
+
+    echo
+    echo "Done: $SITE/$OWNER/$REPO/releases/tag/$TAG"
+}
+
+"$STEP"

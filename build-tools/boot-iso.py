@@ -5,7 +5,7 @@
   build-tools/boot-iso.py FOLDER --disk FILE        that, with a disk to install to (made if missing)
   build-tools/boot-iso.py FOLDER --disk FILE --no-iso    what was installed there, through UEFI
   build-tools/boot-iso.py FOLDER --uefi             the ISO through UEFI and its boot menu
-Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT.
+Add --iso FILE for another ISO, such as a release. Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT.
 
 FOLDER gets the pictures, console.log, and sockets: "console" to type into, and
 "qmp2" for QEMU's commands. Works without /dev/kvm, slowly.
@@ -29,6 +29,7 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument('folder')
 parser.add_argument('--disk')
 parser.add_argument('--no-iso', action='store_true')
+parser.add_argument('--iso', default=ISO, help='another ISO than the one build-iso.sh made, such as a release')
 parser.add_argument('--uefi', action='store_true')
 parser.add_argument('--second-disk', help='another disk, as it is: raw')
 parser.add_argument('--minutes', type=float, default=40)
@@ -38,6 +39,7 @@ place = os.path.abspath(options.folder)
 os.makedirs(place, exist_ok=True)
 
 start = []
+ISO = options.iso
 if not options.no_iso:
     start += ['-drive', 'file={},media=cdrom,readonly=on,if=none,id=cd'.format(ISO), '-device', 'scsi-cd,drive=cd,bootindex=1']
 if options.disk:
