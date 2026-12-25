@@ -17,7 +17,7 @@ computer itself.
 | ![Crane's bar](docs/screenshots/crane-bar.png) | ![The look Blueprint](docs/screenshots/blueprint.png) |
 | Super+C asks Crane, from anywhere | The look Blueprint |
 | ![The installer](docs/screenshots/installer.png) | ![Extras](docs/screenshots/extras.png) |
-| The installer | Extras, with the AI models that fit the graphics card |
+| The installer | Extras: Crane's picks, installed for you, and more to get when you want them |
 | ![Your other drives](docs/screenshots/installer-drives.png) | ![Crane](docs/screenshots/crane-app.png) |
 | The installer finds AI models, Steam games and ComfyUI on other drives | Crane, the AI that runs on this computer |
 | ![Oracle](docs/screenshots/oracle.png) | |
