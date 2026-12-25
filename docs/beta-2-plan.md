@@ -289,3 +289,32 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
    Note: `apt-get upgrade` holds back luxos-looks, which needs the new luxos-icons; `apt upgrade`,
    `apt-get dist-upgrade` and the Store install it.
 6. Whatever of the rest fits.
+
+### Also done in Beta 2 (not in the first plan)
+
+- The status strip: every figure opens something (mode, presets, models by card, GPU watch, System
+  Monitor); General mode; `luxos-model list | use | card`. luxos-looks 1.5.1, luxos-mcp 2.3.0, ollama.
+- Draft-ahead (MTP) for models that have the layer: ollama +luxos10 (`docs/mtp-draft-ahead-report.md`).
+- Crane: crane-server from Crane 6a7657f; `MALLOC_ARENA_MAX=2`; `docs/crane-memory.md` for the rest.
+- Pop's release-upgrade offer masked (luxos-settings 1.11).
+- `build-tools/test-update-live.sh`: the update tested on the first real computer (Beta 1 stopgaps to
+  Beta 2): passed, after one stopgap-only problem (the old ollama package stopped the model).
+
+### Still open for Beta 2 (decide: in, or Beta 3)
+
+Quick:
+- "pop-system-updater" on the first update notice (the name is set inside Pop's program).
+- Search for "Pop!_OS" and "Ubuntu" where people see them: boot menu, error messages, Settings.
+- Rebuild the ISO with the latest packages, `check-iso.sh`, then `release.sh prepare beta-2.0`.
+
+Bigger:
+- Wave 4: cursor and sound themes.
+- Script the install and the Beta 1 → Beta 2 upgrade in the VM (`boot-iso.py --iso`).
+- Test a BIOS install, and an ISO without NVIDIA.
+- Welcome tour and Help; "Report a problem"; backups of people's own files; recovery check.
+- Feed: the Crane commit in versions, LuxOS's own updates installing themselves (Crane, Oracle),
+  Gitea Actions.
+- Crane's own items: "always allow" that lasts, the Blender API lookup, the systemctl rule, hub.conf.
+- Gaming mode that keeps the AI (`docs/multi-gpu-ideas.md`): the installer's per-card
+  recommendation, the "while gaming" model, possibly on another computer.
+
