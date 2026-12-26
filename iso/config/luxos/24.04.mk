@@ -150,6 +150,7 @@ RM_PKGS=\
 	mozc-utils-gui \
 	luxos-installer-session \
 	snapd \
+	thunderbird \
 	ubuntu-advantage-tools \
 	ubuntu-minimal \
 	ubuntu-session \

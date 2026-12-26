@@ -42,6 +42,7 @@ APPS = {
     'luxos-report': 'message-square-warning',
     'luxos-remote': 'monitor+globe',
     'comfyui': 'image-plus',
+    'com.flectar.mail': 'mail',
     'preferences-desktop-remote-desktop': 'monitor+globe',
     # common names
     'accessories-calculator': 'calculator',
