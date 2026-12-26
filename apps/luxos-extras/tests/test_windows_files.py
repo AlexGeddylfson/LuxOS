@@ -122,6 +122,29 @@ class Windows(unittest.TestCase):
         self.assertEqual(result['too_big'], ['Portal 2 (0 GB)'])
         self.assertFalse(os.path.exists(self.home + '/Games/SteamLibrary/steamapps/appmanifest_620.acf'))
 
+    def test_a_drive_that_fills_up_meanwhile(self):
+        steam = self.top + '/Program Files (x86)/Steam/steamapps'
+        put(steam + '/appmanifest_10.acf', '"AppState"\n{\n\t"name"\t\t"Small"\n\t"installdir"\t\t"Small"\n}\n')
+        put(steam + '/common/Small/small.exe', 'small')
+        real = self.d.subprocess.run
+        free = iter([10 ** 6, 10 ** 6, 0, 10 ** 6, 10 ** 6, 10 ** 6, 10 ** 6])   # full while Portal 2 copies
+
+        def run(words, **more):
+            if words[0] == 'rsync' and 'Portal 2' in words[-1]:
+                os.makedirs(words[-1] + 'half', exist_ok=True)
+                return self.d.subprocess.CompletedProcess(words, 11, '', 'write failed: No space left on device (28)')
+            return real(words, **more)
+        with mock.patch.object(self.d, 'free_megabytes', side_effect=lambda folder: next(free)), \
+                mock.patch.object(self.d.subprocess, 'run', side_effect=run):
+            result = self.d.copy_steam(self.top, 'Program Files (x86)/Steam', self.person, room=5000)
+        library = self.home + '/Games/SteamLibrary/steamapps'
+        self.assertEqual(result['too_big'], ['Portal 2 (0 GB)'])
+        self.assertFalse(os.path.exists(library + '/common/Portal 2'))        # the half game is gone
+        self.assertFalse(os.path.exists(library + '/appmanifest_620.acf'))
+        self.assertTrue(os.path.exists(library + '/common/Small/small.exe'))  # and the smaller one came
+        self.assertEqual(result['copied'], ['1 Steam game'])
+        self.assertIn('Bring over in Extras again', self.d.summary([result]))
+
     def test_refuses_other_folders(self):
         with mock.patch.object(self.d, 'subprocess'):
             for path in ('Users/../etc', 'Windows/System32', 'Users/Ava/Documents'):

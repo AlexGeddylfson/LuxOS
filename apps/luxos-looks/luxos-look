@@ -105,6 +105,12 @@ def is_dark():
     return True
 
 
+def gtk_apps(dark):
+    """GTK apps (Extras, Disks...) light or dark like the look: COSMIC doesn't tell them itself."""
+    for key, value in (('gtk-theme', 'adw-gtk3-dark' if dark else 'adw-gtk3'), ('color-scheme', 'prefer-dark' if dark else 'default')):
+        subprocess.run(['gsettings', 'set', 'org.gnome.desktop.interface', key, value], capture_output=True)
+
+
 def choose(key):
     was_dark = is_dark()
     done = subprocess.run(['cosmic-settings', 'appearance', 'import', '{}/{}/theme.ron'.format(SHARE, key)], capture_output=True, text=True)
@@ -114,6 +120,7 @@ def choose(key):
     for path, text in plan(key).items():
         put(os.path.join(COSMIC, path), text)
     put(CURRENT, key + '\n')
+    gtk_apps(LOOKS[key]['dark'])
     if was_dark != LOOKS[key]['dark']:
         # The bars keep the old color of their text. COSMIC starts them again at once.
         subprocess.run(['pkill', '-x', '-u', str(os.getuid()), 'cosmic-panel'])
@@ -153,6 +160,7 @@ def reset():
         except FileNotFoundError:
             pass
     put(CURRENT, 'none\n')
+    gtk_apps(is_dark())
     systemctl('restart', UNIT)
     print("Now using COSMIC's own look.")
     return 0

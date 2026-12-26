@@ -1,0 +1,11 @@
+# GTK apps (Extras, Disks, the Welcome tour) dark like the desktop. COSMIC's session names
+# Pop-dark (10_cosmic-session), which LuxOS doesn't install, so they fell back to light Adwaita.
+# adw-gtk3 is the theme COSMIC colours GTK apps with. Choosing light in Settings changes these;
+# people who chose others keep theirs.
+[org.gnome.desktop.interface]
+gtk-theme = "adw-gtk3-dark"
+color-scheme = "prefer-dark"
+
+[org.gnome.desktop.interface:COSMIC]
+gtk-theme = "adw-gtk3-dark"
+color-scheme = "prefer-dark"

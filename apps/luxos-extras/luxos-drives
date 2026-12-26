@@ -478,6 +478,10 @@ def copy_one(top, home, person, room=2000):
         done = subprocess.run(['rsync', '-rt', '--no-perms', '--ignore-existing', '--chmod=D755,F644',
                                '--chown={}:{}'.format(person.pw_uid, person.pw_gid), *skip, folder + '/', target + '/'],
                               capture_output=True, text=True)
+        if done.returncode and (free_megabytes(target) < room or 'No space left' in done.stderr):
+            # What was copied stays (whole files: rsync removes its half-written one); the rest is named.
+            result['too_big'].append('the rest of {} ({:.1f} GB)'.format(os.path.relpath(folder, source), needed / 1000))
+            break
         if done.returncode in (23, 24):   # some files could not be read: often OneDrive's, kept only online
             result['unreadable'] += sum(1 for line in done.stderr.splitlines() if 'failed' in line or 'error' in line.lower())
         elif done.returncode:
@@ -514,8 +518,16 @@ def copy_steam(top, path, person, room=5000):
             result['too_big'].append('{} ({:.0f} GB)'.format(title, needed / 1000))
             continue
         owner_ids = '--chown={}:{}'.format(person.pw_uid, person.pw_gid)
-        done = subprocess.run(['rsync', '-rt', '--no-perms', '--chmod=D755,F644', owner_ids, game + '/', target + '/common/' + found[1] + '/'],
+        into = target + '/common/' + found[1]
+        new = not os.path.exists(into)
+        done = subprocess.run(['rsync', '-rt', '--no-perms', '--chmod=D755,F644', owner_ids, game + '/', into + '/'],
                               capture_output=True, text=True)
+        if done.returncode and (free_megabytes(target) < room or 'No space left' in done.stderr):
+            # The drive filled up meanwhile: half a game is no use, and the smaller ones may still fit.
+            if new:
+                shutil.rmtree(into, ignore_errors=True)
+            result['too_big'].append('{} ({:.0f} GB)'.format(title, needed / 1000))
+            continue
         if done.returncode in (23, 24):
             result['unreadable'] += 1
         elif done.returncode:
@@ -551,7 +563,8 @@ def summary(results):
     words = 'Copied: {}.'.format(', '.join(copied)) if copied else 'Nothing was copied.'
     too_big = [one for result in results for one in result['too_big']]
     if too_big:
-        words += ' Not enough room for: {}.'.format(', '.join(too_big))
+        words += (' Not enough room for: {}. Make room, or add a drive (Help, Coming from Windows), and choose '
+                  'Bring over in Extras again: what is here already isn\'t copied twice.').format(', '.join(too_big))
     unreadable = sum(result['unreadable'] for result in results)
     if unreadable:
         words += ' {} could not be read completely, often OneDrive files that were kept only online.'.format(
