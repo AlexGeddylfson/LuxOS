@@ -1,9 +1,14 @@
+luxos-welcome (1.3) noble; urgency=medium
+
+  * Help: Coming from Windows, from preparing Windows to bringing over files
+    and Steam games, and making a drive LuxOS's.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 03:36:46 -0500
+
 luxos-welcome (1.2) noble; urgency=medium
 
   * Remote control: the page also says it works only while logged in, what
     old viewers are, and to change a shared password.
-  * Help: Coming from Windows, from preparing Windows to bringing over files
-    and Steam games, and making a drive LuxOS's.
 
  -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 01:23:53 -0500
 

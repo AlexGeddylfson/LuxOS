@@ -1,3 +1,15 @@
+luxos-extras (1.8) noble; urgency=medium
+
+  * Flectar Mail, ticked in the installer: email, calendar and contacts over
+    JMAP (Stalwart), IMAP.
+  * luxos-drives finds people's Windows files and Steam games installed in
+    Windows, and copies them in the background (luxos-drives windows,
+    luxos-drives-copy.service), with notices; Extras offers them too.
+  * A drive that fills up during a copy: the half-copied game is removed,
+    the smaller ones still come, and the notice says how to bring the rest.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 03:36:46 -0500
+
 luxos-extras (1.7) noble; urgency=medium
 
   * ComfyUI can be stopped without a terminal: right-click it (Stop
@@ -6,13 +18,6 @@ luxos-extras (1.7) noble; urgency=medium
     the graphics card back. Its own icon.
   * Installed extras get files added in updates (luxos-extras relink).
   * Apps from Flathub (flatpak=): Roblox (Sober) and Roblox Studio (Vinegar).
-  * Flectar Mail, ticked in the installer: email, calendar and contacts over
-    JMAP (Stalwart), IMAP.
-  * luxos-drives finds people's Windows files and Steam games installed in
-    Windows, and copies them in the background (luxos-drives windows,
-    luxos-drives-copy.service), with notices; Extras offers them too.
-  * A drive that fills up during a copy: the half-copied game is removed,
-    the smaller ones still come, and the notice says how to bring the rest.
 
  -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 02:33:18 -0500
 
