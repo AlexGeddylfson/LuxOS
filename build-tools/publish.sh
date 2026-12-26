@@ -7,7 +7,8 @@
 #   build-tools/publish.sh --list   what would be uploaded
 #
 # It asks for a Gitea access token with the permission "package: read and write", made on
-# https://git.obsrh.life/user/settings/applications, or takes it from GITEA_TOKEN.
+# https://git.obsrh.life/user/settings/applications: from GITEA_TOKEN, or the first line of
+# ~/gitea-token.txt (chmod 600; LUXOS_TOKEN_FILE names another), or it asks.
 set -euo pipefail
 OWNER="${LUXOS_OWNER:-stephen}" SITE="${LUXOS_SITE:-https://git.obsrh.life}" DIST=noble
 BASE="$SITE/api/packages/$OWNER/debian" REPO="${LUXOS_BUILD:-$HOME/.cache/luxos-build}/out/repo"
@@ -23,7 +24,7 @@ done < <(awk '/^Package:/{n=$2} /^Version:/{v=$2} /^Filename:/{f=$2} /^$/{if(n)p
 [ ${#new[@]} -gt 0 ] || { echo "Everything is there already."; exit; }
 printf '%s\n' "${new[@]}" | cut -d' ' -f1,2
 [ -z "$list" ] || exit 0
-[ -n "${GITEA_TOKEN:-}" ] || { read -rsp "Gitea token: " GITEA_TOKEN; echo; }
+. "$(dirname "$0")/token.sh"; gitea_token
 for one in "${new[@]}"; do
     file="$REPO/$(basename "${one##* }")"
     echo "== ${one%% *}"

@@ -8,9 +8,9 @@
 #                                        and makes the release page. Asks for a Gitea token.
 #
 # The token needs "repository: read and write" and "package: read and write" (made at
-# SITE/user/settings/applications). It's asked for once or taken from GITEA_TOKEN, kept in this run's
-# memory only, and given to curl and git through a file descriptor and a helper: never on a command
-# line or on disk. Both steps are safe to run again: what's done already is skipped.
+# SITE/user/settings/applications). It comes from GITEA_TOKEN, or the first line of ~/gitea-token.txt
+# (chmod 600), or it's asked for (build-tools/token.sh), and is given to curl and git through a file
+# descriptor and a helper: never on a command line, and never written anywhere by this. Both steps are safe to run again: what's done already is skipped.
 #
 #   LUXOS_SITE (https://git.obsrh.life), LUXOS_OWNER (stephen), LUXOS_DIRECT: Gitea's own address on
 #   the home network for the ISO (http://192.168.1.112:3000), since Apache stops waiting after 60 s.
@@ -72,8 +72,7 @@ publish() {
     (cd "$REL" && sha256sum -c --quiet "$ISO.sha256") || stop "the ISO doesn't match its checksum"
     git -C "$LUX" rev-parse -q --verify "refs/tags/$TAG" >/dev/null || stop "no tag $TAG: run prepare first"
 
-    if [ -z "${GITEA_TOKEN:-}" ]; then read -rsp "Gitea token: " GITEA_TOKEN; echo; fi
-    export GITEA_TOKEN
+    . "$(dirname "$0")/token.sh"; gitea_token
     auth() { printf 'header = "Authorization: token %s"\n' "$GITEA_TOKEN"; }
     api() { # METHOD PATH [JSON]: prints the body; the HTTP code goes in $code
         local out; out=$(mktemp)

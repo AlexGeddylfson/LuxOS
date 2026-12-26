@@ -12,3 +12,7 @@ luxos-mcp/debian/luxos-mcp/
 
 __pycache__/
 build-tools/local.env
+
+# A Gitea token kept by mistake in here (build-tools/token.sh reads ~/gitea-token.txt)
+gitea-token.txt
+*-token.txt
