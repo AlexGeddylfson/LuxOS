@@ -347,6 +347,9 @@ def get(name, extra):
         env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'NEEDRESTART_SUSPEND': '1'}
         subprocess.run(apt + ['update'], check=True, env=env)
         subprocess.run(apt + ['install', '--no-install-recommends'] + packages, check=True, env=env)
+    if 'flatpak' in extra:
+        tell(name, 'Installing')
+        flatpak(name, extra['flatpak'])
     if 'libraries' in extra:
         tell(name, 'Getting its libraries')
         libraries(place, extra['libraries'])
@@ -379,6 +382,22 @@ def get(name, extra):
         pass
     if name == 'comfyui':  # Crane can make pictures now
         for_everybody('try-restart', 'crane-server.service')
+
+
+FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
+
+
+def flatpak(name, app):
+    """An app from Flathub, for everybody on this computer: it updates with the rest (COSMIC's Store)."""
+    subprocess.run(['flatpak', 'remote-add', '--system', '--if-not-exists', 'flathub', FLATHUB], check=True)
+    done = subprocess.Popen(['flatpak', 'install', '--system', '-y', '--noninteractive', '--or-update', 'flathub', app],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in done.stdout:       # "Installing 2/3…" and the like, so the window shows it moving
+        line = line.strip()
+        if line.startswith(('Installing', 'Updating')):
+            tell(name, line.split('\r')[-1][:60])
+    if done.wait():
+        raise subprocess.CalledProcessError(done.returncode, 'flatpak install ' + app)
 
 
 def work():
@@ -418,6 +437,9 @@ def remove(names):
         if 'remove' in extra and here(name):
             subprocess.run(['apt-get', '-y', '-q', '-o', 'DPkg::Lock::Timeout=900', 'remove'] + extra['remove'].split(),
                            env={**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'})
+        if 'flatpak' in extra and here(name):    # the runtimes it needed go with it if nothing else uses them
+            subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', extra['flatpak']])
+            subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', '--unused'])
         if 'model' in extra and here(name):
             subprocess.run(['ollama', 'rm', extra['model']], env={**os.environ, 'HOME': '/root'})
         shutil.rmtree('{}/{}'.format(PLACE, name), ignore_errors=True)
