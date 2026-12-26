@@ -1,3 +1,10 @@
+luxos-mcp (2.3.2) noble; urgency=medium
+
+  * Gaming mode comes on by itself for Roblox too: Sober, and Roblox Studio
+    in Vinegar (Wine), so the model makes room on the graphics card.
+
+ -- LuxOS Team <maintainer@luxos.org>  Sat, 26 Dec 2026 02:36:29 -0500
+
 luxos-mcp (2.3.1) noble; urgency=medium
 
   * blender_api: Blender's Python API looked up in the installed Blender

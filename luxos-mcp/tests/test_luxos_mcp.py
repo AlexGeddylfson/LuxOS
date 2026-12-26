@@ -459,7 +459,9 @@ class Games(unittest.TestCase):
         steam = '/home/me/.local/share/Steam/ubuntu12_32/reaper'
         for command, expected in (([steam, 'SteamLaunch', 'AppId=570', '--', 'dota'], True), ([steam, 'SteamLaunch', 'AppId=0', '--', 'x'], False),
                                   (['/usr/bin/steam'], False), (['python3', '/usr/bin/umu-run', 'game.exe'], True),
-                                  (['/usr/games/retroarch'], True), (['vim', 'reaper'], False), ([''], False)):
+                                  (['/usr/games/retroarch'], True), (['vim', 'reaper'], False), ([''], False),
+                                  (['/app/bin/sober'], True), (['C:\\Users\\me\\AppData\\Local\\Roblox\\Versions\\v-1\\RobloxStudioBeta.exe', '-ide'], True),
+                                  (['/usr/bin/vinegar'], False), (['notepad.exe'], False)):
             self.assertEqual(self.mode.is_game(command, {'retroarch'}), expected, command)
 
     def test_finds_a_real_process(self):

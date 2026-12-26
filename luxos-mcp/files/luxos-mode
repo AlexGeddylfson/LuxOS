@@ -109,12 +109,19 @@ def extra_games():
     return set()
 
 
+# Roblox: Sober plays it, and Vinegar runs Roblox Studio in Wine, where the program's
+# name is a Windows path. Both want the graphics card as much as a game does.
+BUILT_IN = {'sober', 'robloxstudiobeta.exe', 'robloxplayerbeta.exe'}
+
+
 def is_game(command, names):
     """Steam runs every game, native or Proton, under a program called reaper
     whose arguments say so. umu does the same job for Heroic and Lutris."""
     if not command or not command[0]:
         return False
-    program = os.path.basename(command[0])
+    program = os.path.basename(command[0].replace('\\', '/'))
+    if program.lower() in BUILT_IN:
+        return True
     if program == 'reaper' and 'SteamLaunch' in command[:3]:
         # AppId=0 is Steam setting something up.
         return any(re.match(r'^AppId=[1-9]\d*$', part) for part in command[:5])
