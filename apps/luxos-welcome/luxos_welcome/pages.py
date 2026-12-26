@@ -81,6 +81,11 @@ PAGES = [
         'viewer shows the next screen. It works from the home network and from VPNs; from '
         'anywhere else, connect through a VPN.',
         '<b>All grey?</b> The screen is locked: type your password and press Enter.',
+        '<b>Only while you\'re logged in.</b> After a restart nobody can connect until someone logs '
+        'in at the computer, unless it logs in by itself (automatic login, chosen when installing).',
+        '<b>A viewer that won\'t connect</b> (some phone apps know only the old VNC password): tick '
+        '<i>Also let in old viewers</i>. Only the first 8 letters of the password count then.',
+        '<b>Shared the password?</b> Make a new one: viewers connected now have to sign in again.',
     ]),
     dict(key='updates', title='Updates', icon='software-update-available-symbolic', text=[
         'LuxOS\'s own programs (Crane, the looks, the model service) update from LuxOS\'s feed, '

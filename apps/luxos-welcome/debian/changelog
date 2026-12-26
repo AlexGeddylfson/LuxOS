@@ -1,3 +1,10 @@
+luxos-welcome (1.2) noble; urgency=medium
+
+  * Remote control: the page also says it works only while logged in, what
+    old viewers are, and to change a shared password.
+
+ -- LuxOS Team <maintainer@luxos.org>  Sat, 26 Dec 2026 01:23:53 -0500
+
 luxos-welcome (1.1) noble; urgency=medium
 
   * Recommends luxos-remote, so upgrades bring it.
