@@ -62,7 +62,7 @@ the new icons package.
   from Windows covers preparing Windows (Fast Startup, BitLocker, OneDrive) and making a drive LuxOS's.
 - **Roblox and Roblox Studio** in Extras (Sober, and Vinegar for Studio), from Flathub: Extras now
   installs Flatpak apps. Both switch to gaming mode by themselves, so the model makes room.
-- **Flectar Mail** in Extras: email, calendar and contacts, native and quick, over JMAP (Stalwart,
+- **Flectar Mail**, ticked in the installer's Extras: email, calendar and contacts, native and quick, over JMAP (Stalwart,
   Fastmail) or IMAP, with OpenPGP. A beta. Thunderbird is no longer installed with LuxOS (on Beta 1,
   it stays until you remove it: `sudo apt purge thunderbird`; its mail stays in `~/.thunderbird`).
 - **ComfyUI stops without a terminal:** right-click it → Stop ComfyUI, the notice when it starts,
