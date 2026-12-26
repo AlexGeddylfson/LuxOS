@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stop Crane using the screen, mouse and keyboard, in every Crane app on this computer
+# (Ctrl+Alt+Escape). The apps watch this file; see crane_app/core/tools/stop.py.
+if [ -n "$XDG_RUNTIME_DIR" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+    f="$XDG_RUNTIME_DIR/crane-stop"
+else
+    f="/tmp/crane-stop-$(id -u)"
+fi
+touch "$f" && echo "Crane was told to stop."

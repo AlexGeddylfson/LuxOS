@@ -1,3 +1,4 @@
 {
     (modifiers: [Super], key: "c", description: Some("Ask Crane")): Spawn("gapplication action org.luxos.CraneBar toggle"),
+    (modifiers: [Ctrl, Alt], key: "Escape", description: Some("Stop Crane using the screen")): Spawn("crane-stop"),
 }

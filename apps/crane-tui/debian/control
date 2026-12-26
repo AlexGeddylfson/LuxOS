@@ -9,7 +9,7 @@ Homepage: https://git.obsrh.life/stephen/CraneTUI
 Package: crane-tui
 Architecture: amd64
 Depends: ${misc:Depends}, python3 (>= 3.12), python3 (<< 3.13), python3-tk
-Recommends: cosmic-screenshot, dotool, python3-pyatspi, wl-clipboard, wtype
+Recommends: cosmic-screenshot, dotool, gir1.2-atspi-2.0, gstreamer1.0-pipewire, wl-clipboard, wtype
 Description: Crane in the terminal
  The terminal app of Crane, an AI agent. Start it with "crane". It needs a
  Crane server; its settings say which.

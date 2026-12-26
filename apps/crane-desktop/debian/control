@@ -9,7 +9,7 @@ Homepage: https://git.obsrh.life/stephen/Crane-Desktop
 Package: crane-desktop
 Architecture: amd64
 Depends: ${misc:Depends}, python3 (>= 3.12), python3 (<< 3.13), python3-tk, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1
-Recommends: cosmic-screenshot, dotool, python3-pyatspi, wl-clipboard, wtype
+Recommends: cosmic-screenshot, dotool, gir1.2-atspi-2.0, gstreamer1.0-pipewire, wl-clipboard, wtype
 Description: Crane in a window
  The desktop app of Crane, an AI agent. It needs a Crane server; its settings
  say which.

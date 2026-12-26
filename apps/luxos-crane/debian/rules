@@ -8,7 +8,8 @@ export PYTHONDONTWRITEBYTECODE = 1
 override_dh_auto_install:
 	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('ask', 'luxos-crane-bar', 'luxos-crane-corner', 'luxos_crane/client.py', 'luxos_crane/corner.py')]"
 	bash -n ask.bash
-	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar luxos-crane-corner
+	sh -n crane-stop
+	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar luxos-crane-corner crane-stop
 	install -Dm644 -t $(P)/usr/lib/luxos-crane/luxos_crane luxos_crane/*.py
 	install -Dm644 -t $(P)/usr/share/luxos-crane ask.zsh
 	# Ubuntu's ~/.bashrc loads what is here in every interactive shell.
