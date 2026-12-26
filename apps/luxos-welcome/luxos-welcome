@@ -3,12 +3,15 @@
 
   luxos-welcome              the tour, from the start
   luxos-welcome help [TOPIC] the help, at a topic (welcome looks crane strip modes models extras
-                             backups updates trouble report keys)
+                             backups remote updates trouble report keys)
   luxos-welcome backups      the Backups page
   luxos-welcome report       the Report a problem page
+  luxos-welcome remote       the Remote control page
   luxos-welcome first        the tour once, after COSMIC's first setup (it starts at login)
 """
+import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -124,6 +127,8 @@ class Window:
             box.add(self.backups())
         if p['key'] == 'report':
             box.add(self.report())
+        if p['key'] == 'remote':
+            box.add(self.remote())
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         scroll.add(box)
         return scroll
@@ -206,6 +211,74 @@ class Window:
             self.refresh()
         threading.Thread(target=work, daemon=True).start()
 
+    def remote(self):
+        Gtk = self.Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6)
+        if not shutil.which('luxos-remote'):
+            box.add(Gtk.Label(label='Remote control is not installed (the luxos-remote package).', xalign=0))
+            self.remote_on = None
+            return box
+        row = Gtk.Box(spacing=8)
+        self.remote_on = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.remote_handler = self.remote_on.connect('notify::active', self.remote_switched)
+        row.add(self.remote_on)
+        row.add(Gtk.Label(label='Let viewers control this desktop (also after every login)', xalign=0))
+        box.add(row)
+        self.remote_facts = Gtk.Label(xalign=0, wrap=True, max_width_chars=70, selectable=True)
+        box.add(self.remote_facts)
+        actions = Gtk.Box(spacing=8)
+        self.remote_new = Gtk.Button(label='New password')
+        self.remote_new.connect('clicked', lambda _: self.remote_run(['password']))
+        actions.add(self.remote_new)
+        self.remote_old = Gtk.CheckButton(label='Also let in old viewers (weaker: 8 letters of the password)')
+        self.remote_old_handler = self.remote_old.connect(
+            'toggled', lambda b: self.remote_run(['old-viewers', 'on' if b.get_active() else 'off']))
+        actions.add(self.remote_old)
+        box.add(actions)
+        self.remote_refresh()
+        return box
+
+    def remote_refresh(self):
+        if not getattr(self, 'remote_on', None):
+            return
+        try:
+            facts = json.loads(subprocess.run(['luxos-remote', 'json'], capture_output=True,
+                                              text=True, timeout=15).stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            facts = {}
+        with self.remote_on.handler_block(self.remote_handler):
+            self.remote_on.set_active(bool(facts.get('on')))
+        with self.remote_old.handler_block(self.remote_old_handler):
+            self.remote_old.set_active(bool(facts.get('old_viewers')))
+        self.remote_new.set_sensitive(bool(facts.get('set_up')))
+        self.remote_old.set_sensitive(bool(facts.get('set_up')))
+        if not facts.get('on'):
+            self.remote_facts.set_text('Off.' if facts else 'luxos-remote did not answer.')
+            return
+        lines = ['Address: ' + (', '.join('{}:{}'.format(a, facts['port']) for a in facts['addresses'])
+                               or 'no home network or VPN address now'),
+                 'User name: ' + facts.get('username', ''),
+                 'Password: ' + facts.get('password', '')]
+        if facts.get('connected'):
+            lines.append('Connected now: ' + ', '.join(a or 'a viewer' for a in facts['connected']))
+        self.remote_facts.set_text('\n'.join(lines))
+
+    def remote_switched(self, switch, _):
+        self.remote_run(['on' if switch.get_active() else 'off'])
+
+    def remote_run(self, words):
+        self.remote_facts.set_text('…')
+
+        def work():
+            done = subprocess.run(['luxos-remote', *words], capture_output=True, text=True)
+            self.GLib.idle_add(finished, done)
+
+        def finished(done):
+            self.remote_refresh()
+            if done.returncode:
+                self.remote_facts.set_text((done.stderr or done.stdout).strip())
+        threading.Thread(target=work, daemon=True).start()
+
     def report(self):
         Gtk = self.Gtk
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=6)
@@ -269,6 +342,8 @@ class Window:
             self.list.unselect_all()
         if key == 'backups':
             self.refresh()
+        if key == 'remote':
+            self.remote_refresh()
 
     def step(self, by):
         index = KEYS.index(self.stack.get_visible_child_name()) + by

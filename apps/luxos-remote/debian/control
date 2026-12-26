@@ -1,0 +1,22 @@
+Source: luxos-remote
+Section: net
+Priority: optional
+Maintainer: LuxOS Team <maintainer@luxos.org>
+Build-Depends: debhelper-compat (= 13), meson, ninja-build, pkg-config, libwayland-dev, wayland-protocols,
+ libpixman-1-dev, libdrm-dev, libgbm-dev, libxkbcommon-dev, libjansson-dev, libgnutls28-dev, nettle-dev,
+ libgmp-dev, libturbojpeg0-dev, zlib1g-dev, python3
+Standards-Version: 4.6.2
+Homepage: https://github.com/any1/wayvnc
+
+Package: luxos-remote
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, python3, openssl, dotool, luxos-looks, luxos-mcp, luxos-welcome (>= 1.1), libnotify-bin, coreutils
+Description: control this desktop from another computer or a phone (VNC)
+ Shows the main screen to a VNC viewer, with no question on the screen first,
+ and takes its mouse and keyboard; Ctrl+Alt+Shift+Right or Left in the viewer
+ shows the next or previous screen. Off until it's turned on, with a password,
+ in Welcome (Remote control) or with "luxos-remote on". A notice says when
+ someone connects.
+ .
+ It is wayvnc and neatvnc, with a pointer made through uinput for COSMIC,
+ which has no virtual-pointer protocol.

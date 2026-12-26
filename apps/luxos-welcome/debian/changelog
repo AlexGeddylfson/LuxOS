@@ -1,3 +1,10 @@
+luxos-welcome (1.1) noble; urgency=medium
+
+  * Remote control: a page to turn it on and off, with the address, user
+    name and password (luxos-remote).
+
+ -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 20:35:30 -0500
+
 luxos-welcome (1.0) noble; urgency=medium
 
   * The first: a welcome tour that is also the help, backups of the home

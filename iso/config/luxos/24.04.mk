@@ -43,6 +43,7 @@ DISTRO_PKGS=\
 	luxos-settings \
 	luxos-looks \
 	luxos-welcome \
+	luxos-remote \
 	luxos-icons \
 	luxos-plymouth-theme \
 	luxos-mcp \

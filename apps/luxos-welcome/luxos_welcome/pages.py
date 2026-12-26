@@ -73,6 +73,15 @@ PAGES = [
         'Each backup is a folder of plain files, named by its date: to get something back, open it '
         'and copy the file. Only what changed takes new space.',
     ]),
+    dict(key='remote', title='Remote control', icon='preferences-desktop-remote-desktop-symbolic', text=[
+        'See this desktop and use it from another computer or a phone, with any VNC viewer '
+        '(TigerVNC, RealVNC Viewer, Remmina, macOS Screen Sharing). Nothing asks on this screen '
+        'first: the password keeps others out, and a notice says when someone connects.',
+        'The viewer sees the main screen first. <b>Ctrl+Alt+Shift+Right</b> or <b>Left</b> in the '
+        'viewer shows the next screen. It works from the home network and from VPNs; from '
+        'anywhere else, connect through a VPN.',
+        '<b>All grey?</b> The screen is locked: type your password and press Enter.',
+    ]),
     dict(key='updates', title='Updates', icon='software-update-available-symbolic', text=[
         'LuxOS\'s own programs (Crane, the looks, the model service) update from LuxOS\'s feed, '
         'and the rest of the system from Pop!_OS and Ubuntu, together. <b>LuxOS Updates</b> says '

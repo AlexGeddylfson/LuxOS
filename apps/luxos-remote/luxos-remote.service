@@ -1,0 +1,13 @@
+[Unit]
+Description=Remote control of this desktop (VNC)
+Documentation=man:luxos-remote(1)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/luxos-remote serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

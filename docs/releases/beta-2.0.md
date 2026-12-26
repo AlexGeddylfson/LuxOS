@@ -47,6 +47,12 @@ the new icons package.
 - **LuxOS's own mouse pointer and sounds**: the pointer in the icons' drawings, quiet synthesised
   bells and an ignition for logging in and out.
 - **Updates are signed "LuxOS Updates"**, with the LuxOS logo.
+- **Remote control** of the desktop from another computer or a phone, with any VNC viewer
+  (TigerVNC, RealVNC Viewer, Remmina, macOS Screen Sharing), and no question on the screen first:
+  a long password made at random keeps others out, logins are encrypted, and a notice says when
+  someone connects. The viewer sees the main screen; Ctrl+Alt+Shift+Right or Left switches screens.
+  Turn it on in Welcome → Remote control (or `luxos-remote on`). It's reachable from the home
+  network and VPNs.
 - **A screen on its side?** The top bar, the dock and the strip can stay on the main screen only:
   the switch is at the bottom of Looks (or `luxos-look screens main`).
 - **Crane:** "Always" now lasts: allowed in that folder from now on (an MCP tool everywhere), listed

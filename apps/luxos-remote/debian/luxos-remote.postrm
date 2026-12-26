@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if command -v ufw >/dev/null; then
+        for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+            ufw delete allow from $net to any port 5900 proto tcp >/dev/null 2>&1 || true
+        done
+    fi
+fi
+#DEBHELPER#

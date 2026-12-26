@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Remote control
+Comment=Use this desktop from another computer or a phone
+Exec=luxos-welcome remote
+Icon=luxos-remote
+Terminal=false
+Categories=System;Network;RemoteAccess;
+Keywords=remote;vnc;rdp;desktop;control;phone;share;screen;

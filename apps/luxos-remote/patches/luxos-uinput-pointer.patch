@@ -1,0 +1,335 @@
+diff -ruN a/include/pointer.h b/include/pointer.h
+--- a/include/pointer.h	2026-12-25 20:23:43.669318694 -0500
++++ b/include/pointer.h	2026-12-25 20:23:43.697561904 -0500
+@@ -16,6 +16,7 @@
+ 
+ #pragma once
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <neatvnc.h>
+ #include "wlr-virtual-pointer-unstable-v1.h"
+@@ -28,10 +29,18 @@
+ 
+ 	enum nvnc_button_mask current_mask;
+ 
+-	uint32_t current_x;
+-	uint32_t current_y;
++	double current_x;
++	double current_y;
++	bool moved;
+ };
+ 
++/* LuxOS: compositors without wlr-virtual-pointer (COSMIC) get a uinput pointer
++ * instead. Absolute positions there land on the output the pointer is on, so
++ * the pointer is first moved to the output being shown (see pointer_place). */
++extern struct zwlr_virtual_pointer_v1* const POINTER_UINPUT;
++int pointer_uinput_open(void);
++void pointer_place(const char* output_name);
++
+ int pointer_init(struct pointer* self);
+ void pointer_destroy(struct pointer* self);
+ 
+diff -ruN a/src/main.c b/src/main.c
+--- a/src/main.c	2026-12-25 20:23:43.670944967 -0500
++++ b/src/main.c	2026-12-25 20:24:54.448829939 -0500
+@@ -41,6 +41,7 @@
+ #include "screencopy-interface.h"
+ #include "data-control.h"
+ #include "strlcpy.h"
++#include <xkbcommon/xkbcommon-keysyms.h>
+ #include "output.h"
+ #include "output-management.h"
+ #include "pointer.h"
+@@ -170,6 +171,8 @@
+ 	struct ext_transient_seat_v1* transient_seat;
+ 
+ 	unsigned id;
++	unsigned held;	/* LuxOS: Ctrl, Alt, Shift held, for the switch keys */
++	bool swallow;	/* the switch key's release is not passed on */
+ 	struct pointer pointer;
+ 	struct keyboard keyboard;
+ 	struct data_control data_control;
+@@ -414,11 +417,8 @@
+ 	observer_init(&self->wayland_destroy_observer,
+ 			&wayland->observable.destroyed, on_wayland_destroyed);
+ 
+-	if (!wayland->zwlr_virtual_pointer_manager_v1 && !self->disable_input) {
+-		nvnc_log(NVNC_LOG_ERROR, "Virtual Pointer protocol not supported by compositor.");
+-		nvnc_log(NVNC_LOG_ERROR, "wayvnc may still work if started with --disable-input.");
+-		goto failure;
+-	}
++	if (!wayland->zwlr_virtual_pointer_manager_v1 && !self->disable_input)
++		nvnc_log(NVNC_LOG_INFO, "No virtual pointer protocol: using /dev/uinput for the pointer.");
+ 
+ 	if (!wayland->zwp_virtual_keyboard_manager_v1 && !self->disable_input) {
+ 		nvnc_log(NVNC_LOG_ERROR, "Virtual Keyboard protocol not supported by compositor.");
+@@ -652,6 +652,12 @@
+ 	x = fmin(fmax(x, 0.0), 1.0);
+ 	y = fmin(fmax(y, 0.0), 1.0);
+ 
++	/* LuxOS: uinput positions are already in the output's own (rotated) layout. */
++	if (wv_client->pointer.pointer == POINTER_UINPUT) {
++		pointer_set(&wv_client->pointer, x, y, button_mask);
++		return;
++	}
++
+ 	enum wl_output_transform transform;
+ 	if (image_source_get_logical_size(wayvnc->image_source, NULL, NULL)) {
+ 		transform = image_source_get_transform(wayvnc->image_source);
+@@ -673,6 +679,34 @@
+ 	pointer_set(&wv_client->pointer, xf.x, xf.y, button_mask);
+ }
+ 
++void switch_to_next_output(struct wayvnc* self);
++void switch_to_prev_output(struct wayvnc* self);
++
++/* LuxOS: which = 1 Ctrl, 2 Alt, 4 Shift, or -1/+1 for Left/Right as a switch
++ * key. True when the key is taken here and not passed on. */
++static bool screen_switch_key(struct wayvnc_client* c, int mod, int arrow,
++		bool is_pressed)
++{
++	if (mod) {
++		c->held = is_pressed ? (c->held | mod) : (c->held & ~mod);
++		return false;
++	}
++	if (!arrow)
++		return false;
++	if (!is_pressed && c->swallow) {
++		c->swallow = false;
++		return true;
++	}
++	if (!is_pressed || c->held != 7 || !image_source_is_output(c->server->image_source))
++		return false;
++	c->swallow = true;
++	if (arrow > 0)
++		switch_to_next_output(c->server);
++	else
++		switch_to_prev_output(c->server);
++	return true;
++}
++
+ static void on_key_event(struct nvnc_client* client, uint32_t symbol,
+                          bool is_pressed)
+ {
+@@ -681,6 +715,13 @@
+ 		return;
+ 	}
+ 
++	int mod = (symbol == XKB_KEY_Control_L || symbol == XKB_KEY_Control_R) ? 1
++		: (symbol == XKB_KEY_Alt_L || symbol == XKB_KEY_Alt_R) ? 2
++		: (symbol == XKB_KEY_Shift_L || symbol == XKB_KEY_Shift_R) ? 4 : 0;
++	int arrow = symbol == XKB_KEY_Right ? 1 : symbol == XKB_KEY_Left ? -1 : 0;
++	if (screen_switch_key(wv_client, mod, arrow, is_pressed))
++		return;
++
+ 	keyboard_feed(&wv_client->keyboard, symbol, is_pressed);
+ 
+ 	nvnc_client_set_led_state(wv_client->nvnc_client,
+@@ -695,6 +736,13 @@
+ 		return;
+ 	}
+ 
++	/* evdev codes: Ctrl 29/97, Alt 56/100, Shift 42/54, Left 105, Right 106 */
++	int mod = (code == 29 || code == 97) ? 1 : (code == 56 || code == 100) ? 2
++		: (code == 42 || code == 54) ? 4 : 0;
++	int arrow = code == 106 ? 1 : code == 105 ? -1 : 0;
++	if (screen_switch_key(wv_client, mod, arrow, is_pressed))
++		return;
++
+ 	keyboard_feed_code(&wv_client->keyboard, code + 8, is_pressed);
+ 
+ 	nvnc_client_set_led_state(wv_client->nvnc_client,
+@@ -1803,8 +1851,19 @@
+ 	struct zwlr_virtual_pointer_manager_v1* pointer_manager =
+ 		wayland->zwlr_virtual_pointer_manager_v1;
+ 
+-	if (!pointer_manager)
+-		return;
++	if (!pointer_manager) {
++		if (wayvnc->disable_input || !image_source_is_output(wayvnc->image_source))
++			return;
++		self->pointer.vnc = self->server->nvnc;
++		self->pointer.pointer = POINTER_UINPUT;
++		self->pointer.moved = false;
++		if (pointer_init(&self->pointer) < 0) {
++			self->pointer.pointer = NULL;
++			return;
++		}
++		pointer_place(output_get_name(output_from_image_source(wayvnc->image_source)));
++		goto cursor;
++	}
+ 
+ 	// TODO
+ 	if (!image_source_is_output(wayvnc->image_source) &&
+@@ -1834,6 +1893,7 @@
+ 		nvnc_log(NVNC_LOG_ERROR, "Failed to initialise pointer");
+ 	}
+ 
++cursor:
+ 	if (self == wayvnc->cursor_master) {
+ 		// Get seat capability update
+ 		// TODO: Make this asynchronous
+diff -ruN a/src/pointer.c b/src/pointer.c
+--- a/src/pointer.c	2026-12-25 20:23:43.671158532 -0500
++++ b/src/pointer.c	2026-12-25 20:23:43.697380570 -0500
+@@ -24,8 +24,93 @@
+ #include "time-util.h"
+ #include "image-source.h"
+ 
++#include <errno.h>
++#include <fcntl.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <linux/uinput.h>
++#include <neatvnc.h>
++
++static char uinput_marker;
++struct zwlr_virtual_pointer_v1* const POINTER_UINPUT =
++	(struct zwlr_virtual_pointer_v1*)&uinput_marker;
++
++#define ABS_MAX_VALUE 65535
++
++/* One device for every client: a new one would take libinput a moment to
++ * notice, and the first events would be lost. */
++static int uinput_fd = -1;
++
++static void emit(int type, int code, int value)
++{
++	struct input_event ev = { .type = type, .code = code, .value = value };
++	if (write(uinput_fd, &ev, sizeof(ev)) < 0)
++		nvnc_log(NVNC_LOG_WARNING, "uinput: %m");
++}
++
++int pointer_uinput_open(void)
++{
++	if (uinput_fd >= 0)
++		return 0;
++	int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++	if (fd < 0) {
++		nvnc_log(NVNC_LOG_ERROR, "Can't open /dev/uinput for the pointer: %m");
++		return -1;
++	}
++	ioctl(fd, UI_SET_EVBIT, EV_KEY);
++	int buttons[] = { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA };
++	for (size_t i = 0; i < sizeof(buttons) / sizeof(*buttons); i++)
++		ioctl(fd, UI_SET_KEYBIT, buttons[i]);
++	ioctl(fd, UI_SET_EVBIT, EV_REL);
++	ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
++	ioctl(fd, UI_SET_RELBIT, REL_HWHEEL);
++	ioctl(fd, UI_SET_EVBIT, EV_ABS);
++	ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_POINTER);
++	struct uinput_abs_setup abs = { .absinfo = { .maximum = ABS_MAX_VALUE } };
++	abs.code = ABS_X;
++	ioctl(fd, UI_ABS_SETUP, &abs);
++	abs.code = ABS_Y;
++	ioctl(fd, UI_ABS_SETUP, &abs);
++	struct uinput_setup setup = {
++		.id = { .bustype = BUS_VIRTUAL, .vendor = 0x4c58, .product = 0x5256 },
++	};
++	strncpy(setup.name, "LuxOS remote pointer", UINPUT_MAX_NAME_SIZE - 1);
++	if (ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
++		nvnc_log(NVNC_LOG_ERROR, "Can't make the uinput pointer: %m");
++		close(fd);
++		return -1;
++	}
++	uinput_fd = fd;
++	usleep(200000);	/* for libinput to take it */
++	return 0;
++}
++
++/* Runs $WAYVNC_PLACE_POINTER OUTPUT (LuxOS: luxos-remote place), which moves
++ * the real pointer onto that output. Not waited for. */
++void pointer_place(const char* output_name)
++{
++	const char* helper = getenv("WAYVNC_PLACE_POINTER");
++	if (!helper || !*helper || !output_name)
++		return;
++	pid_t child = fork();
++	if (child == 0) {
++		if (fork() == 0) {
++			execlp(helper, helper, output_name, (char*)NULL);
++			_exit(127);
++		}
++		_exit(0);
++	}
++	if (child > 0)
++		waitpid(child, NULL, 0);
++}
++
+ int pointer_init(struct pointer* self)
+ {
++	if (self->pointer == POINTER_UINPUT)
++		return pointer_uinput_open();
+ 	zwlr_virtual_pointer_v1_axis_source(self->pointer,
+ 					    WL_POINTER_AXIS_SOURCE_WHEEL);
+ 	return 0;
+@@ -33,9 +118,54 @@
+ 
+ void pointer_destroy(struct pointer* self)
+ {
++	if (self->pointer == POINTER_UINPUT) {
++		/* The device stays for the next client; release what's held. */
++		if (uinput_fd >= 0 && self->current_mask) {
++			emit(EV_KEY, BTN_LEFT, 0);
++			emit(EV_KEY, BTN_RIGHT, 0);
++			emit(EV_KEY, BTN_MIDDLE, 0);
++			emit(EV_SYN, SYN_REPORT, 0);
++		}
++		self->current_mask = 0;
++		return;
++	}
+ 	zwlr_virtual_pointer_v1_destroy(self->pointer);
+ }
+ 
++static void uinput_set(struct pointer* self, double x, double y,
++		enum nvnc_button_mask mask)
++{
++	if (uinput_fd < 0)
++		return;
++	if (x != self->current_x || y != self->current_y || !self->moved) {
++		emit(EV_ABS, ABS_X, (int)(x * ABS_MAX_VALUE + 0.5));
++		emit(EV_ABS, ABS_Y, (int)(y * ABS_MAX_VALUE + 0.5));
++		self->moved = true;
++	}
++	enum nvnc_button_mask diff = self->current_mask ^ mask;
++	struct { enum nvnc_button_mask bit; int code; } keys[] = {
++		{ NVNC_BUTTON_LEFT, BTN_LEFT }, { NVNC_BUTTON_RIGHT, BTN_RIGHT },
++		{ NVNC_BUTTON_MIDDLE, BTN_MIDDLE }, { NVNC_BUTTON_BACK, BTN_SIDE },
++		{ NVNC_BUTTON_FORWARD, BTN_EXTRA },
++	};
++	for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++)
++		if (diff & keys[i].bit)
++			emit(EV_KEY, keys[i].code, !!(mask & keys[i].bit));
++	/* A scroll "button" counts once, when let go, as below. */
++	if ((diff & NVNC_SCROLL_UP) && !(mask & NVNC_SCROLL_UP))
++		emit(EV_REL, REL_WHEEL, 1);
++	if ((diff & NVNC_SCROLL_DOWN) && !(mask & NVNC_SCROLL_DOWN))
++		emit(EV_REL, REL_WHEEL, -1);
++	if ((diff & NVNC_SCROLL_LEFT) && !(mask & NVNC_SCROLL_LEFT))
++		emit(EV_REL, REL_HWHEEL, -1);
++	if ((diff & NVNC_SCROLL_RIGHT) && !(mask & NVNC_SCROLL_RIGHT))
++		emit(EV_REL, REL_HWHEEL, 1);
++	emit(EV_SYN, SYN_REPORT, 0);
++	self->current_x = x;
++	self->current_y = y;
++	self->current_mask = mask;
++}
++
+ static void pointer_set_button_mask(struct pointer* self, uint32_t t,
+ 				    enum nvnc_button_mask mask)
+ {
+@@ -88,6 +218,10 @@
+ void pointer_set(struct pointer* self, double x, double y,
+ 		 enum nvnc_button_mask button_mask)
+ {
++	if (self->pointer == POINTER_UINPUT) {
++		uinput_set(self, x, y, button_mask);
++		return;
++	}
+ 	uint32_t t = gettime_ms();
+ 
+ 	if (x != self->current_x || y != self->current_y)

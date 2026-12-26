@@ -1,0 +1,3 @@
+#!/bin/sh
+# wayvnc runs this with an output's name when it starts showing that output.
+exec /usr/bin/luxos-remote place "$1"

@@ -33,7 +33,7 @@ BLUE, WHITE, TILE_TOP, TILE, EDGE = '#3fa9f5', '#e8edf2', '#121b25', '#080c11', 
 GREY = '#808080'   # symbolic icons' colour; COSMIC and GTK replace it
 
 # Where a small drawing goes inside a folder or a page: its centre and size, on Lucide's 24 grid.
-INSIDE = {'folder': (12, 13.6, 0.46), 'file': (12, 14.2, 0.42)}
+INSIDE = {'folder': (12, 13.6, 0.46), 'file': (12, 14.2, 0.42), 'monitor': (12, 10, 0.42)}
 SMALL = {'arrow-down': 'download'}   # a folder's drawing, shown alone when symbolic
 
 

@@ -1,0 +1,37 @@
+#!/usr/bin/make -f
+P = debian/luxos-remote
+B = upstream/build
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_clean:
+
+override_dh_auto_build:
+	rm -rf upstream && mkdir -p upstream/subprojects/neatvnc upstream/subprojects/aml
+	tar -x -f dl/wayvnc-0.10.2.tar.gz -C upstream --strip-components=1
+	tar -x -f dl/neatvnc-1.0.4.tar.gz -C upstream/subprojects/neatvnc --strip-components=1
+	tar -x -f dl/aml-1.0.0.tar.gz -C upstream/subprojects/aml --strip-components=1
+	cd upstream && patch -p1 < ../patches/luxos-uinput-pointer.patch
+	cd upstream && meson setup build --buildtype=release --prefix=/usr/lib/luxos/remote \
+	  -Dman-pages=disabled -Dtests=false -Dneatvnc:tests=false -Dneatvnc:examples=false \
+	  -Daml:default_library=static -Dneatvnc:default_library=static \
+	  -Dneatvnc:jpeg=enabled -Dneatvnc:tls=enabled -Dneatvnc:nettle=enabled
+	ninja -C $(B)
+
+override_dh_auto_test:
+	python3 -m unittest discover -s tests
+
+override_dh_auto_install:
+	install -Dm755 $(B)/wayvnc $(P)/usr/lib/luxos/remote/wayvnc
+	install -Dm755 $(B)/wayvncctl $(P)/usr/lib/luxos/remote/wayvncctl
+	install -Dm755 luxos-remote $(P)/usr/bin/luxos-remote
+	install -Dm755 luxos-remote-place $(P)/usr/lib/luxos/remote/place
+	install -Dm644 luxos-remote.service $(P)/usr/lib/systemd/user/luxos-remote.service
+	install -Dm644 org.luxos.Remote.desktop $(P)/usr/share/applications/org.luxos.Remote.desktop
+	install -Dm644 upstream/COPYING $(P)/usr/share/doc/luxos-remote/wayvnc.COPYING
+	install -Dm644 upstream/subprojects/neatvnc/COPYING $(P)/usr/share/doc/luxos-remote/neatvnc.COPYING
+	install -Dm644 upstream/subprojects/aml/COPYING $(P)/usr/share/doc/luxos-remote/aml.COPYING
+
+# Turned on by luxos-remote on, for the person; not for everyone.
+override_dh_installsystemduser:

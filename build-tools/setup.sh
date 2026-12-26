@@ -18,7 +18,9 @@ apt-get install -y -q --no-install-recommends \
   qt6-base-dev qt6-declarative-dev qt6-tools-dev libpoppler-qt6-dev libqpdf-dev qpdf fonts-noto-core \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-dialogs \
   qml6-module-qtquick-templates qml6-module-qtqml-workerscript libgl-dev \
-  libparted-dev libdbus-1-dev clang libclang-dev pkg-config rustup dotnet-sdk-10.0 libicu74 python3-seccomp
+  libparted-dev libdbus-1-dev clang libclang-dev pkg-config rustup dotnet-sdk-10.0 libicu74 python3-seccomp \
+  libwayland-dev wayland-protocols libpixman-1-dev libdrm-dev libgbm-dev libjansson-dev libgnutls28-dev nettle-dev libgmp-dev \
+  libturbojpeg0-dev zlib1g-dev libpam0g-dev
 
 # The key Pop!_OS signs its packages with.
 POP=63C46DF0140D738961429F4E204DD8AEC33A7AFF

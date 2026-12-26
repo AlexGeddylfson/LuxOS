@@ -40,6 +40,8 @@ APPS = {
     'luxos-help': 'life-buoy',
     'luxos-backups': 'database-backup',
     'luxos-report': 'message-square-warning',
+    'luxos-remote': 'monitor+globe',
+    'preferences-desktop-remote-desktop': 'monitor+globe',
     # common names
     'accessories-calculator': 'calculator',
     'accessories-character-map': 'whole-word',

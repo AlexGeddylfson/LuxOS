@@ -1,0 +1,350 @@
+#!/usr/bin/python3
+"""luxos-remote: control this desktop from another computer or a phone, with any VNC viewer.
+
+  luxos-remote                 how it is: on or off, the address, the user name and password
+  luxos-remote json            the same, as JSON
+  luxos-remote on              turns it on (now and at every login), making a password the first time
+  luxos-remote off             turns it off
+  luxos-remote password [NEW]  a new password (made up if not given); viewers connected keep going
+  luxos-remote old-viewers on|off
+                               also lets in viewers that only know the old VNC password (it's weak:
+                               8 letters at most, sent badly protected); off at first
+  luxos-remote screen next|previous|NAME
+                               which screen viewers see; in the viewer, Ctrl+Alt+Shift+Right or Left
+
+The main screen is shown first. Nothing asks on this screen before a viewer sees it: the password is
+what keeps others out, so it's long and made at random. Viewers on the home network and VPNs can
+reach it (port 5900); from elsewhere, use a VPN. A notice says when someone connects.
+A grey picture means the screen is locked: type the password and press Enter, as at the computer.
+"""
+import ipaddress
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+
+HERE = '/usr/lib/luxos/remote'
+WAYVNC = os.path.join(HERE, 'wayvnc')
+WAYVNCCTL = os.path.join(HERE, 'wayvncctl')
+CONFIG_HOME = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+FOLDER = os.path.join(CONFIG_HOME, 'luxos', 'remote')
+CONFIG = os.path.join(FOLDER, 'wayvnc.conf')
+RUNTIME = os.environ.get('XDG_RUNTIME_DIR') or '/run/user/%d' % os.getuid()
+SOCKET = os.path.join(RUNTIME, 'luxos-remote.sock')
+PORT = 5900
+UNIT = 'luxos-remote.service'
+LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O, 1/l/I
+LOCAL = [ipaddress.ip_network(n) for n in ('192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12')]
+
+
+class Problem(Exception):
+    pass
+
+
+def made_password(length=16):
+    return ''.join(secrets.choice(LETTERS) for _ in range(length))
+
+
+def read_config(path=CONFIG):
+    found = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                key, sep, value = line.strip().partition('=')
+                if sep and not key.startswith('#'):
+                    found[key.strip()] = value.strip()
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def write_config(values, path=CONFIG):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    text = '# Written by luxos-remote: change it with luxos-remote.\n' + ''.join(
+        '{}={}\n'.format(k, v) for k, v in values.items())
+    new = path + '.new'
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        f.write(text)
+    os.replace(new, path)
+
+
+def keys(folder=FOLDER):
+    """The RSA key (for RSA-AES, which TigerVNC and RealVNC viewers use) and a TLS certificate
+    (for VeNCrypt: Remmina and others), made once."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    rsa, key, cert = (os.path.join(folder, n) for n in ('rsa.pem', 'tls-key.pem', 'tls-cert.pem'))
+    old = os.umask(0o077)
+    try:
+        if not os.path.exists(rsa):
+            subprocess.run(['openssl', 'genrsa', '-traditional', '-out', rsa, '2048'],
+                           check=True, capture_output=True)
+        if not (os.path.exists(key) and os.path.exists(cert)):
+            subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+                            '-nodes', '-days', '3650', '-subj', '/CN=' + socket.gethostname(),
+                            '-keyout', key, '-out', cert], check=True, capture_output=True)
+    finally:
+        os.umask(old)
+    return rsa, key, cert
+
+
+def settings(old=None, password=None, legacy=None, user=None):
+    """What wayvnc.conf holds: from what it held, with a new password or legacy choice."""
+    old = dict(old or {})
+    rsa, key, cert = keys()
+    values = {
+        'address': '0.0.0.0',
+        'port': str(PORT),
+        'enable_auth': 'true',
+        'username': old.get('username') or user or os.environ.get('USER') or 'lux',
+        'password': password or old.get('password') or made_password(),
+        'rsa_private_key_file': rsa,
+        'private_key_file': key,
+        'certificate_file': cert,
+        'relax_encryption': 'true',      # Apple's own type too (macOS Screen Sharing, Remmina)
+    }
+    if legacy if legacy is not None else old.get('allow_broken_crypto') == 'true':
+        values['allow_broken_crypto'] = 'true'
+    return values
+
+
+def systemctl(*words, check=True):
+    done = subprocess.run(['systemctl', '--user', *words], capture_output=True, text=True)
+    if check and done.returncode:
+        raise Problem((done.stderr or done.stdout).strip() or 'systemctl ' + ' '.join(words) + ' failed')
+    return done
+
+
+def running():
+    return systemctl('is-active', '--quiet', UNIT, check=False).returncode == 0
+
+
+def enabled():
+    return systemctl('is-enabled', '--quiet', UNIT, check=False).returncode == 0
+
+
+def addresses():
+    """This computer's addresses that viewers on the home network or a VPN can use."""
+    try:
+        data = json.loads(subprocess.run(['ip', '-j', '-4', 'addr'], capture_output=True, text=True).stdout)
+    except (OSError, ValueError):
+        return []
+    found = []
+    for link in data:
+        for a in link.get('addr_info', []):
+            ip = ipaddress.ip_address(a['local'])
+            if any(ip in n for n in LOCAL):
+                found.append((link.get('ifname', ''), a['local']))
+    return found
+
+
+def ctl(*words):
+    return subprocess.run([WAYVNCCTL, '-S', SOCKET, '-j', *words], capture_output=True, text=True, timeout=10)
+
+
+def clients():
+    if not running():
+        return []
+    try:
+        done = ctl('client-list')
+        return json.loads(done.stdout or '[]') if done.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def facts():
+    """How it is, for the Welcome app."""
+    values = read_config()
+    return {'on': running(), 'at_login': enabled(), 'set_up': bool(values), 'port': PORT,
+            'addresses': [ip for _, ip in addresses()], 'username': values.get('username', ''),
+            'password': values.get('password', ''), 'old_viewers': values.get('allow_broken_crypto') == 'true',
+            'connected': [c.get('address') or '' for c in clients()]}
+
+
+def status():
+    values = read_config()
+    lines = ['Remote control is ' + ('on' if running() else 'off') +
+             ('' if running() == enabled() else ' (at login: {})'.format('on' if enabled() else 'off'))]
+    if values:
+        for name, ip in addresses():
+            lines.append('Address: {}:{}  ({})'.format(ip, PORT, name))
+        lines.append('User name: ' + values.get('username', ''))
+        lines.append('Password: ' + values.get('password', ''))
+        if values.get('allow_broken_crypto') == 'true':
+            lines.append('Old viewers (VNC password only) are let in: the first 8 letters of the password.')
+    for c in clients():
+        lines.append('Connected: {} {}'.format(c.get('address') or '', c.get('username') or '').rstrip())
+    if not values:
+        lines.append('Turn it on with: luxos-remote on')
+    return '\n'.join(lines)
+
+
+def turn_on():
+    write_config(settings(read_config()))
+    systemctl('enable', UNIT)
+    systemctl('restart', UNIT)
+
+
+def turn_off():
+    systemctl('disable', '--now', UNIT)
+
+
+def change(password=None, legacy=None):
+    old = read_config()
+    if legacy is not None:
+        new = settings(old, legacy=legacy)
+    else:
+        if password is not None and (len(password) < 8 or any(c in password for c in '\n\r=#')
+                                     or password != password.strip()):
+            raise Problem('A password needs 8 letters or more, without = or #, and no spaces at the ends.')
+        new = settings(old, password=password or made_password())
+    write_config(new)
+    if running():
+        systemctl('restart', UNIT)     # connected viewers reconnect with the new one
+
+
+def neighbour(outputs, step):
+    """The name of the output step places from the one viewers see, wrapping round."""
+    names = [o.get('name') for o in outputs]
+    now = next((i for i, o in enumerate(outputs) if o.get('captured')), 0)
+    return names[(now + step) % len(names)] if names else None
+
+
+def screen(word):
+    if not running():
+        raise Problem('Remote control is off.')
+    if word in ('next', 'previous', 'prev'):
+        listed = ctl('output-list')
+        try:
+            outputs = json.loads(listed.stdout or '[]')
+        except ValueError:
+            outputs = []
+        word = neighbour(outputs, 1 if word == 'next' else -1)
+        if not word:
+            raise Problem('wayvnc did not list the screens')
+    done = ctl('output-set', word)
+    if done.returncode:
+        raise Problem((done.stderr or done.stdout).strip() or 'wayvnc did not switch')
+
+
+def main_output():
+    sys.path.insert(0, '/usr/lib/luxos')
+    try:
+        from luxos_looks import screens
+        found = screens.main_screen(screens.outputs())
+        return found['name'] if found else None
+    except Exception:
+        return None
+
+
+def place(name):
+    """Puts the real pointer on that output: COSMIC places absolute positions on the output the
+    pointer is on, so it has to be on the one viewers see."""
+    try:
+        from luxos_mcp import cosmic
+        output = next((o for o in cosmic.monitors() if o.name == name), None)
+        if output is None:
+            return
+        now = cosmic.pointer_position()
+        if now is None or not output.contains(*now):
+            cosmic.place(output.x + output.w // 2, output.y + output.h // 2)
+    except Exception as error:
+        print('luxos-remote place: {}'.format(error), file=sys.stderr)
+
+
+def notify(title, body=''):
+    subprocess.run(['notify-send', '--app-name=Remote control', '--icon=preferences-desktop-remote-desktop',
+                    title, body], capture_output=True)
+
+
+def watch(stop):
+    """Notices when viewers connect and leave."""
+    while not stop.is_set():
+        try:
+            # stdbuf: wayvncctl holds back what it writes to a pipe, events too.
+            events = subprocess.Popen(['stdbuf', '-oL', WAYVNCCTL, '-S', SOCKET, '-j', '-w', '-r', 'event-receive'],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            return
+        for line in events.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            what, data = event.get('method'), event.get('params') or {}
+            who = ' '.join(x for x in (data.get('username'), data.get('address')) if x)
+            if what == 'client-connected':
+                notify('Someone is controlling this computer', 'Remote control: {}'.format(who or 'a viewer'))
+            elif what == 'client-disconnected':
+                notify('Remote control ended', who)
+        events.wait()
+        if stop.wait(2):
+            return
+
+
+def serve():
+    if not os.path.exists(CONFIG):
+        raise Problem('Not set up: run luxos-remote on.')
+    values = settings(read_config())
+    write_config(values)                 # an older config gains what's new
+    args = [WAYVNC, '-C', CONFIG, '-S', SOCKET, '--max-fps=30']
+    output = main_output()
+    if output:
+        args += ['-o', output]
+    env = dict(os.environ, WAYVNC_PLACE_POINTER=os.path.join(HERE, 'place'))
+    child = subprocess.Popen(args, env=env)
+    stop = threading.Event()
+
+    def stopping(sig, _):
+        stop.set()
+        child.send_signal(sig)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, stopping)
+    threading.Thread(target=watch, args=(stop,), daemon=True).start()
+    code = child.wait()
+    if stop.is_set():
+        return 0               # turned off: not a failure
+    stop.set()
+    return code if code > 0 else 1
+
+
+def main(argv):
+    word = argv[0] if argv else 'status'
+    try:
+        if word in ('status', '-s'):
+            print(status())
+        elif word == 'json':
+            print(json.dumps(facts()))
+        elif word == 'on':
+            turn_on()
+            print(status())
+        elif word == 'off':
+            turn_off()
+            print('Remote control is off.')
+        elif word == 'password':
+            change(password=argv[1] if len(argv) > 1 else None)
+            print(status())
+        elif word == 'old-viewers' and len(argv) > 1 and argv[1] in ('on', 'off'):
+            change(legacy=argv[1] == 'on')
+            print(status())
+        elif word == 'screen' and len(argv) > 1:
+            screen(argv[1])
+        elif word == 'place' and len(argv) > 1:
+            place(argv[1])
+        elif word == 'serve':
+            return serve()
+        else:
+            print(__doc__.strip())
+            return 0 if word in ('-h', '--help', 'help') else 2
+    except Problem as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

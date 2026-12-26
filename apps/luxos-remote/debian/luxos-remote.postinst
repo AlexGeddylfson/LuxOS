@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# The firewall lets viewers on the home network and VPNs reach it (nothing listens until it's on).
+if [ "$1" = configure ] && command -v ufw >/dev/null; then
+    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+        ufw allow from $net to any port 5900 proto tcp comment 'LuxOS remote control' >/dev/null 2>&1 || true
+    done
+fi
+#DEBHELPER#
