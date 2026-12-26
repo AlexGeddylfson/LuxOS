@@ -1,5 +1,6 @@
 luxos-welcome (1.1) noble; urgency=medium
 
+  * Recommends luxos-remote, so upgrades bring it.
   * Remote control: a page to turn it on and off, with the address, user
     name and password (luxos-remote).
 
