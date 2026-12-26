@@ -1,7 +1,7 @@
 Source: pinta
 Section: graphics
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), dotnet-sdk-10.0, autotools-dev, intltool, pkgconf, gettext
 Standards-Version: 4.6.2
 

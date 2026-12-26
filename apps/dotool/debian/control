@@ -1,7 +1,7 @@
 Source: dotool
 Section: utils
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), golang-go, libxkbcommon-dev, scdoc
 Standards-Version: 4.6.2
 Homepage: https://git.sr.ht/~geb/dotool

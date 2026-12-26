@@ -78,7 +78,7 @@ DESC=$(awk '/^Description:/{p=1} p' debian/control)
     echo "Package: $PKG"
     echo "Version: $VER"
     echo "Architecture: all"
-    echo "Maintainer: ${MAINT:-LuxOS Team <maintainer@luxos.org>}"
+    echo "Maintainer: ${MAINT:-LuxOS Team <lux@obsrh.life>}"
     [ -n "$DEP" ] && echo "Depends: $DEP"
     echo "Recommends: $(sed -n 's/^Recommends:[[:space:]]*//p' debian/control)"
     echo "$DESC"

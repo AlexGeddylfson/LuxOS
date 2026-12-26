@@ -1,7 +1,7 @@
 Source: ollama
 Section: utils
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), zstd
 Standards-Version: 4.6.2
 Homepage: https://ollama.com

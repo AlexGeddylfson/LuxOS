@@ -1,7 +1,7 @@
 Source: distinst
 Section: admin
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends:
   debhelper (>=9),
   cargo | rustup,

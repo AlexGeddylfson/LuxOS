@@ -4,7 +4,7 @@ luxos-settings (1.12) noble; urgency=medium
     Pop's updater, which names them after its program file, runs from a
     copy by that name, made again whenever Pop updates it.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:05:14 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 03:05:14 -0500
 
 luxos-settings (1.11) noble; urgency=medium
 
@@ -28,7 +28,7 @@ luxos-settings (1.10) noble; urgency=medium
     COSMIC's own files are moved aside and LuxOS's copies are written from
     them again when they change, so its updates still arrive.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 04:15:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 04:15:00 -0500
 
 luxos-settings (1.9) noble; urgency=medium
 
@@ -40,39 +40,39 @@ luxos-settings (1.9) noble; urgency=medium
     password, so logging in by itself doesn't end in a question for it at each
     start. Saved passwords are then unencrypted on the disk.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:08:49 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 10:08:49 -0500
 
 luxos-settings (1.8) noble; urgency=medium
 
   * The channels of a GoXLR are separate outputs and inputs.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:51:54 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:51:54 -0500
 
 luxos-settings (1.7) noble; urgency=medium
 
   * Always make the device files of NVIDIA cards before the desktop starts:
     without them it did not start at all.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 23:47:45 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 23:47:45 -0500
 
 luxos-settings (1.6) noble; urgency=medium
 
   * Crane uses this computer's own server unless told otherwise.
   * LuxOS's own text when signing in on a text console.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 23:55:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 23:55:00 -0500
 
 luxos-settings (1.5) noble; urgency=medium
 
   * LuxOS's own logo.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 22:50:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 22:50:00 -0500
 
 luxos-settings (1.4) noble; urgency=medium
 
   * Updates for Claude Code and gh.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 20:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 20:00:00 -0500
 
 luxos-settings (1.3) noble; urgency=medium
 
@@ -80,22 +80,22 @@ luxos-settings (1.3) noble; urgency=medium
   * Oracle replaces COSMIC Files.
   * Crane knows its server, and has the tools of luxos-mcp.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 17:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 17:00:00 -0500
 
 luxos-settings (1.2) noble; urgency=medium
 
   * Oracle is the file manager: folders and "show in folder" open in it.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 16:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 16:00:00 -0500
 
 luxos-settings (1.1) noble; urgency=medium
 
   * Oracle, Crane, Steam and Gaming Mode in the dock.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 15:30:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 15:30:00 -0500
 
 luxos-settings (1.0) noble; urgency=medium
 
   * First version: the system's name.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:07:47 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:07:47 -0500

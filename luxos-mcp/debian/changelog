@@ -3,7 +3,7 @@ luxos-mcp (2.3.2) noble; urgency=medium
   * Gaming mode comes on by itself for Roblox too: Sober, and Roblox Studio
     in Vinegar (Wine), so the model makes room on the graphics card.
 
- -- LuxOS Team <maintainer@luxos.org>  Sat, 26 Dec 2026 02:36:29 -0500
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 02:36:29 -0500
 
 luxos-mcp (2.3.1) noble; urgency=medium
 
@@ -11,7 +11,7 @@ luxos-mcp (2.3.1) noble; urgency=medium
     (operators, types, modules, a search), in the background on the
     processor, so that the model's bpy fits the version instead of guessing.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 03:38:56 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 03:38:56 -0500
 
 luxos-mcp (2.3.0) noble; urgency=medium
 
@@ -31,7 +31,7 @@ luxos-mcp (2.2.5) noble; urgency=medium
     renders and pictures refuse, where they took "no answer" for "free".
   * luxos-mode: the same, when it reads the card's free memory.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 05:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 05:00:00 -0500
 
 luxos-mcp (2.2.4) noble; urgency=medium
 
@@ -41,7 +41,7 @@ luxos-mcp (2.2.4) noble; urgency=medium
     share of the file's size, into ~/Blender/previews. For when look can only
     draw solid shading because the model holds the card.
 
- -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 17:30:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Thu, 24 Dec 2026 17:30:00 -0500
 
 luxos-mcp (2.2.3) noble; urgency=medium
 
@@ -59,7 +59,7 @@ luxos-mcp (2.2.3) noble; urgency=medium
     model comes back only if it was there. A game during a lend no longer ends
     it early: the model returns after both are over.
 
- -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 11:16:48 -0500
+ -- LuxOS Team <lux@obsrh.life>  Thu, 24 Dec 2026 11:16:48 -0500
 
 luxos-mcp (2.2.2) noble; urgency=medium
 
@@ -68,40 +68,40 @@ luxos-mcp (2.2.2) noble; urgency=medium
     seconds", and once the pipes were gone each line an app printed failed, which
     stopped Blender's MCP add-on from running any more commands.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 21:30:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 21:30:00 -0500
 
 luxos-mcp (2.2.1) noble; urgency=medium
 
   * open_app brings an app that is open already forward, instead of opening
     another window.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 03:02:48 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 03:02:48 -0500
 
 luxos-mcp (2.2.0) noble; urgency=medium
 
   * Crane can make pictures with ComfyUI. Its own model makes room on the
     graphics card meanwhile.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 04:00:00 -0500
 
 luxos-mcp (2.1.1) noble; urgency=medium
 
   * An icon of its own for gaming mode.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:40:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:40:00 -0500
 
 luxos-mcp (2.1.0) noble; urgency=medium
 
   * list_looks and set_look.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 20:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 20:00:00 -0500
 
 luxos-mcp (2.0.2) noble; urgency=medium
 
   * Switching between gaming and AI also works over SSH.
   * Find the desktop session when started without its environment.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 16:20:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 16:20:00 -0500
 
 luxos-mcp (2.0.0) noble; urgency=medium
 
@@ -112,17 +112,17 @@ luxos-mcp (2.0.0) noble; urgency=medium
     or when a game starts.
   * No longer needs luxos-driver.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:35:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:35:00 -0500
 
 luxos-mcp (1.0.1) noble; urgency=medium
 
   * Take the version number from the changelog.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:06:46 -0500
 
 luxos-mcp (1.0.0-1) noble; urgency=medium
 
   * Initial LuxOS packaging: stdio MCP server exposing read-only system
     information (hardware, power, firmware status) to AI agents.
 
- -- LuxOS Team <maintainer@luxos.org>  Mon, 26 Jan 2026 00:00:00 +0000
+ -- LuxOS Team <lux@obsrh.life>  Mon, 26 Jan 2026 00:00:00 +0000

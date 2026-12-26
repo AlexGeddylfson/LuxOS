@@ -3,27 +3,27 @@ crane-server (0.1.0+luxos6) noble; urgency=medium
   * Crane 6a7657f: a run ends with its last word; memories are saved beside
     it, not before the run ends.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 02:27:12 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 02:27:12 -0500
 
 crane-server (0.1.0+luxos5) noble; urgency=medium
 
   * Crane 972a163: stopping a chat frees it again in seconds, whatever the run
     was waiting for.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 01:57:22 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 01:57:22 -0500
 
 crane-server (0.1.0+luxos4) noble; urgency=medium
 
   * Asks for the model luxos-model serves, by its name: it asked for Crane's
     default model first, which LuxOS doesn't have.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 13:24:45 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 13:24:45 -0500
 
 crane-server (0.1.0+luxos3) noble; urgency=medium
 
   * Can make pictures, with LuxOS's own tool.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 04:00:00 -0500
 
 crane-server (0.1.0+luxos2) noble; urgency=medium
 
@@ -31,10 +31,10 @@ crane-server (0.1.0+luxos2) noble; urgency=medium
   * Not for the login screen, which kept the port from the person signing in.
   * Start with the AI model from LuxOS's Extras, if there is one.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:55:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:55:00 -0500
 
 crane-server (0.1.0+luxos1) noble; urgency=medium
 
   * First LuxOS package.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 19:30:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 19:30:00 -0500

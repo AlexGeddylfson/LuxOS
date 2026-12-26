@@ -1,7 +1,7 @@
 Source: luxos-plymouth-theme
 Section: x11
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper (>= 10.5.1)
 Standards-Version: 4.5.0
 

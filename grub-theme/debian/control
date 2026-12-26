@@ -1,7 +1,7 @@
 Source: luxos-grub-theme
 Section: admin
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper (>= 10)
 Standards-Version: 3.9.8
 Homepage: https://git.obsrh.life/stephen/LuxOS

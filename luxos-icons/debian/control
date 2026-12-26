@@ -1,7 +1,7 @@
 Source: luxos-icons
 Section: x11
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), python3:any
 Standards-Version: 4.6.2
 

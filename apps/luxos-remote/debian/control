@@ -1,7 +1,7 @@
 Source: luxos-remote
 Section: net
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), meson, ninja-build, pkg-config, libwayland-dev, wayland-protocols,
  libpixman-1-dev, libdrm-dev, libgbm-dev, libxkbcommon-dev, libjansson-dev, libgnutls28-dev, nettle-dev,
  libgmp-dev, libturbojpeg0-dev, zlib1g-dev, python3

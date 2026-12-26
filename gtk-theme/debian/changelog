@@ -2,7 +2,7 @@ pop-gtk-theme (5.5.1+lux1) noble; urgency=medium
 
   * Build from the LuxOS source.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:06:46 -0500
 
 pop-gtk-theme (5.5.1) jammy; urgency=medium
 

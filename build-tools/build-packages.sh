@@ -61,7 +61,7 @@ stamp_checkout() { # the repository, its name
   stamp="$(TZ=UTC git -c safe.directory='*' -C "$1" log -1 --date=format-local:%Y%m%d%H%M --format=%cd)"
   short="$(git -c safe.directory='*' -C "$1" log -1 --format=%h)"
   subject="$(git -c safe.directory='*' -C "$1" log -1 --format=%s)"
-  { printf '%s (%s+git%s.%s) noble; urgency=medium\n\n  * Built from %s %s: %s\n\n -- LuxOS Team <maintainer@luxos.org>  %s\n\n' \
+  { printf '%s (%s+git%s.%s) noble; urgency=medium\n\n  * Built from %s %s: %s\n\n -- LuxOS Team <lux@obsrh.life>  %s\n\n' \
       "$package" "$base" "$stamp" "$short" "$2" "$short" "$subject" "$(date -R)"; cat debian/changelog; } > debian/changelog.new
   mv debian/changelog.new debian/changelog
   echo "version $base+git$stamp.$short"

@@ -1,7 +1,7 @@
 Source: luxos-looks
 Section: x11
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13), python3-cairo, fonts-b612, fonts-jetbrains-mono, fontconfig
 Standards-Version: 4.6.2
 

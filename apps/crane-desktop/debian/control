@@ -1,7 +1,7 @@
 Source: crane-desktop
 Section: utils
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.6.2
 Homepage: https://git.obsrh.life/stephen/Crane-Desktop

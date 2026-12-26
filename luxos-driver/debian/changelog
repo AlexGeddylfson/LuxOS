@@ -5,13 +5,13 @@ luxos-driver (24.04.21+lux2) noble; urgency=medium
     are back too.
   * Only installed on System76 computers (distinst does it), not everywhere.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:28:46 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 10:28:46 -0500
 
 luxos-driver (24.04.21+lux1) noble; urgency=medium
 
   * Restore files that had been cut short; package as luxos-driver.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:06:46 -0500
 
 system76-driver (24.04.21) noble; urgency=medium
 

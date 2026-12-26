@@ -8,10 +8,10 @@ luxos-crane (1.1) noble; urgency=medium
   * With a look whose top bar shows what Crane does (Mission Control), the
     corner stays away: the bar does its job.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 09:44:57 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 09:44:57 -0500
 
 luxos-crane (1.0) noble; urgency=medium
 
   * The Crane bar, "ask" in the terminal, Super+C and a button in the panel.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:20:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:20:00 -0500

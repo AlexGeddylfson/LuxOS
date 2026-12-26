@@ -1,7 +1,7 @@
 Source: luxos-driver
 Section: utils
 Priority: extra
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper (>= 9.20160709),
     dh-python,
     gir1.2-gtk-3.0,

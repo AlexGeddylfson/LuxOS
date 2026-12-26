@@ -1,7 +1,7 @@
 Source: luxos-extras
 Section: admin
 Priority: optional
-Maintainer: LuxOS Team <maintainer@luxos.org>
+Maintainer: LuxOS Team <lux@obsrh.life>
 Build-Depends: debhelper-compat (= 13)
 Standards-Version: 4.6.2
 

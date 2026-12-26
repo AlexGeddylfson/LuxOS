@@ -4,7 +4,7 @@ ollama (0.40.25+luxos11) noble; urgency=medium
     luxos-model on every upgrade, even with --no-start (seen on the first
     real update to +luxos10).
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 10:29:33 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 10:29:33 -0500
 
 ollama (0.40.25+luxos10) noble; urgency=medium
 
@@ -35,44 +35,44 @@ ollama (0.40.25+luxos7) noble; urgency=medium
     picture or a Blender render: it comes back when that ends. Before, ending
     gaming mode or starting it by hand could load it beside a render.
 
- -- LuxOS Team <maintainer@luxos.org>  Thu, 24 Dec 2026 11:16:48 -0500
+ -- LuxOS Team <lux@obsrh.life>  Thu, 24 Dec 2026 11:16:48 -0500
 
 ollama (0.40.25+luxos6) noble; urgency=medium
 
   * The model keeps the card's prepared programs (CUDA's cache), so only the
     first start after a driver update is slow.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:27:03 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 10:27:03 -0500
 
 ollama (0.40.25+luxos5) noble; urgency=medium
 
   * A computer that runs the main model stays awake while it does, so the AI is
     always there. One without a model sleeps as usual.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 08:28:36 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 08:28:36 -0500
 
 ollama (0.40.25+luxos4) noble; urgency=medium
 
   * The main model runs on the NVIDIA card again, not on the processor.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:51:54 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:51:54 -0500
 
 ollama (0.40.25+luxos3) noble; urgency=medium
 
   * Models can be on another drive.
   * One command to share the model with other computers.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 04:00:00 -0500
 
 ollama (0.40.25+luxos2) noble; urgency=medium
 
   * Room for 32,768 tokens in a conversation.
   * How to let other computers through the firewall.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:45:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:45:00 -0500
 
 ollama (0.40.25+luxos1) noble; urgency=medium
 
   * First LuxOS package.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 15:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 15:00:00 -0500
