@@ -70,6 +70,8 @@ the new icons package.
   (`comfyui idle MINUTES|off`), giving the graphics card back.
 - **A screen on its side?** The top bar, the dock and the strip can stay on the main screen only:
   the switch is at the bottom of Looks (or `luxos-look screens main`).
+- **Crane shows how fast the model writes:** tokens per second under each reply and the chat's
+  average in the top bar, in the desktop app, the terminal app and the web page; kept with the chat.
 - **Crane:** "Always" now lasts: allowed in that folder from now on (an MCP tool everywhere), listed
   and undone in the desktop app's settings or with `crane --allowed` / `crane --forget`. Crane
   looks up Blender's Python API in the installed Blender (`blender_api`) instead of guessing. A chat whose connection drops comes back even when a
