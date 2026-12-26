@@ -3,6 +3,8 @@
 
   comfyui start | stop | status     in the background; then http://localhost:8188
   comfyui open                      start it if needed, and show it in the browser
+  comfyui idle MINUTES | off        stop it by itself after that long doing nothing (60 at
+                                    first), to give the graphics card back
   comfyui use FOLDER                where the models, add-ons and workflows are, such
                                     as a ComfyUI folder on another drive
   comfyui pictures FILE.json|auto   the workflow Crane makes pictures with, saved in
@@ -10,7 +12,9 @@
   comfyui nodes                     install what the add-ons in that folder need
   comfyui run [OPTIONS]             in this terminal, with ComfyUI's own options
 
-Gaming mode stops it, and brings it back afterwards.
+It holds graphics memory for as long as it runs, also with its page closed. It stops with
+"comfyui stop", Stop ComfyUI (right-click ComfyUI), the strip's Model menu, by itself after
+an hour of doing nothing, and while gaming (gaming mode brings it back afterwards).
 """
 
 import glob
@@ -31,6 +35,8 @@ OWN = os.path.join(os.environ.get('XDG_DATA_HOME') or HOME + '/.local/share', 'c
 PAUSED = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/run/user/{}'.format(os.getuid()), 'comfyui-paused')
 UNIT = 'comfyui.service'
 ADDRESS = 'http://localhost:8188'
+IDLE_MINUTES = 60
+BUSY = os.path.join(os.path.dirname(PAUSED), 'comfyui-busy')     # when it was last seen working
 
 
 def settings():
@@ -116,13 +122,90 @@ def answers():
         return False
 
 
+def idle_minutes():
+    value = settings().get('idle_minutes', IDLE_MINUTES)
+    return value if isinstance(value, int) and value >= 0 else IDLE_MINUTES
+
+
+def notify(title, body, stop_button=False):
+    """A notice; with stop_button, one whose Stop stops ComfyUI (if the desktop shows buttons)."""
+    words = ['notify-send', '--app-name=ComfyUI', '--icon=comfyui', title, body]
+    if not stop_button:
+        subprocess.run(words, capture_output=True)
+        return
+    # Waits for the answer in its own process, so that starting doesn't.
+    subprocess.Popen(['sh', '-c', '[ "$("$@")" = stop ] && systemctl --user stop ' + UNIT, 'sh',
+                      *words[:1], '--action=stop=Stop ComfyUI', '--wait', *words[1:]],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def get(path):
+    with urllib.request.urlopen(ADDRESS + path, timeout=5) as answer:
+        return json.load(answer)
+
+
+def last_work(history):
+    """The newest time (seconds) in ComfyUI's /history messages, or 0."""
+    newest = 0
+    for item in (history or {}).values():
+        for message in ((item or {}).get('status') or {}).get('messages') or []:
+            if isinstance(message, list) and len(message) == 2 and isinstance(message[1], dict):
+                newest = max(newest, (message[1].get('timestamp') or 0) / 1000)
+    return newest
+
+
+def started_at():
+    done = subprocess.run(['systemctl', '--user', 'show', UNIT, '-p', 'ActiveEnterTimestampMonotonic', '--value'],
+                          capture_output=True, text=True)
+    try:
+        since_boot = int(done.stdout.strip()) / 1e6
+    except ValueError:
+        return time.time()
+    return time.time() - (time.monotonic() - since_boot)
+
+
+def idle_check(now=None):
+    """comfyui-idle.timer calls this every few minutes: stops it after idle_minutes() of nothing."""
+    limit = idle_minutes()
+    if not limit or not active():
+        return 0
+    now = now or time.time()
+    try:
+        queue = get('/queue')
+        if queue.get('queue_running') or queue.get('queue_pending'):
+            with open(BUSY, 'w') as file:
+                file.write(str(now))
+            return 0
+        worked = last_work(get('/history?max_items=1'))
+    except (OSError, ValueError):
+        return 0            # starting, or busy loading: not idle
+    try:
+        with open(BUSY) as file:
+            worked = max(worked, float(file.read()))
+    except (OSError, ValueError):
+        pass
+    since = max(worked, started_at())
+    if now - since < limit * 60:
+        return 0
+    notify('ComfyUI stopped', 'It did nothing for {} minutes, so it gave the graphics card back. '
+           'Open ComfyUI to start it again.'.format(limit))
+    return systemctl('stop', UNIT)
+
+
 def start():
     folder()
+    was = active()
     if systemctl('start', UNIT):
         return 1
     for _ in range(90):
         if answers():
             print('ComfyUI is ready:', ADDRESS)
+            if not was:
+                limit = idle_minutes()
+                notify('ComfyUI is running', 'It holds graphics memory until it stops: right-click ComfyUI '
+                       'and choose Stop, or use the strip\'s Model menu.' +
+                       (' It stops by itself after {} minutes doing nothing.'.format(limit) if limit else ''),
+                       stop_button=True)
             return 0
         if not active():
             break
@@ -164,6 +247,16 @@ def main(words):
         return nodes()
     if command == 'mode-changed':
         return mode_changed()
+    if command == 'idle-check':
+        return idle_check()
+    if command == 'idle' and len(rest) == 1 and (rest[0] == 'off' or rest[0].isdigit()):
+        minutes = 0 if rest[0] == 'off' else int(rest[0])
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, 'w') as file:
+            json.dump({**settings(), 'idle_minutes': minutes}, file, indent=2)
+        print('It stops by itself after {} minutes doing nothing.'.format(minutes) if minutes else
+              'It runs until it is stopped.')
+        return 0
     if command == 'pictures' and len(rest) == 1:
         new = settings()
         new.pop('pictures', None)
@@ -194,4 +287,5 @@ def main(words):
     return 0 if command in ('', 'help', '--help', '-h') else 2
 
 
-sys.exit(main(sys.argv[1:]))
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

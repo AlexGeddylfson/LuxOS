@@ -1,0 +1,7 @@
+[Unit]
+Description=Look every few minutes whether ComfyUI is doing anything
+PartOf=comfyui.service
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=5min

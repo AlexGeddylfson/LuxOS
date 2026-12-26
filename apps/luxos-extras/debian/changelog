@@ -1,3 +1,13 @@
+luxos-extras (1.7) noble; urgency=medium
+
+  * ComfyUI can be stopped without a terminal: right-click it (Stop
+    ComfyUI), the notice when it starts, or the strip's Model menu; it stops
+    by itself after an hour doing nothing (comfyui idle MINUTES|off), giving
+    the graphics card back. Its own icon.
+  * Installed extras get files added in updates (luxos-extras relink).
+
+ -- LuxOS Team <maintainer@luxos.org>  Sat, 26 Dec 2026 02:33:18 -0500
+
 luxos-extras (1.6) noble; urgency=medium
 
   * An update no longer stops an install Extras is doing.

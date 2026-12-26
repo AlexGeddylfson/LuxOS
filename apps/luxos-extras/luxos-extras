@@ -36,7 +36,8 @@ JAVA = 'java-1.21.0-openjdk-amd64'
 LINKS = {
     'comfyui': {'/usr/local/bin/comfyui': 'comfyui/comfyui', '/usr/local/bin/hf': 'comfyui/hf',
                 '/usr/local/share/applications/comfyui.desktop': 'comfyui/comfyui.desktop',
-                **{'/etc/systemd/user/' + unit: 'comfyui/' + unit for unit in ('comfyui.service', 'comfyui-mode.path', 'comfyui-mode.service')},
+                **{'/etc/systemd/user/' + unit: 'comfyui/' + unit for unit in ('comfyui.service', 'comfyui-mode.path', 'comfyui-mode.service',
+                                                                                'comfyui-idle.service', 'comfyui-idle.timer')},
                 '/etc/systemd/user/default.target.wants/comfyui-mode.path': 'comfyui/comfyui-mode.path'},
     'flutter': {'/usr/local/bin/flutter': 'flutter/flutter', '/usr/local/bin/dart': 'flutter/flutter',
                 '/etc/profile.d/flutter.sh': 'flutter/flutter.sh'},
@@ -665,6 +666,13 @@ def main(words):
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as problem:
             print('{}: {}'.format(names[0], problem), file=sys.stderr)
             return 1
+        return 0
+    if word == 'relink' and os.geteuid() == 0:     # the package's postinst: new files of installed extras
+        for name in LINKS:
+            if here(name):
+                link(name)
+        if here('comfyui'):
+            for_everybody('daemon-reload')
         return 0
     if word == 'work' and os.geteuid() == 0:
         return work()

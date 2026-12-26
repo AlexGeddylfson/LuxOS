@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop ComfyUI when it has done nothing for a while
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/comfyui idle-check

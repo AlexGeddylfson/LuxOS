@@ -1,6 +1,8 @@
 [Unit]
 Description=ComfyUI
 ConditionPathExists=/var/lib/luxos/extras/comfyui/comfyui/main.py
+# Stops it after a while doing nothing (comfyui idle).
+Wants=comfyui-idle.timer
 
 [Service]
 ExecStart=/usr/local/bin/comfyui run

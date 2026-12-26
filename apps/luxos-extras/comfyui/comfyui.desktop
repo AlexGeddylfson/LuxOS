@@ -3,6 +3,16 @@ Type=Application
 Name=ComfyUI
 Comment=Make pictures and video on this computer
 Exec=comfyui open
-Icon=applications-graphics
+Icon=comfyui
 Categories=Graphics;
 StartupNotify=false
+Actions=open;stop;
+Keywords=stable;diffusion;flux;image;video;ai;
+
+[Desktop Action open]
+Name=Open ComfyUI
+Exec=comfyui open
+
+[Desktop Action stop]
+Name=Stop ComfyUI (gives the graphics card back)
+Exec=comfyui stop

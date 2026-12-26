@@ -237,6 +237,13 @@ def model_menu(menu):
                   about='{:.1f} GB'.format(size), mark='on' if running else 'off')
     if not found:
         menu.item('No models yet', about='Get one in the app Extras')
+    comfy = subprocess.run(['systemctl', '--user', 'is-active', 'comfyui.service'],
+                           capture_output=True, text=True).stdout.strip()
+    if comfy in ('active', 'activating'):
+        menu.separator()
+        menu.heading('Also on the card')
+        menu.item('ComfyUI: stop it', lambda: start(['comfyui', 'stop']),
+                  about='It holds graphics memory while it runs, also with its page closed')
     answering = menus.busy() if found else 0
     if answering:
         menu.item('Answering {} chat{} now'.format(answering, '' if answering == 1 else 's'),

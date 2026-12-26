@@ -4,6 +4,9 @@ P = debian/luxos-extras
 %:
 	dh $@
 
+override_dh_auto_test:
+	python3 -W ignore -m unittest discover -s tests
+
 override_dh_auto_install:
 	install -Dm755 luxos-extras $(P)/usr/bin/luxos-extras
 	install -Dm755 luxos-drives $(P)/usr/bin/luxos-drives

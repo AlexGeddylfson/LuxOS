@@ -41,6 +41,7 @@ APPS = {
     'luxos-backups': 'database-backup',
     'luxos-report': 'message-square-warning',
     'luxos-remote': 'monitor+globe',
+    'comfyui': 'image-plus',
     'preferences-desktop-remote-desktop': 'monitor+globe',
     # common names
     'accessories-calculator': 'calculator',
