@@ -57,7 +57,8 @@ the new icons package.
   the switch is at the bottom of Looks (or `luxos-look screens main`).
 - **Crane:** "Always" now lasts: allowed in that folder from now on (an MCP tool everywhere), listed
   and undone in the desktop app's settings or with `crane --allowed` / `crane --forget`. Crane
-  looks up Blender's Python API in the installed Blender (`blender_api`) instead of guessing. Stopping
+  looks up Blender's Python API in the installed Blender (`blender_api`) instead of guessing. A chat whose connection drops comes back even when a
+  try hangs, and the strip no longer says "Working" meanwhile. Stopping
   a chat frees it in seconds, and a run ends with its last word.
 - **Crane and Oracle update themselves** once a day from LuxOS's feed, never while the model is
   answering. Nothing else does: the installer, drivers and kernel wait for you
