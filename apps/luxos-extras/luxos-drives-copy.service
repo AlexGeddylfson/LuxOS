@@ -1,0 +1,15 @@
+[Unit]
+Description=Copies Windows files and Steam games chosen when LuxOS was installed
+ConditionPathExists=/var/lib/luxos/extras/windows-wanted
+ConditionPathExists=!/run/casper
+After=local-fs.target luxos-drives.service
+
+[Service]
+# In the background: signing in doesn't wait for it, and the computer stays quick meanwhile.
+Type=exec
+ExecStart=/usr/bin/luxos-drives copy-windows
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,12 @@
+luxos-installer (0.0.2+lux9) noble; urgency=medium
+
+  * Extras: the Windows files of each person on a Windows drive that stays,
+    and Steam games installed in Windows, copied once LuxOS has started; a
+    note for a drive locked with BitLocker. The disk page names them among
+    what a drive has.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 02:50:35 -0500
+
 luxos-installer (0.0.2+lux8) noble; urgency=medium
 
   * Long language, country and keyboard names end in "…" (the full name on
@@ -7,7 +16,7 @@ luxos-installer (0.0.2+lux8) noble; urgency=medium
   * Extras: the scrollbar always shows, and the total says how many are
     chosen. Six recommended apps were ticked below the model, out of sight.
 
- -- LuxOS Team <maintainer@luxos.org>  Fri, 25 Dec 2026 07:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Fri, 25 Dec 2026 07:00:00 -0500
 
 luxos-installer (0.0.2+lux7) noble; urgency=medium
 
@@ -15,20 +24,20 @@ luxos-installer (0.0.2+lux7) noble; urgency=medium
   * Beside it, "Open saved passwords without asking", which says what it costs:
     saved passwords kept unencrypted on the disk.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 10:08:49 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 10:08:49 -0500
 
 luxos-installer (0.0.2+lux6) noble; urgency=medium
 
   * The account page can turn on SSH, to log in from other computers on this network.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 09:10:41 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 09:10:41 -0500
 
 luxos-installer (0.0.2+lux5) noble; urgency=medium
 
   * Use the AI models, Steam games and ComfyUI that are on other drives.
   * Say which drives have those, before one is erased.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 04:00:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 04:00:00 -0500
 
 luxos-installer (0.0.2+lux4) noble; urgency=medium
 
@@ -36,14 +45,14 @@ luxos-installer (0.0.2+lux4) noble; urgency=medium
   * Fit on small screens.
   * A page to choose extras, which are downloaded once LuxOS has started.
 
- -- LuxOS Team <maintainer@luxos.org>  Wed, 23 Dec 2026 00:05:00 -0500
+ -- LuxOS Team <lux@obsrh.life>  Wed, 23 Dec 2026 00:05:00 -0500
 
 luxos-installer (0.0.2+lux3) noble; urgency=medium
 
   * Sign in to the live session by itself.
   * Chrome and Oracle in the dock.
 
- -- LuxOS Team <maintainer@luxos.org>  Tue, 22 Dec 2026 14:06:46 -0500
+ -- LuxOS Team <lux@obsrh.life>  Tue, 22 Dec 2026 14:06:46 -0500
 
 pop-installer (0.0.1) bionic; urgency=medium
 

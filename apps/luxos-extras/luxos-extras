@@ -575,7 +575,7 @@ def window():
                     folder = file.read().strip()
             look = Gtk.Button(label='Look')
             look.connect('clicked', lambda button: do(button, '/usr/bin/luxos-drives', 'scan'))
-            rows.add(line('Look on the other drives', 'For AI models, Steam games and ComfyUI. They are used where they are: nothing is copied.', look))
+            rows.add(line('Look on the other drives', 'For AI models, Steam games and ComfyUI, used where they are, and Windows files and games, which are copied.', look))
             if folder:
                 back = Gtk.Button(label='Stop using it')
                 back.connect('clicked', lambda button: do(button, '/usr/bin/luxos-drives', 'models', 'here'))
@@ -583,6 +583,9 @@ def window():
             for uuid in found.sections():
                 drive = found[uuid]
                 models_there = [name for name in drive.get('models_names', '').split(';') if name]
+                if drive.get('kind') == 'bitlocker':
+                    rows.add(line(drive['name'] + ' is locked (BitLocker)', 'Turn off encryption in Windows to bring its files over. Help, Coming from Windows, says how.', Gtk.Label()))
+                    continue
                 using = bool(folder) and (folder.endswith('/' + drive['models']) if 'models' in drive else folder.endswith('/ollama-models'))
                 if not using:
                     button = Gtk.Button(label='Use')
@@ -596,6 +599,19 @@ def window():
                     button = Gtk.Button(label='Add to Steam')
                     button.connect('clicked', lambda button, uuid=uuid, path=path: do(button, '/usr/bin/luxos-drives', 'steam', uuid, path))
                     rows.add(line('Steam games on ' + drive['name'], '{} games in {}. Steam shows them after you sign in to LuxOS again.'.format(drive['games'], path), button))
+                sizes = drive.get('windows_sizes', '').split(';')
+                for number, home in enumerate(name for name in drive.get('windows', '').split(';') if name):
+                    button = Gtk.Button(label='Bring over')
+                    button.connect('clicked', lambda button, uuid=uuid, home=home: do(button, '/usr/bin/luxos-drives', 'windows', uuid, home))
+                    rows.add(line('Windows files of {} on {}'.format(home[6:], drive['name']),
+                                  '{} GB, copied into your folders in the background. Windows keeps them too.'.format(
+                                      round(int(sizes[number] or 0) / 1000)), button))
+                games = drive.get('windows_steam_games', '').split(';')
+                for number, path in enumerate(path for path in drive.get('windows_steam', '').split(';') if path):
+                    button = Gtk.Button(label='Bring over')
+                    button.connect('clicked', lambda button, uuid=uuid, path=path: do(button, '/usr/bin/luxos-drives', 'windows', uuid, 'steam:' + path))
+                    rows.add(line('Steam games of Windows on ' + drive['name'],
+                                  '{} games, copied to ~/Games/SteamLibrary as many as fit; Steam shows them after you sign in again.'.format(games[number]), button))
                 if 'comfyui' in drive:
                     button = Gtk.Button(label='Use')
                     button.connect('clicked', lambda button, uuid=uuid, path=drive['comfyui']: do(button, '/usr/bin/luxos-drives', 'comfyui', uuid, path))

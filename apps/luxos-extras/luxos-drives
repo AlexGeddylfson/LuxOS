@@ -1,14 +1,21 @@
 #!/usr/bin/python3 -I
-"""What other drives have that LuxOS can use where it is: AI models, Steam games and ComfyUI.
+"""What other drives have that LuxOS can use where it is: AI models, Steam games and ComfyUI, and
+the files of people's Windows, which it copies.
 
   luxos-drives list                       look on the other drives
   luxos-drives models DRIVE [FOLDER]      keep AI models there, and use those that are there already
   luxos-drives models here                keep them on the drive LuxOS is on
   luxos-drives steam DRIVE FOLDER         add a Steam library
   luxos-drives comfyui DRIVE FOLDER       use this ComfyUI folder
+  luxos-drives windows DRIVE Users/NAME   copy that person's Windows files (Documents, Pictures,
+                                          Desktop, Videos, Music, Downloads, OneDrive) into the
+                                          folders of LuxOS's person, in the background
+  luxos-drives windows DRIVE steam:FOLDER copy the Steam games of a Windows library into
+                                          ~/Games/SteamLibrary, which Steam is given
 
 DRIVE is the name that "list" shows, or its UUID. The drive is opened at every start from then on, in
-/mnt. Nothing on it is moved or removed.
+/mnt. Nothing on it is moved or removed. Windows files are only read: that drive is opened read-only
+while they are copied, and not added to the starts.
 """
 
 import configparser
@@ -32,6 +39,14 @@ FOLDER = '/etc/luxos/models-folder'                   # where Ollama keeps its m
 USUAL = '/var/lib/ollama/models'
 STEAM = '/var/lib/luxos/extras/steam-libraries'
 COMFYUI = '/var/lib/luxos/extras/comfyui-folder'
+WINDOWS = '/var/lib/luxos/extras/windows-wanted'      # Windows files still to copy: UUID Users/NAME
+COPIED = '/var/lib/luxos/extras/windows-copied.json'  # how it went, for the notice at sign-in
+COPYING = 'luxos-drives-copy.service'
+# Windows folders, and where they go. OneDrive often holds the real Documents, Desktop and Pictures.
+KNOWN = ('Documents', 'Pictures', 'Desktop', 'Videos', 'Music', 'Downloads')
+XDG = {'Documents': 'DOCUMENTS', 'Pictures': 'PICTURES', 'Desktop': 'DESKTOP', 'Videos': 'VIDEOS', 'Music': 'MUSIC', 'Downloads': 'DOWNLOAD'}
+NOT_PEOPLE = {'Default', 'Default User', 'All Users', 'Public', 'defaultuser0', 'WDAGUtilityAccount'}
+JUNK = ('desktop.ini', 'Thumbs.db', '$RECYCLE.BIN', 'My Music', 'My Pictures', 'My Videos', '.tmp.drivedownload', '.tmp.driveupload')
 LINUX = ('ext4', 'btrfs', 'xfs')
 KINDS = LINUX + ('ntfs', 'exfat')
 SYSTEM = ('/', '/boot', '/boot/efi', '/home', '/var', '/usr', '/recovery', '/cdrom', '[SWAP]')
@@ -47,15 +62,15 @@ def run(*words, **more):
 
 # Looking
 
-def drives():
-    """The file systems that aren't the system's own."""
+def drives(locked=False):
+    """The file systems that aren't the system's own; with locked, also Windows drives that BitLocker keeps shut."""
     found = []
 
     def look(device, disk):
         for child in device.get('children', []):
             look(child, disk)
         mounts = [place for place in device.get('mountpoints') or [] if place]
-        if (device['fstype'] in KINDS and device['uuid'] and UUID.fullmatch(device['uuid']) and not any(place in SYSTEM for place in mounts)
+        if (device['fstype'] in KINDS + (('BitLocker',) if locked else ()) and device['uuid'] and UUID.fullmatch(device['uuid']) and not any(place in SYSTEM for place in mounts)
                 and all(one['uuid'] != device['uuid'] for one in found)):
             found.append({'uuid': device['uuid'], 'name': re.sub(r'[^\w. -]', '', device['label'] or '').strip() or 'Drive ' + device['uuid'][:4],
                           'device': device['path'], 'disk': disk, 'kind': device['fstype'], 'mounts': mounts})
@@ -93,7 +108,7 @@ def models(folder):
 
 def search(top, kind):
     """What is in there, the nearest to the top first."""
-    result = {'models': [], 'steam': [], 'comfyui': []}
+    result = {'models': [], 'steam': [], 'comfyui': [], 'windows_steam': []}
     level, end = [top], time.monotonic() + SECONDS
     for _ in range(DEEP + 1):
         below = []
@@ -112,8 +127,9 @@ def search(top, kind):
                     result['models'].append(folder)
                 continue
             if 'steamapps' in names:
-                if kind in LINUX and glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf'):
-                    result['steam'].append(folder)
+                if glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf'):
+                    # Proton doesn't run well from NTFS: those are copied instead.
+                    result['steam' if kind in LINUX else 'windows_steam'].append(folder)
                 continue
             if 'models' in names and 'custom_nodes' in names:
                 result['comfyui'].append(folder)
@@ -123,9 +139,48 @@ def search(top, kind):
     return result
 
 
+def windows_people(top):
+    """The people of a Windows on this drive: {"Users/NAME": [their folders that are there]}."""
+    found = {}
+    try:
+        with os.scandir(top + '/Users') as entries:
+            homes = sorted((entry.name, entry.path) for entry in entries if entry.is_dir(follow_symlinks=False))
+    except OSError:
+        return found
+    for name, home in homes:
+        if name in NOT_PEOPLE or name.startswith(('.', '$')) or not usable(home):
+            continue
+        folders = [part for part in KNOWN if os.path.isdir(home + '/' + part) and os.listdir(home + '/' + part)]
+        folders += [os.path.basename(one) for one in sorted(glob.glob(glob.escape(home) + '/OneDrive*')) if os.path.isdir(one)]
+        if folders:
+            found['Users/' + name] = folders
+    return found
+
+
+def megabytes(folders, until):
+    """How much is in them, as far as it got before until: (MB, whether it got through)."""
+    total, stack = 0, list(folders)
+    while stack:
+        if time.monotonic() > until:
+            return total // 10**6, False
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name not in JUNK:
+                            stack.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        total += entry.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total // 10**6, True
+
+
 def look(drive, own):
     """Looks on one drive, without changing anything on it: a file system that is opened read-only the
     usual way can still be repaired first."""
+    if drive['kind'] == 'BitLocker':   # nothing can be read without its key
+        return {'name': drive['name'], 'device': drive['device'], 'disk': drive['disk'], 'kind': 'bitlocker', 'free': 0, 'size': 0}
     top, opened = next(iter(drive['mounts']), None), None
     if top is None:
         opened = tempfile.mkdtemp(dir=own)
@@ -149,6 +204,19 @@ def look(drive, own):
             about['games'] = sum(len(glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf')) for folder in found['steam'])
         if found['comfyui']:
             about['comfyui'] = os.path.relpath(found['comfyui'][0], top)
+        if found['windows_steam']:
+            until = time.monotonic() + 15
+            sizes = [megabytes([folder + '/steamapps/common'], until) for folder in found['windows_steam']]
+            about.update(windows_steam=''.join(os.path.relpath(folder, top) + ';' for folder in found['windows_steam']),
+                         windows_steam_games=''.join('{};'.format(len(glob.glob(glob.escape(folder) + '/steamapps/appmanifest_*.acf'))) for folder in found['windows_steam']),
+                         windows_steam_sizes=''.join('{};'.format(size) for size, _ in sizes))
+        people_there = windows_people(top) if drive['kind'] == 'ntfs' else {}
+        if people_there:
+            until = time.monotonic() + 20
+            sizes = [megabytes([top + '/' + home + '/' + part for part in folders], until) for home, folders in people_there.items()]
+            about.update(windows=';'.join(people_there) + ';', windows_sizes=';'.join(str(size) for size, _ in sizes) + ';',
+                         windows_folders=';'.join(','.join(folders) for folders in people_there.values()) + ';',
+                         windows_counted=';'.join('yes' if whole else 'no' for _, whole in sizes) + ';')
         return about
     finally:
         if opened:
@@ -156,7 +224,7 @@ def look(drive, own):
 
 
 def scan():
-    others = drives()
+    others = drives(locked=True)
     # What is opened to look at isn't there for other programs.
     if ctypes.CDLL(None, use_errno=True).unshare(0x00020000):
         raise OSError(ctypes.get_errno(), 'could not look on the drives')
@@ -164,7 +232,8 @@ def scan():
     ini = configparser.ConfigParser(interpolation=None)
     with tempfile.TemporaryDirectory(dir='/run') as own, ThreadPoolExecutor(4) as pool:
         for drive, about in zip(others, pool.map(lambda one: look(one, own), others)):
-            if about and ('models' in about or 'steam' in about or 'comfyui' in about or about['free'] >= 50):
+            if about and ('models' in about or 'steam' in about or 'comfyui' in about or 'windows' in about or 'windows_steam' in about
+                          or about['kind'] == 'bitlocker' or about['free'] >= 50):
                 ini[drive['uuid']] = about
         for left in glob.glob(own + '/*'):
             subprocess.run(['umount', '-l', left], capture_output=True)
@@ -196,6 +265,14 @@ def describe(about):
         words.append('{} Steam game{}'.format(about['games'], 's' if about['games'] != '1' else ''))
     if 'comfyui' in about:
         words.append('ComfyUI')
+    for home, mb in zip(about.get('windows', '').split(';'), about.get('windows_sizes', '').split(';')):
+        if home:
+            words.append('the Windows files of {} ({})'.format(home[6:], size(int(mb))))
+    for games in about.get('windows_steam_games', '').split(';'):
+        if games:
+            words.append('{} Steam game{} of Windows'.format(games, 's' if games != '1' else ''))
+    if about.get('kind') == 'bitlocker':
+        words.append('a Windows drive locked with BitLocker')
     return ', '.join(words)
 
 
@@ -298,6 +375,13 @@ def use(what, uuid, path=''):
             save(STEAM, '\n'.join(known + [folder]) + '\n')
     elif what == 'comfyui':
         save(COMFYUI, inside(mount(uuid), path) + '\n')
+    elif what == 'windows':
+        if not (re.fullmatch(r'Users/[^/]+', path) or path.startswith('steam:')) or not usable(path):
+            raise ValueError('{} is not a Windows person\'s folder (Users/NAME) or a Steam library (steam:FOLDER)'.format(path))
+        line = '{} {}'.format(uuid, path)
+        if line not in lines(WINDOWS):
+            save(WINDOWS, '\n'.join(lines(WINDOWS) + [line]) + '\n')
+        subprocess.run(['systemctl', 'start', '--no-block', COPYING], check=True)
     else:
         raise ValueError('there is no {}'.format(what))
 
@@ -332,6 +416,224 @@ def apply():
     return 0
 
 
+# Copying Windows files
+
+def owner():
+    """Who the files are for: the first person who can sign in."""
+    everybody = sorted(people(), key=lambda person: person.pw_uid)
+    if not everybody:
+        raise OSError('there is nobody to copy the files for yet')
+    return everybody[0]
+
+
+def destination(person, part):
+    """The person's own folder for Documents, Pictures... as xdg-user-dirs names it, in their language."""
+    if part.startswith('OneDrive'):
+        return os.path.join(person.pw_dir, part)
+    for line in lines(person.pw_dir + '/.config/user-dirs.dirs'):
+        key, _, value = line.partition('=')
+        if key.strip() == 'XDG_{}_DIR'.format(XDG[part]):
+            value = value.strip().strip('"').replace('$HOME', person.pw_dir)
+            if value.startswith(person.pw_dir + '/') and usable(value):
+                return value
+    return os.path.join(person.pw_dir, part)
+
+
+def free_megabytes(folder):
+    while not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    return shutil.disk_usage(folder).free // 10**6
+
+
+def copy_one(top, home, person, room=2000):
+    """Copies one Windows person's folders: what is already there stays. Returns what happened."""
+    source = inside(top, home)
+    result = {'from': home, 'copied': [], 'too_big': [], 'unreadable': 0}
+    parts = [part for part in KNOWN if os.path.isdir(source + '/' + part)]
+    clouds = sorted(os.path.basename(one) for one in glob.glob(glob.escape(source) + '/OneDrive*') if os.path.isdir(one))
+    plan = [(source + '/' + part, part) for part in parts]
+    for cloud in clouds:   # its Documents, Desktop and Pictures go with the others; the rest in ~/OneDrive
+        plan += [(source + '/' + cloud + '/' + part, part) for part in KNOWN if os.path.isdir(source + '/' + cloud + '/' + part)]
+        try:
+            if set(os.listdir(source + '/' + cloud)) - set(KNOWN) - set(JUNK):
+                plan.append((source + '/' + cloud, cloud))
+        except OSError:
+            pass
+    for folder, part in plan:
+        try:
+            if not os.listdir(folder):
+                continue
+        except OSError:
+            continue
+        target = destination(person, part)
+        needed, _ = megabytes([folder], time.monotonic() + 120)
+        if needed + room > free_megabytes(target):
+            result['too_big'].append('{} ({:.1f} GB)'.format(os.path.relpath(folder, source), needed / 1000))
+            continue
+        os.makedirs(target, exist_ok=True)
+        os.chown(target, person.pw_uid, person.pw_gid)
+        skip = ['--exclude=' + name for name in JUNK]
+        if part.startswith('OneDrive'):
+            skip += ['--exclude=/' + name for name in KNOWN]
+        done = subprocess.run(['rsync', '-rt', '--no-perms', '--ignore-existing', '--chmod=D755,F644',
+                               '--chown={}:{}'.format(person.pw_uid, person.pw_gid), *skip, folder + '/', target + '/'],
+                              capture_output=True, text=True)
+        if done.returncode in (23, 24):   # some files could not be read: often OneDrive's, kept only online
+            result['unreadable'] += sum(1 for line in done.stderr.splitlines() if 'failed' in line or 'error' in line.lower())
+        elif done.returncode:
+            raise OSError('could not copy {}: {}'.format(folder, done.stderr.strip()[-300:]))
+        if part not in result['copied']:
+            result['copied'].append(part)
+    return result
+
+
+STEAM_SKIP = ('shadercache', 'compatdata', 'downloading', 'temp', 'sourcemods')
+
+
+def copy_steam(top, path, person, room=5000):
+    """Copies a Windows Steam library's games into ~/Games/SteamLibrary, one game after the other,
+    while there is room; Steam is given that library at sign-in. Proton runs the same files."""
+    source = inside(top, path) + '/steamapps'
+    library = os.path.join(person.pw_dir, 'Games', 'SteamLibrary')
+    target = library + '/steamapps'
+    result = {'from': 'Steam', 'copied': [], 'too_big': [], 'unreadable': 0}
+    for folder in (os.path.dirname(library), library, target, target + '/common'):
+        os.makedirs(folder, exist_ok=True)
+        os.chown(folder, person.pw_uid, person.pw_gid)
+    games = 0
+    for manifest in sorted(glob.glob(glob.escape(source) + '/appmanifest_*.acf')):
+        with open(manifest, errors='replace') as file:
+            text = file.read()
+        found = re.search(r'"installdir"\s+"([^"]+)"', text)
+        name = re.search(r'"name"\s+"([^"]+)"', text)
+        if not found or '/' in found[1] or found[1] in ('.', '..'):
+            continue
+        game, title = source + '/common/' + found[1], name[1] if name else found[1]
+        needed, _ = megabytes([game], time.monotonic() + 60)
+        if needed + room > free_megabytes(target):
+            result['too_big'].append('{} ({:.0f} GB)'.format(title, needed / 1000))
+            continue
+        owner_ids = '--chown={}:{}'.format(person.pw_uid, person.pw_gid)
+        done = subprocess.run(['rsync', '-rt', '--no-perms', '--chmod=D755,F644', owner_ids, game + '/', target + '/common/' + found[1] + '/'],
+                              capture_output=True, text=True)
+        if done.returncode in (23, 24):
+            result['unreadable'] += 1
+        elif done.returncode:
+            raise OSError('could not copy {}: {}'.format(title, done.stderr.strip()[-300:]))
+        # The manifest last: Steam sees the game only once it is all there.
+        subprocess.run(['rsync', '-t', '--no-perms', '--chmod=F644', owner_ids, manifest, target + '/'], check=True)
+        workshop = source + '/workshop/content/' + re.search(r'appmanifest_(\d+)', manifest)[1]
+        if os.path.isdir(workshop):
+            for folder in (target + '/workshop', target + '/workshop/content'):
+                os.makedirs(folder, exist_ok=True)
+                os.chown(folder, person.pw_uid, person.pw_gid)
+            subprocess.run(['rsync', '-rt', '--no-perms', '--chmod=D755,F644', owner_ids, workshop + '/',
+                            target + '/workshop/content/' + os.path.basename(workshop) + '/'], capture_output=True)
+        games += 1
+    if games:
+        result['copied'].append('{} Steam game{}'.format(games, 's' if games > 1 else ''))
+        known = lines(STEAM)
+        if library not in known:
+            save(STEAM, '\n'.join(known + [library]) + '\n')
+    return result
+
+
+def tell_person(person, title, body):
+    """A notice, if they are signed in now."""
+    bus = '/run/user/{}/bus'.format(person.pw_uid)
+    if os.path.exists(bus):
+        subprocess.run(['runuser', '-u', person.pw_name, '--', 'env', 'DBUS_SESSION_BUS_ADDRESS=unix:path=' + bus,
+                        'notify-send', '--app-name=LuxOS', '--icon=folder-documents', title, body], capture_output=True)
+
+
+def summary(results):
+    copied = list(dict.fromkeys(part for result in results for part in result['copied']))
+    words = 'Copied: {}.'.format(', '.join(copied)) if copied else 'Nothing was copied.'
+    too_big = [one for result in results for one in result['too_big']]
+    if too_big:
+        words += ' Not enough room for: {}.'.format(', '.join(too_big))
+    unreadable = sum(result['unreadable'] for result in results)
+    if unreadable:
+        words += ' {} could not be read completely, often OneDrive files that were kept only online.'.format(
+            '{} file{}'.format(unreadable, 's' if unreadable > 1 else ''))
+    return words + ' Windows still has all of them.'
+
+
+def copy_windows():
+    """The service luxos-drives-copy: the Windows files still to copy, one person after the other."""
+    person, left, results, handled = owner(), [], [], set()
+    known = {one['uuid']: one for one in drives()}
+    # What is asked for while it copies is copied too, before it stops.
+    while waiting := [line for line in lines(WINDOWS) if line not in handled]:
+        line = waiting[0]
+        handled.add(line)
+        uuid, _, home = line.partition(' ')
+        drive = known.get(uuid)
+        if drive is None:
+            print(line + ': the drive is not connected', file=sys.stderr, flush=True)
+            left.append(line)
+            continue
+        top = next(iter(drive['mounts']), None)
+        opened = None
+        try:
+            if top is None:
+                opened = tempfile.mkdtemp(dir='/run')
+                kind = 'ntfs3' if drive['kind'] == 'ntfs' else drive['kind']
+                run('mount', '-t', kind, '-o', 'ro,nosuid,nodev,noexec', drive['device'], opened)
+                top = opened
+            if home.startswith('steam:'):
+                tell_person(person, 'Bringing over your Steam games', 'From Windows on {}. Steam shows them after you sign in again.'.format(drive['name']))
+                results.append(copy_steam(top, home[6:], person))
+            else:
+                tell_person(person, 'Bringing over your Windows files', 'From {} on {}. They show up in your folders as they come.'.format(home[6:], drive['name']))
+                results.append(copy_one(top, home, person))
+            print(line + ': done', flush=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as problem:
+            print('{}: {} {}'.format(line, problem, getattr(problem, 'stderr', None) or ''), file=sys.stderr, flush=True)
+            left.append(line)
+        finally:
+            if opened:
+                subprocess.run(['umount', opened], capture_output=True)
+                os.rmdir(opened)
+    if results:
+        save(COPIED, json.dumps({'person': person.pw_name, 'summary': summary(results), 'when': time.time()}))
+        tell_person(person, 'Your Windows files are here', summary(results))
+        # Seen now: the notice at the next sign-in isn't needed.
+        if os.path.exists('/run/user/{}/bus'.format(person.pw_uid)):
+            noted = os.path.join(person.pw_dir, '.local/state/luxos/windows-copied')
+            os.makedirs(os.path.dirname(noted), exist_ok=True)
+            save(noted, str(os.path.getmtime(COPIED)))
+            os.chown(noted, person.pw_uid, person.pw_gid)
+    # Only what was done goes: anything asked for at the last moment stays for the next time.
+    still = [line for line in lines(WINDOWS) if line not in handled] + left
+    if still:
+        save(WINDOWS, '\n'.join(still) + '\n')
+        return 1
+    if os.path.exists(WINDOWS):
+        os.remove(WINDOWS)
+    return 0
+
+
+def windows_notice():
+    """At sign-in: whether the Windows files are still coming, or have come since the last time."""
+    home = os.path.expanduser('~')
+    noted = os.path.join(os.environ.get('XDG_STATE_HOME') or home + '/.local/state', 'luxos', 'windows-copied')
+    if subprocess.run(['systemctl', 'is-active', '--quiet', COPYING]).returncode == 0:
+        subprocess.run(['notify-send', '--app-name=LuxOS', '--icon=folder-documents', 'Bringing over your Windows files',
+                        'They show up in your folders as they come. It can take a while.'], capture_output=True)
+        return
+    try:
+        with open(COPIED) as file:
+            done = json.load(file)
+        when = str(os.path.getmtime(COPIED))
+    except (OSError, ValueError):
+        return
+    if done.get('person') != pwd.getpwuid(os.getuid()).pw_name or lines(noted) == [when]:
+        return
+    subprocess.run(['notify-send', '--app-name=LuxOS', '--icon=folder-documents', 'Your Windows files are here', done.get('summary', '')], capture_output=True)
+    save(noted, when)
+
+
 # Each person's part, when they sign in
 
 def steam():
@@ -362,19 +664,22 @@ def steam():
 def main(words):
     word = words[0] if words else 'help'
     if word == 'sign-in':
+        windows_notice()
         return steam()
-    if word not in ('list', 'scan', 'apply', 'models', 'steam', 'comfyui') or word in ('steam', 'comfyui') and len(words) != 3 or word == 'models' and len(words) not in (2, 3):
+    if word not in ('list', 'scan', 'apply', 'copy-windows', 'models', 'steam', 'comfyui', 'windows') or word in ('steam', 'comfyui', 'windows') and len(words) != 3 or word == 'models' and len(words) not in (2, 3):
         print(__doc__.strip())
         return 0 if word in ('help', '--help', '-h') else 2
     if os.geteuid() != 0:
         return subprocess.run(['pkexec', '/usr/bin/luxos-drives', *words]).returncode
     if word == 'apply':
         return apply()
+    if word == 'copy-windows':
+        return copy_windows()
     if word in ('list', 'scan'):
         ini = scan()
         for uuid in ini.sections() if word == 'list' else []:
             print('{}: {} GB free. {}\n    {}'.format(ini[uuid]['name'], ini[uuid]['free'], describe(ini[uuid]) or 'Nothing LuxOS knows.', uuid))
-            for key in ('models', 'steam', 'comfyui'):
+            for key in ('models', 'steam', 'comfyui', 'windows', 'windows_steam'):
                 for path in ini[uuid].get(key, '').split(';'):
                     if path:
                         print('    {}: {}'.format(key, path))

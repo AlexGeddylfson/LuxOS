@@ -53,6 +53,18 @@ the new icons package.
   someone connects. The viewer sees the main screen; Ctrl+Alt+Shift+Right or Left switches screens.
   Turn it on in Welcome → Remote control (or `luxos-remote on`). It's reachable from the home
   network and VPNs.
+- **Coming from Windows:** the installer offers to copy each person's Windows files (Documents,
+  Pictures, Desktop, Videos, Music, Downloads, OneDrive) and Steam games installed in Windows, from a
+  Windows drive that stays, in the background once LuxOS has started. Windows keeps them; nothing
+  already there is replaced; Steam gets the games in `~/Games/SteamLibrary` and runs them with Proton.
+  Later, Extras → Your other drives → Bring over does the same. A drive locked with BitLocker is
+  named, with what to do; the disk page says what a drive holds before it is erased. Help → Coming
+  from Windows covers preparing Windows (Fast Startup, BitLocker, OneDrive) and making a drive LuxOS's.
+- **Roblox and Roblox Studio** in Extras (Sober, and Vinegar for Studio), from Flathub: Extras now
+  installs Flatpak apps. Both switch to gaming mode by themselves, so the model makes room.
+- **ComfyUI stops without a terminal:** right-click it → Stop ComfyUI, the notice when it starts,
+  or the strip's Model menu; and it stops by itself after an hour of doing nothing
+  (`comfyui idle MINUTES|off`), giving the graphics card back.
 - **A screen on its side?** The top bar, the dock and the strip can stay on the main screen only:
   the switch is at the bottom of Looks (or `luxos-look screens main`).
 - **Crane:** "Always" now lasts: allowed in that folder from now on (an MCP tool everywhere), listed

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-/** What luxos-drives finds on the drives: AI models, Steam games and ComfyUI. It only looks. */
+/** What luxos-drives finds on the drives: AI models, Steam games, ComfyUI and Windows files. It only looks. */
 namespace OtherDrives {
     private const string LIST = "/run/luxos/drives.ini";
 
@@ -82,6 +82,18 @@ namespace OtherDrives {
             }
             if (get (list, drive, "comfyui") != "") {
                 words += "ComfyUI";
+            }
+            string[] homes = get_all (list, drive, "windows");
+            string[] sizes = get_all (list, drive, "windows_sizes");
+            for (int i = 0; i < homes.length && i < sizes.length; i++) {
+                words += _("the Windows files of %s (%s)").printf (homes[i].substring (6), gigabytes (sizes[i]));
+            }
+            foreach (unowned string windows_games in get_all (list, drive, "windows_steam_games")) {
+                int count = int.parse (windows_games);
+                words += ngettext ("%d Steam game of Windows", "%d Steam games of Windows", count).printf (count);
+            }
+            if (get (list, drive, "kind") == "bitlocker") {
+                words += _("a Windows drive locked with BitLocker");
             }
         }
         return string.joinv (", ", words);

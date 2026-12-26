@@ -11,6 +11,7 @@ override_dh_auto_install:
 	install -Dm755 luxos-extras $(P)/usr/bin/luxos-extras
 	install -Dm755 luxos-drives $(P)/usr/bin/luxos-drives
 	install -Dm644 luxos-drives.service $(P)/usr/lib/systemd/system/luxos-drives.service
+	install -Dm644 luxos-drives-copy.service $(P)/usr/lib/systemd/system/luxos-drives-copy.service
 	install -Dm644 luxos-drives.desktop $(P)/etc/xdg/autostart/luxos-drives.desktop
 	install -Dm644 extras.ini $(P)/usr/share/luxos/extras/extras.ini
 	cp -r cli-tools moonlight android comfyui flutter ghidra gpu-unlock blender $(P)/usr/share/luxos/extras/
@@ -21,4 +22,4 @@ override_dh_auto_install:
 
 override_dh_installsystemd:
 	# An update never stops an install that Extras is doing.
-	dh_installsystemd --no-start --no-stop-on-upgrade luxos-extras.service luxos-drives.service
+	dh_installsystemd --no-start --no-stop-on-upgrade luxos-extras.service luxos-drives.service luxos-drives-copy.service

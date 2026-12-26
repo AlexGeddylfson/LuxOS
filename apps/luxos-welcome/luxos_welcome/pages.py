@@ -11,6 +11,7 @@ MONITOR = ['gtk-launch', 'com.system76.CosmicMonitor']
 GPU = ['/usr/lib/luxos/luxos-gpu-watch']
 STORE = ['cosmic-store']
 SETTINGS = ['cosmic-settings']
+DISKS = ['gtk-launch', 'org.gnome.DiskUtility']
 
 PAGES = [
     dict(key='welcome', title='Welcome to LuxOS', icon='go-home-symbolic', text=[
@@ -73,6 +74,36 @@ PAGES = [
         'Each backup is a folder of plain files, named by its date: to get something back, open it '
         'and copy the file. Only what changed takes new space.',
     ]),
+    dict(key='windows', title='Coming from Windows', icon='folder-documents-symbolic', text=[
+        '<b>Before installing, in Windows:</b>',
+        '• <b>Turn off Fast Startup</b>: Control Panel, Power Options, <i>Choose what the power buttons '
+        'do</i>, untick <i>Turn on fast startup</i>. Otherwise Windows never quite shuts down and keeps its '
+        'drive half in use, and LuxOS opens it only to read.',
+        '• <b>BitLocker:</b> many Windows 11 computers encrypt their drive without asking (Settings, '
+        'Privacy &amp; security, Device encryption). LuxOS can\'t read a locked drive: turn it off there, '
+        'and let it finish, before installing.',
+        '• <b>OneDrive:</b> files kept only online aren\'t on the drive. Right-click the OneDrive folder and '
+        'choose <i>Always keep on this device</i>.',
+        '<b>Where LuxOS goes.</b> On a drive of its own, Windows stays as it is, and the installer offers to '
+        'copy each person\'s Windows files (Documents, Pictures, Desktop, Videos, Music, Downloads, OneDrive) '
+        'and Steam games installed in Windows, in the background once LuxOS has started. Windows keeps them '
+        'too. On the drive Windows is on, everything there is erased: copy what you want to keep to another '
+        'drive first. That drive can stay as it is (NTFS or exFAT): no formatting needed.',
+        '<b>Later:</b> Extras, <i>Your other drives</i>, <i>Look</i>, then <i>Bring over</i>. Copies never '
+        'replace a file that is already there.',
+        '<b>Steam games</b> from Windows go to <tt>~/Games/SteamLibrary</tt>, and Steam shows them after you '
+        'sign in again. Steam runs them with Proton, from the same files. A game that has a Linux version '
+        'may download it: to keep the Windows one, set Proton in the game\'s Properties, Compatibility. '
+        'Steam libraries stay where they are on Linux drives; on Windows drives (NTFS) games often break, '
+        'which is why they are copied.',
+        '<b>Making a drive LuxOS\'s</b> (it erases everything on it): in <b>Disks</b>, choose the drive, '
+        'the menu, <i>Format Disk</i>; then <b>+</b>, <i>Ext4</i>, and a name. Then in Extras, <i>Look on '
+        'the other drives</i> to keep AI models there, and in Steam, Settings, Storage, <i>Add drive</i>. '
+        'Steam moves games between drives there too, without downloading them.',
+        '<b>What doesn\'t come:</b> Windows programs; install their Linux ones from the Store or Extras '
+        '(Roblox and Roblox Studio are in Extras). Saves of games outside Steam Cloud are often in '
+        'Documents\\My Games and come with Documents.',
+    ], buttons=[('Extras', EXTRAS), ('Disks', DISKS)]),
     dict(key='remote', title='Remote control', icon='preferences-desktop-remote-desktop-symbolic', text=[
         'See this desktop and use it from another computer or a phone, with any VNC viewer '
         '(TigerVNC, RealVNC Viewer, Remmina, macOS Screen Sharing). Nothing asks on this screen '

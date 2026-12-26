@@ -185,10 +185,16 @@ public class ExtrasView : AbstractInstallerView {
         places.append ("", _("The drive LuxOS is on"));
         int most = 0;
         string best = "";
+        string[] notes = {};
         foreach (unowned string drive in drives.get_groups ()) {
             if (is_lost (drive)) {
                 continue;
             }
+            if (OtherDrives.get (drives, drive, "kind") == "bitlocker") {
+                notes += _("<b>A Windows drive locked with BitLocker</b>\nLuxOS can't read it. To bring its files over, turn off encryption in Windows first (Settings, Privacy &amp; security, Device encryption), then start the installer again. The guide Coming from Windows in Help says more.");
+                continue;
+            }
+            add_windows (drive);
 
             string name = OtherDrives.get (drives, drive, "name");
             string free = OtherDrives.get (drives, drive, "free");
@@ -228,9 +234,12 @@ public class ExtrasView : AbstractInstallerView {
         }
 
         grid.add (new Granite.HeaderLabel (_("Your other drives")));
-        grid.add (text (_("They are used as they are: nothing on them is moved or erased.")));
+        grid.add (text (_("They are used as they are, and Windows files are copied: nothing on them is moved or erased.")));
         for (int i = 0; i < uses.length; i++) {
             grid.add (uses[i]);
+        }
+        foreach (unowned string note in notes) {
+            grid.add (text (note));
         }
         grid.add (text (_("<b>Keep AI models on</b>")));
         places.active_id = best;
@@ -238,8 +247,37 @@ public class ExtrasView : AbstractInstallerView {
         grid.add (places);
     }
 
-    private void add_use (string markup, string lines) {
-        var choice = new Gtk.CheckButton () { active = true };
+    /** A Windows person's files, and Steam games installed in Windows: copied once LuxOS has started. */
+    private void add_windows (string drive) {
+        string name = Markup.escape_text (OtherDrives.get (drives, drive, "name"));
+        string[] homes = OtherDrives.get_all (drives, drive, "windows");
+        string[] sizes = OtherDrives.get_all (drives, drive, "windows_sizes");
+        string[] folders = OtherDrives.get_all (drives, drive, "windows_folders");
+        string[] counted = OtherDrives.get_all (drives, drive, "windows_counted");
+        for (int i = 0; i < homes.length && i < sizes.length && i < folders.length; i++) {
+            string size = OtherDrives.gigabytes (sizes[i]);
+            if (i < counted.length && counted[i] != "yes") {
+                size = _("at least %s").printf (size);
+            }
+            // With more people on that Windows, nobody's are ticked: the one installing chooses.
+            add_use (_("<b>The Windows files of %s, on %s</b>\n%s: %s. Copied into your folders once LuxOS has started, in the background. Windows keeps them too.")
+                .printf (Markup.escape_text (homes[i].substring (6)), name, Markup.escape_text (folders[i].replace (",", ", ")), size),
+                "windows %s %s".printf (drive, homes[i]), homes.length == 1);
+        }
+        string[] libraries = OtherDrives.get_all (drives, drive, "windows_steam");
+        string[] games = OtherDrives.get_all (drives, drive, "windows_steam_games");
+        string[] megabytes = OtherDrives.get_all (drives, drive, "windows_steam_sizes");
+        for (int i = 0; i < libraries.length && i < games.length && i < megabytes.length; i++) {
+            int count = int.parse (games[i]);
+            add_use (ngettext ("<b>Steam games of Windows, on %s</b>\n%d game, %s. Copied to the drive LuxOS is on, as many as fit, so they don't download again. Steam runs them with Proton.",
+                               "<b>Steam games of Windows, on %s</b>\n%d games, %s. Copied to the drive LuxOS is on, as many as fit, so they don't download again. Steam runs them with Proton.", count)
+                .printf (name, count, OtherDrives.gigabytes (megabytes[i])),
+                "windows %s steam:%s".printf (drive, libraries[i]));
+        }
+    }
+
+    private void add_use (string markup, string lines, bool ticked = true) {
+        var choice = new Gtk.CheckButton () { active = ticked };
         choice.add (text (markup));
         choice.set_data<string> ("lines", lines);
         uses.add (choice);
