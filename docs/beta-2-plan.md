@@ -319,7 +319,7 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
   the stop key, and each chat only on its own computer (Crane 4a0257b, 6f13c4a; luxos-crane 1.2).
 - The prompt cache sized from the computer's memory (ollama +luxos12, CACHE_RAM=auto).
 - Pen tablets (luxos-pen) and Android apps (Waydroid) in Extras 1.11, tested with the XPPen Artist
-  12 3rd and Prisma3D on the first real computer.
+  12 3rd on the first real computer (the pen in Android apps; Prisma3D itself not yet confirmed).
 
 ### Still open
 
