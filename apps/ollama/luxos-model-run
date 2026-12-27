@@ -2,9 +2,21 @@
 # Runs the model described in /etc/luxos/model.conf with the llama-server that
 # comes with Ollama.
 set -eu
-NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3
+NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3 CACHE_RAM=auto
 . /etc/luxos/model.conf
 more=()
+# The prompt cache in main memory: a size set in ARGS or CACHE_RAM is used as it is; auto works it
+# out from this computer's memory and how much of it the model itself needs (model-cache-ram).
+case " $ARGS " in
+  *" --cache-ram "*|*" --cache-ram="*|*" -cram "*) ;;
+  *)
+    case "$CACHE_RAM" in
+      ''|auto) CACHE_RAM="$(/usr/lib/luxos/model-cache-ram "$MODEL" "$MMPROJ" "$CARD")" || CACHE_RAM=0 ;;
+      off) CACHE_RAM=0 ;;
+    esac
+    [[ "$CACHE_RAM" =~ ^[0-9]+$ ]] || CACHE_RAM=0
+    more+=(--cache-ram "$CACHE_RAM") ;;
+esac
 # The vision part stays in main memory: graphics memory is for the model.
 if [ -n "$MMPROJ" ]; then more+=(--mmproj "$MMPROJ" --no-mmproj-offload); fi
 # Ollama tells the engine where its part for NVIDIA cards is. Without that it runs on the processor

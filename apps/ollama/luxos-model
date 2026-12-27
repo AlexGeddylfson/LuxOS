@@ -146,6 +146,15 @@ status)
     elif [ "$MTP" = off ]; then echo "Draft-ahead: off (MTP=off)"
     elif /usr/lib/luxos/gguf-mtp "$MODEL" >/dev/null 2>&1; then echo "Draft-ahead: on, the model has the layer for it"
     else echo "Draft-ahead: no, the model has no layer for it"; fi
+    CACHE_RAM=auto CARD= MMPROJ=; . "$CONFIG"
+    case " $ARGS " in
+      *" --cache-ram "*|*" --cache-ram="*|*" -cram "*) echo "Prompt cache: as ARGS sets it (--cache-ram)" ;;
+      *) case "$CACHE_RAM" in
+           ''|auto) echo "Prompt cache: $(/usr/lib/luxos/model-cache-ram "$MODEL" "$MMPROJ" "$CARD" 2>/dev/null) MB, worked out from this computer's memory (CACHE_RAM=auto)" ;;
+           off|0) echo "Prompt cache: off (CACHE_RAM)" ;;
+           *) echo "Prompt cache: $CACHE_RAM MB (CACHE_RAM)" ;;
+         esac ;;
+    esac
     if systemctl is-active --quiet luxos-model-awake; then echo "Keeps this computer awake: yes, while the model runs"
     else echo "Keeps this computer awake: no"; fi
     curl --noproxy '*' -s -m 3 "http://127.0.0.1:$PORT/health" || true; echo

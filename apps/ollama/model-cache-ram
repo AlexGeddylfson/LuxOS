@@ -1,0 +1,44 @@
+#!/bin/bash
+# model-cache-ram MODEL [MMPROJ] [CARD]: how many MB of main memory the model's prompt cache may
+# use here (llama-server's --cache-ram), worked out from this computer, printed on its own; why,
+# on stderr. The cache keeps conversations ready to carry on without reading them again, and
+# grows up to this size.
+#
+# Memory goes first to what the model can't run without: the part of it that doesn't fit on the
+# graphics card (taken to be three quarters of its memory; the rest holds the context), and the
+# vision part, which LuxOS keeps in main memory. Then 12 GB for the desktop and programs. The cache
+# gets half of what is left, at most 16 GB, none if that is under 1 GB.
+#   64 GB, a 31.6 GB model on a 24 GB card: 16 GB (the tuned setup this was made from)
+#   32 GB, the same:                         3 GB
+#   32 GB, a 17 GB model on a 24 GB card:    10 GB
+#   16 GB, the same:                         2 GB
+#   16 GB and no graphics card:              none (the model itself needs the memory)
+# For tests: LUXOS_MEMTOTAL_KB and LUXOS_GRAPHICS_MB stand in for the computer's own.
+set -u
+model="${1:-}" mmproj="${2:-}" card="${3:-}"
+RESERVE_MB=12288 MAX_MB=16384 MIN_MB=1024
+
+size_mb() { [ -n "$1" ] && [ -e "$1" ] && echo $(( $(stat -Lc %s "$1") / 1048576 )) || echo 0; }
+
+ram_mb="${LUXOS_MEMTOTAL_KB:-$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)}"
+ram_mb=$(( ${ram_mb:-0} / 1024 ))
+if [ -n "${LUXOS_GRAPHICS_MB+x}" ]; then
+  gfx_mb="$LUXOS_GRAPHICS_MB"
+else
+  # The card(s) it loads on: all of a split, else the largest. Never waits on a hung driver.
+  gfx_mb="$(timeout -k 2 10 nvidia-smi ${card:+-i "$card"} --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null \
+    | awk -v all="$card" '$1 ~ /^[0-9]+$/ { n++; if (all ~ /,|all/) sum += $1; else if ($1 + 0 > sum) sum = $1 + 0 } END { print (n ? sum : 0) }')"
+fi
+gfx_mb="${gfx_mb:-0}"
+
+model_mb="$(size_mb "$model")" vision_mb="$(size_mb "$mmproj")"
+on_card=$(( gfx_mb * 3 / 4 ))
+spill=$(( model_mb > on_card ? model_mb - on_card : 0 ))
+needs=$(( spill + vision_mb ))
+left=$(( ram_mb - needs - RESERVE_MB ))
+cache=$(( left > 0 ? left / 2 : 0 ))
+(( cache > MAX_MB )) && cache=$MAX_MB
+cache=$(( cache / 512 * 512 ))
+(( cache < MIN_MB )) && cache=0
+echo "prompt cache ${cache} MB: ${ram_mb} MB of memory, ${needs} MB of it for the model (${spill} MB that doesn't fit on ${gfx_mb} MB of graphics memory, ${vision_mb} MB vision part), ${RESERVE_MB} MB kept for everything else" >&2
+echo "$cache"

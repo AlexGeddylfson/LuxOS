@@ -1,3 +1,16 @@
+ollama (0.40.25+luxos12) noble; urgency=medium
+
+  * The prompt cache (--cache-ram) is sized from this computer's memory
+    instead of always 16 GB: CACHE_RAM=auto in model.conf, worked out by
+    /usr/lib/luxos/model-cache-ram from total memory, the part of the model
+    that doesn't fit on the graphics card and the vision part, with 12 GB
+    kept for everything else. 64 GB with a 31.6 GB model on a 24 GB card
+    still gets 16 GB; 32 GB gets 3 GB; 16 GB without a card gets none.
+    A number or off sets it; --cache-ram in ARGS is used as it is, so
+    tuned configs don't change. luxos-model shows the size.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 21:36:10 -0500
+
 ollama (0.40.25+luxos11) noble; urgency=medium
 
   * An update no longer stops the model: debhelper's preinst stopped
