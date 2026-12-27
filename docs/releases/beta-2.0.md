@@ -77,6 +77,33 @@ the new icons package.
   looks up Blender's Python API in the installed Blender (`blender_api`) instead of guessing. A chat whose connection drops comes back even when a
   try hangs, and the strip no longer says "Working" meanwhile. Stopping
   a chat frees it in seconds, and a run ends with its last word.
+- **Crane can use the computer, faster and more safely.**
+  - It reads and presses a window's buttons, menus and fields through the accessibility
+    system, so it needs far fewer screenshots. Works on Linux, macOS and Windows.
+  - Each chat drives only the computer it came from, and only one chat drives a screen at a time.
+    Before this, a chat started on a Mac could control the Linux desktop.
+  - A **Permissions** page at first start and in Settings shows what Crane may use (the screen,
+    accessibility, the stop key), asks the system for it, and has Crane's own switches to say no.
+  - **Ctrl+Alt+Escape** stops Crane using the screen at once (Ctrl+Option+Escape on a Mac).
+  - It won't type into a password field. After a "may I?" prompt from the system, it checks that
+    the right window is in front before it types, and starts again if not.
+- **Pen tablets and pen displays**, in Extras (not ticked). The first time one is plugged in, a
+  window asks how it should work, and **Pen tablet** changes it later.
+  - The pad's screen can be a screen of its own, turned and put left or right of the others, or a
+    copy of another screen. The pen stays on it.
+  - Its buttons and dials are learned by pressing them, then each does the keys you choose. There
+    are presets for drawing apps and Blender. The XPPen Artist 12 3rd comes already learned.
+- **Android apps**, in Extras (not ticked): Android apps such as Prisma3D, each in a window of its
+  own, with Google Play (Waydroid).
+  - Double-click an `.apk` to install it.
+  - Android's files (Download, Pictures, Documents) are the **Android files** folder in your home,
+    both ways, so the backup copies them too.
+  - Android's screen is sized to a pen display when there is one, so the pen lands where it points.
+  - Google Play needs the computer registered once: `luxos-android-apps google-id` says how.
+- **The model's prompt cache fits the computer.** It keeps recent chats ready to carry on, and used
+  16 GB of memory on every computer. Now it's worked out from the computer's memory and how much of
+  the model doesn't fit on the graphics card: 16 GB on 64 GB, 3 GB on 32 GB, none on 16 GB without a
+  card. `CACHE_RAM` in `/etc/luxos/model.conf` sets it yourself.
 - **Crane and Oracle update themselves** once a day from LuxOS's feed, never while the model is
   answering. Nothing else does: the installer, drivers and kernel wait for you
   (`AUTO=no` in `/etc/luxos/auto-update.conf` turns it off).
@@ -101,5 +128,12 @@ a computer that starts the older way (BIOS), and graphics cards other than NVIDI
 - **No ISO for computers without NVIDIA** in this release.
 - **A 24 GB card with a 27B model, 160K context and draft-ahead has about 0.5 GB left** for the
   desktop when the screens are on the same card. A smaller context, or `MTP=off`, leaves more.
+- **Android apps draw on the processor with an NVIDIA card:** Waydroid can't use NVIDIA's driver.
+  A fast processor copes; 3D apps are less smooth than on a phone or tablet.
+- **Android's screen has one fixed size.** After plugging screens in or out, run
+  `luxos-android-apps screen`. Waydroid sizes a pen only once, and a pen would otherwise land in the
+  wrong place.
+- **Not yet known:** whether pen pressure reaches Android apps (the pen works as a finger), and
+  whether the Android files folder works on every install. It's new in this release.
 
 What comes next: [docs/beta-2-plan.md](https://git.obsrh.life/stephen/LuxOS/src/branch/main/docs/beta-2-plan.md).
