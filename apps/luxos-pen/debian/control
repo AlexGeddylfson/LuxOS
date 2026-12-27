@@ -1,0 +1,20 @@
+Source: luxos-pen
+Section: misc
+Priority: optional
+Maintainer: LuxOS Team <lux@obsrh.life>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.6.2
+
+Package: luxos-pen
+Architecture: all
+Depends: ${misc:Depends}, python3, python3-gi, gir1.2-gtk-3.0, python3-evdev, dotool, cosmic-randr, systemd, udev
+Description: set up pen tablets and pen displays
+ When a pen tablet or pen display is plugged in for the first time, a
+ window asks how it should work, and Pen tablet changes that later:
+ .
+  - its screen: a screen of its own, turned for portrait or landscape and
+    placed left or right of the others, or a copy of another screen;
+  - the pen kept on that screen, through COSMIC's own input settings;
+  - its buttons and dials, learned by pressing them, each doing the keys
+    chosen (presets for drawing apps and Blender), for pads whose buttons
+    have no driver of their own on Linux.

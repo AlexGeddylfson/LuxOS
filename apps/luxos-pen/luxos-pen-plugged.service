@@ -1,0 +1,8 @@
+[Unit]
+Description=A pen tablet was plugged in: set it up if it is new here
+# udev asks for this (70-luxos-pen.rules) when a pen appears.
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/luxos-pen plugged

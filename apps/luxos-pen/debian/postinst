@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  # A pad already plugged in gets its buttons readable now, not at the next plug-in.
+  udevadm control --reload-rules 2>/dev/null || true
+  udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
+fi
+#DEBHELPER#

@@ -1,0 +1,25 @@
+luxos-pen (1.2) noble; urgency=medium
+
+  * The Android apps screen size work above, under a new version: the
+    earlier build had the same version and was not installed over.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 22:54:47 -0500
+
+luxos-pen (1.1) noble; urgency=medium
+
+  * A pen display's screen that comes up after its USB part is found: the
+    setup waits for it at plug-in, and keeps looking while it is open.
+  * The XPPen Artist 12 3rd's buttons and dials come already learned.
+  * Android apps follow the pen display's screen, turned as it is: when the
+    setup is saved and when the pad is plugged in (luxos-pen size).
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 22:34:34 -0500
+
+luxos-pen (1.0) noble; urgency=medium
+
+  * First version: a setup window when a pen tablet or pen display is
+    plugged in for the first time, and Pen tablet to change it later. Its
+    screen (its own, turned and placed, or a copy of another), the pen kept
+    on it, and its buttons and dials learned and remapped.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 22:26:44 -0500

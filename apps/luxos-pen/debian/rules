@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+P = debian/luxos-pen
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	install -Dm755 luxos-pen $(P)/usr/bin/luxos-pen
+	install -Dm644 -t $(P)/usr/lib/luxos/luxos_pen luxos_pen/*.py
+	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-pen-keys.service luxos-pen-plugged.service
+	# On for everyone: it does nothing until a pad's buttons are set up.
+	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../luxos-pen-keys.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/luxos-pen-keys.service
+	install -Dm644 70-luxos-pen.rules $(P)/usr/lib/udev/rules.d/70-luxos-pen.rules
+	install -Dm644 org.luxos.Pen.desktop $(P)/usr/share/applications/org.luxos.Pen.desktop
+
+override_dh_installsystemduser override_dh_installudev:
+
+override_dh_auto_test:
+	cd $(CURDIR) && python3 -m unittest discover -s tests

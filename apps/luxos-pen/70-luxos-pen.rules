@@ -1,0 +1,6 @@
+# Pen tablets and pen displays (luxos-pen).
+# Their buttons and dials, for the person at this computer: Pen tablet learns them and remaps them.
+# XP-Pen/UGEE, Huion/Gaomon, UC-Logic, Wacom, Veikk.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="28bd|256c|5543|056a|2feb", TAG+="uaccess"
+# A pen plugged in: the person's session sets it up if it is new here.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TABLET}=="1", ENV{ID_INPUT_TABLET_PAD}!="1", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="luxos-pen-plugged.service"

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pen tablet
+Comment=Set up a pen tablet or pen display: its screen, its buttons and dials
+Exec=luxos-pen
+Icon=input-tablet
+Categories=Settings;HardwareSettings;
+Keywords=drawing;tablet;pen;stylus;wacom;xp-pen;huion;
