@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install in Android apps
+Comment=Install an Android app (.apk) so it opens like the computer's own apps
+NoDisplay=true
+MimeType=application/vnd.android.package-archive;
+Exec=luxos-android-apps install %f
+Icon=waydroid

@@ -1,0 +1,24 @@
+#!/bin/sh
+# files USER: shows USER's Android storage (Download, Pictures, Documents...) as "~/Android files", both ways.
+# Android keeps it as its own media user (1023), which nobody else can open; bindfs shows it as USER's,
+# and what USER puts in becomes Android's. Run by luxos-android-files@USER.service, as root.
+set -e
+if [ "$1" = --stop ]; then  # files --stop USER
+    home="$(getent passwd "$2" | cut -d: -f6)"
+    if mountpoint -q "$home/Android files"; then umount "$home/Android files"; fi
+    exit 0
+fi
+user="$1"
+home="$(getent passwd "$user" | cut -d: -f6)"
+[ -n "$home" ] && [ -d "$home" ] || { echo "no such user: $user" >&2; exit 1; }
+src="$home/.local/share/waydroid/data/media/0"
+dst="$home/Android files"
+# Android makes its storage the first time it starts.
+while [ ! -d "$src" ]; do sleep 5; done
+if [ ! -d "$dst" ]; then
+    install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$dst"
+fi
+mountpoint -q "$dst" && umount "$dst"
+exec bindfs -f --force-user="$user" --force-group="$(id -gn "$user")" \
+    --create-for-user=1023 --create-for-group=1023 --chown-ignore --chgrp-ignore \
+    --perms=og-rwx -o allow_other,fsname=android "$src" "$dst"

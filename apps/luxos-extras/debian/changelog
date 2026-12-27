@@ -1,3 +1,30 @@
+luxos-extras (1.11) noble; urgency=medium
+
+  * Android apps: a double click on an .apk installs it, with a notice;
+    Android's files (Download, Pictures, Documents...) are "Android files"
+    in each person's home, both ways (bindfs, luxos-android-files@).
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 23:00:42 -0500
+
+luxos-extras (1.10) noble; urgency=medium
+
+  * The Android apps screen size work above, under a new version: the
+    earlier build had the same version and was not installed over.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 22:54:47 -0500
+
+luxos-extras (1.9) noble; urgency=medium
+
+  * Pen tablets and pen displays (luxos-pen), not ticked: a setup window
+    when one is plugged in, and Pen tablet to change it later.
+  * Android apps (Waydroid), not ticked: Android apps such as Prisma3D in
+    windows of their own, with Google Play; luxos-android-apps.
+    Android's screen has one fixed size, the largest screen's, so a pen
+    lands where it points (Waydroid sizes a pen only once). It is the pen
+    display's screen when there is one, else the largest.
+
+ -- LuxOS Team <lux@obsrh.life>  Sat, 26 Dec 2026 22:28:17 -0500
+
 luxos-extras (1.8) noble; urgency=medium
 
   * Flectar Mail, ticked in the installer: email, calendar and contacts over

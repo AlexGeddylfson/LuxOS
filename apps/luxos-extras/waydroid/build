@@ -1,0 +1,100 @@
+#!/bin/sh
+# Android apps (Waydroid), after its packages are installed: Android itself (about 1 GB, with Google
+# Play, from Waydroid's own servers, which give its hashes), and each app in a window of its own with
+# a menu entry, like the computer's own apps. With NVIDIA cards Android draws on the processor:
+# Waydroid can't use NVIDIA's driver.
+#   build DOWNLOADS   set it up
+#   build --screen [WIDTH HEIGHT]
+#                     size Android's screen again: to WIDTH x HEIGHT (Pen tablet gives the pen display's,
+#                     turned as it is), or as below
+#   build --off       take Android, its apps and the Android files folder's link away again (each person's ~/.local/share/waydroid stays)
+#
+# Android's screen gets one fixed size: a pen display's if one is connected (its maker's name in its
+# EDID), else the largest screen's. Waydroid sizes a pen's range only once,
+# so if Android's screen changed size later (it follows the window it starts in), the pen landed in
+# the wrong place (Waydroid 1.6.3: do_hotplug remakes the touch pipe but not the tablet one).
+set -e
+pen_screen() { # a connected pen display's preferred mode, as "WIDTH HEIGHT", or nothing
+    python3 - <<'PY'
+import glob, os
+MAKERS = {'UGD', 'HUI', 'HWP', 'GAO', 'WAC'}  # XP-Pen/UGEE, Huion, Gaomon, Wacom (luxos-pen's list)
+for c in sorted(glob.glob('/sys/class/drm/card*-*')):
+    try:
+        if open(c + '/status').read().strip() != 'connected':
+            continue
+        edid = open(c + '/edid', 'rb').read()
+        mode = open(c + '/modes').readline().strip()
+    except OSError:
+        continue
+    if len(edid) < 10 or 'x' not in mode:
+        continue
+    v = edid[8] << 8 | edid[9]
+    maker = ''.join(chr(64 + (v >> s & 31)) for s in (10, 5, 0))
+    if maker in MAKERS:
+        print(mode.replace('x', ' ').split('i')[0])
+        break
+PY
+}
+largest() { # the largest connected screen's preferred mode, as "WIDTH HEIGHT"
+    for c in /sys/class/drm/card*-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        head -1 "$c/modes" 2>/dev/null
+    done | awk -Fx '$1 ~ /^[0-9]+$/ { if ($1 * $2 > best) { best = $1 * $2; w = $1; h = $2 + 0 } } END { if (w) print w, h }'
+}
+UNIT=/etc/systemd/system/luxos-android-files@.service
+if [ "$1" = --off ]; then
+    for unit in $(systemctl list-units --plain --no-legend 'luxos-android-files@*' | awk '{print $1}'); do
+        systemctl disable --now "$unit" || true
+    done
+    rm -f "$UNIT"
+    systemctl daemon-reload
+    waydroid session stop 2>/dev/null || true
+    systemctl disable --now waydroid-container 2>/dev/null || true
+    rm -rf /var/lib/waydroid /etc/waydroid-extra
+    exit 0
+fi
+if [ "$1" != --screen ] && [ ! -e /var/lib/waydroid/images/system.img ] && [ ! -e /etc/waydroid-extra/images/system.img ]; then
+    waydroid init -s GAPPS
+fi
+cfg=/var/lib/waydroid/waydroid.cfg
+# Properties kept through Waydroid's updates: a window per app, and the apps' windows sized freely.
+size=
+if [ "$1" = --screen ] && [ -n "$2" ]; then
+    case "$2$3" in *[!0-9]*|'') echo "build --screen WIDTH HEIGHT: two numbers" >&2; exit 2 ;; esac
+    size="$2 $3"
+fi
+[ -n "$size" ] || size="$(pen_screen)"
+[ -n "$size" ] || size="$(largest)"
+# shellcheck disable=SC2086  # two numbers
+python3 - "$cfg" $size <<'PY'
+import configparser, sys
+c = configparser.ConfigParser()
+c.read(sys.argv[1])
+if not c.has_section('properties'):
+    c.add_section('properties')
+c.set('properties', 'persist.waydroid.multi_windows', 'true')
+c.set('properties', 'persist.waydroid.width_padding', '0')
+c.set('properties', 'persist.waydroid.height_padding', '0')
+if len(sys.argv) == 4:
+    c.set('properties', 'persist.waydroid.width', sys.argv[2])
+    c.set('properties', 'persist.waydroid.height', sys.argv[3])
+with open(sys.argv[1], 'w') as f:
+    c.write(f)
+PY
+waydroid upgrade -o
+systemctl enable waydroid-container
+# Each person's Android files, as "~/Android files" (files): on for everyone who can sign in.
+if [ "$1" != --screen ]; then
+    install -m644 "$(dirname "$0")/luxos-android-files@.service" "$UNIT"
+    systemctl daemon-reload
+    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }' | while read -r person; do
+        [ -d "$(getent passwd "$person" | cut -d: -f6)" ] && systemctl enable --now "luxos-android-files@$person" || true
+    done
+fi
+# A running Android keeps its old size until it starts again.
+if systemctl is-active -q waydroid-container; then
+    waydroid session stop 2>/dev/null || true
+    systemctl restart waydroid-container
+else
+    systemctl start waydroid-container
+fi

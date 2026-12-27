@@ -45,6 +45,10 @@ LINKS = {
     'moonlight': {'/usr/local/bin/moonlight': 'moonlight/moonlight',
                   '/usr/local/share/applications/com.moonlight_stream.Moonlight.desktop': 'moonlight/com.moonlight_stream.Moonlight.desktop'},
     'android': {'/usr/local/bin/luxos-android': 'android/luxos-android'},
+    'android-apps': {'/usr/local/bin/luxos-android-apps': 'waydroid/luxos-android-apps',
+                     # .apk files open with it, so a double click installs one
+                     '/usr/local/share/applications/org.luxos.AndroidInstall.desktop': 'waydroid/org.luxos.AndroidInstall.desktop',
+                     '/usr/local/share/applications/mimeapps.list': 'waydroid/mimeapps.list'},
     'blender': {'/usr/local/bin/blender': 'blender/blender-run',    # on the processor while the model holds the card
                 '/usr/local/share/applications/blender.desktop': 'blender/blender.desktop',
                 '/usr/local/share/icons/hicolor/scalable/apps/blender.svg': PLACE + '/blender/blender/blender.svg',

@@ -1,0 +1,12 @@
+[Unit]
+Description=Android apps' files in "Android files" for %i
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/share/luxos/extras/waydroid/files %i
+ExecStopPost=-/usr/share/luxos/extras/waydroid/files --stop %i
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

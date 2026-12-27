@@ -1,0 +1,53 @@
+#!/bin/sh
+# luxos-android-apps: Android apps on LuxOS (Waydroid).
+#   luxos-android-apps start          start Android; its apps are in the menu once it has started once
+#   luxos-android-apps install X.apk  install an app from a file (a double click on one does this)
+#   luxos-android-apps files          open "Android files" in your home, Android's files (Download, Pictures, Documents...)
+#   luxos-android-apps google-id      the number to register at google.com/android/uncertified, which
+#                                     Google Play wants before it lets you sign in
+#   luxos-android-apps screen         size Android's screen to the pen display's again (or the largest)
+#   luxos-android-apps stop
+set -e
+case "$1" in
+start)
+    waydroid session start >/dev/null 2>&1 &
+    for _ in $(seq 60); do waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING' && break; sleep 1; done
+    waydroid status | grep -q 'Session:.*RUNNING' || { echo "Android didn't start; see: waydroid log" >&2; exit 1; }
+    echo "Android is running. Its apps are in the menu, each in a window of its own." ;;
+install)
+    [ -f "${2:-}" ] || { echo "Which .apk file?" >&2; exit 2; }
+    name="$(basename "$2")"
+    tell() { notify-send -a "Android apps" -i waydroid "$@" 2>/dev/null || true; }
+    tell "Installing $name" "Starting Android first, if it isn't running."
+    if ! "$0" start >/dev/null; then tell "$name was not installed" "Android didn't start."; exit 1; fi
+    if waydroid app install "$2"; then
+        tell "Installed $name" "It is in the menu, and opens in a window of its own."
+        echo "Installed: it is in the menu."
+    else
+        tell "$name was not installed" "Android refused it: it may be for another kind of processor, or broken."
+        exit 1
+    fi ;;
+files)
+    if ! mountpoint -q "$HOME/Android files"; then
+        pkexec systemctl enable --now "luxos-android-files@$(id -un)"
+        for _ in $(seq 10); do mountpoint -q "$HOME/Android files" && break; sleep 1; done
+    fi
+    mountpoint -q "$HOME/Android files" || { echo "Start Android once first (luxos-android-apps start), then try again." >&2; exit 1; }
+    xdg-open "$HOME/Android files" ;;
+google-id)
+    "$0" start >/dev/null
+    id="$(pkexec waydroid shell -- sh -c "sqlite3 /data/data/com.google.android.gsf/databases/gservices.db \"select value from main where name = 'android_id';\"" 2>/dev/null)"
+    [ -n "$id" ] || { echo "No number yet: open Google Play once, wait a minute, then try again." >&2; exit 1; }
+    echo "$id"
+    echo "Register it at https://www.google.com/android/uncertified (signed in to the same Google account),"
+    echo "wait a few minutes, then run: luxos-android-apps stop, and open Google Play again." ;;
+screen)
+    # The pen display's screen, turned as it is, when Pen tablet has one; else build picks.
+    # shellcheck disable=SC2046
+    pkexec /usr/share/luxos/extras/waydroid/build --screen $(luxos-pen size 2>/dev/null)
+    echo "Done. Start an Android app again." ;;
+stop)
+    waydroid session stop ;;
+*)
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
