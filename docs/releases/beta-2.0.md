@@ -10,7 +10,7 @@ from LuxOS's own feed. **A beta:** expect rough edges.
 | [luxos-beta-2.0-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.0/luxos-beta-2.0-amd64-nvidia.iso) | 4.8 GiB |
 | [luxos-beta-2.0-amd64-nvidia.iso.sha256](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.0/luxos-beta-2.0-amd64-nvidia.iso.sha256) | checksum |
 
-SHA-256: (filled in by `build-tools/release.sh prepare beta-2.0`)
+SHA-256: `dba2021289290fa1bce311d8b9aca19edfd11653578c56f346e4469efd428c98`
 
 **Already on Beta 1?** Update as usual (the Store, or `sudo apt update && sudo apt full-upgrade`):
 every LuxOS package comes from LuxOS's feed. `apt-get upgrade` alone holds back the looks, which need
