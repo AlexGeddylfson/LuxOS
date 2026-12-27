@@ -313,6 +313,14 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 - Crane: "always" that lasts, and undoable (CraneTUI, Crane-Desktop, Crane's web page);
   blender_api (luxos-mcp 2.3.1).
 
+### Done on 26 December
+
+- Crane's computer control: accessibility elements on Linux, macOS and Windows, a permissions page,
+  the stop key, and each chat only on its own computer (Crane 4a0257b, 6f13c4a; luxos-crane 1.2).
+- The prompt cache sized from the computer's memory (ollama +luxos12, CACHE_RAM=auto).
+- Pen tablets (luxos-pen) and Android apps (Waydroid) in Extras 1.11, tested with the XPPen Artist
+  12 3rd and Prisma3D on the first real computer.
+
 ### Still open
 
 - Rebuild the ISO with all of it, check-iso.sh, then release.sh prepare beta-2.0.
@@ -321,3 +329,4 @@ Beta 1's packages went onto the feed with Beta 1's release (Part 3, item 1).
 - Register a runner for the Actions build (your PC or .88).
 - Crane: the systemctl rule in its instructions; hub.conf on .88.
 - Gaming mode that keeps the AI (docs/multi-gpu-ideas.md).
+- Android apps: does pen pressure reach Prisma3D; the Android files folder on a fresh install.
