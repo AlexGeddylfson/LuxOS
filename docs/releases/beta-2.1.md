@@ -9,7 +9,7 @@ Poly on the desktop, parental controls, and Crane for every account on a PC. **A
 | [luxos-beta-2.1-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.1/luxos-beta-2.1-amd64-nvidia.iso) | 4.2 GiB |
 | [luxos-beta-2.1-amd64-nvidia.iso.sha256](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.1/luxos-beta-2.1-amd64-nvidia.iso.sha256) | checksum |
 
-SHA-256: (filled in by `build-tools/release.sh prepare beta-2.1`)
+SHA-256: `77b032dc8741a6dcdfd202094c171581c1508ba3798b42b419d4a86ff164a06f`
 
 **Already on Beta 2?** Update as usual (the Store, or `sudo apt update && sudo apt full-upgrade`).
 Poly and Parental controls are in Extras.
