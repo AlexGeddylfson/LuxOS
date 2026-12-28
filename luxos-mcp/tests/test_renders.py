@@ -66,7 +66,7 @@ class Before(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.place)
         self.file = os.path.join(self.place, 'scene.blend')
         open(self.file, 'w').close()
-        for name, value in {'_blender': lambda: '/bin/true', 'mode': lambda: 'ai', 'model_busy': lambda: 0,
+        for name, value in {'_blender': lambda: '/bin/true', 'mode': lambda: 'ai', 'reserved': lambda: False, 'models_run': lambda: True, 'model_busy': lambda: 0,
                             'unit_state': lambda name, user=True: 'inactive', 'start': mock.Mock(side_effect=AssertionError('started'))}.items():
             patch = mock.patch.object(renders, name, value)
             patch.start()
@@ -95,8 +95,8 @@ class Before(unittest.TestCase):
         self.assertEqual(renders.frame_arguments('1-120'), ['-s', '1', '-e', '120', '-a'])
 
     def test_gaming_mode(self):
-        with mock.patch.object(renders, 'mode', lambda: 'gaming'):
-            self.refused('gaming mode')
+        with mock.patch.object(renders, 'mode', lambda: 'gaming'), mock.patch.object(renders, 'reserved', lambda: True):
+            self.refused('kept for games in gaming mode')
 
     def test_a_busy_model_is_not_cut_off(self):
         with mock.patch.object(renders, 'model_busy', lambda: 2):
@@ -125,7 +125,7 @@ class Before(unittest.TestCase):
             with self.assertRaises(ToolError) as caught, mock.patch.object(renders, 'PREVIEWS', self.place):
                 renders.look_on_gpu(**dict({'file': self.file}, **arguments))
             self.assertIn(says, str(caught.exception))
-        with mock.patch.object(renders, 'mode', lambda: 'gaming'), mock.patch.object(renders, 'PREVIEWS', self.place), \
+        with mock.patch.object(renders, 'mode', lambda: 'gaming'), mock.patch.object(renders, 'reserved', lambda: True), mock.patch.object(renders, 'PREVIEWS', self.place), \
                 self.assertRaises(ToolError):
             renders.look_on_gpu(self.file)
 
@@ -155,7 +155,7 @@ class Endings(unittest.TestCase):
         for name, value in {'UNIT': unit, 'LEND_SYSTEMCTL': [os.path.join(self.place, 'fakelend')], 'LEND_IS_USER': True,
                             'STEP': os.path.join(self.place, 'step'), 'MINUTE': 's', 'GRACE': 0,
                             'LENT': os.path.join(self.place, 'lent'),
-                            '_blender': lambda: os.path.join(self.place, 'blender'), 'mode': lambda: 'ai',
+                            '_blender': lambda: os.path.join(self.place, 'blender'), 'mode': lambda: 'ai', 'reserved': lambda: False, 'models_run': lambda: True,
                             'model_busy': lambda: 0, 'model_answers': lambda: True}.items():
             patch = mock.patch.object(renders, name, value)
             patch.start()

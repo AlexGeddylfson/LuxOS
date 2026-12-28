@@ -195,66 +195,177 @@ def active(name):
     return run(['systemctl', 'is-active', '--', name], check=False).strip() in ('active', 'activating', 'reloading')
 
 
-OFF = ('gaming', 'general')   # the modes without the AI models: playing, and the desktop with nothing loaded
+MODES_FILE = '/etc/luxos/modes.json'
+POWERS = ('battery', 'balanced', 'performance')
+MODEL_CONFIG = '/etc/luxos/model.conf'
+
+
+def defined():
+    """luxos_mcp.modes, and the modes as /etc/luxos/modes.json writes them down (the defaults without it)."""
+    from luxos_mcp import modes
+    return modes, modes.load(read(MODES_FILE))
+
+
+def models_run(now):
+    """Whether the state says the AI models run; from before modes were written down, by the name."""
+    return now['models'] if 'models' in now else now.get('mode', 'ai') not in ('gaming', 'general')
+
+
+def reserved(now):
+    """Whether the graphics card is kept for games."""
+    return now['reserved'] if 'reserved' in now else now.get('mode') == 'gaming'
+
+
+def card_limit(watts):
+    """Each NVIDIA card's power limit: watts (within what the card allows), or its own default for None."""
+    try:
+        out = run(['nvidia-smi', '--query-gpu=index,power.default_limit,power.min_limit,power.max_limit',
+                   '--format=csv,noheader,nounits'], check=False, timeout=20)
+        for line in out.splitlines():
+            parts = [part.strip() for part in line.split(',')]
+            if len(parts) != 4 or not parts[0].isdigit():
+                continue
+            try:
+                default, low, high = (float(part) for part in parts[1:])
+            except ValueError:       # [N/A]: this card has no limit to set
+                continue
+            want = default if watts is None else max(low, min(high, float(watts)))
+            run(['nvidia-smi', '-i', parts[0], '-pl', '{:.0f}'.format(want)], check=False, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def model_settings():
+    found = {}
+    for line in (read(MODEL_CONFIG) or '').splitlines():
+        key, sep, value = line.partition('=')
+        if sep:
+            found[key.strip()] = value.strip().strip('"')
+    return found.get('NAME') or None, found.get('CARD') or 'all'
 
 
 def mode(wanted, by='manual'):
-    """ai: the models run. general: they don't, nothing else changes (the card is free for other
-    programs). gaming: they don't, and the computer runs at full power. A game that starts in general
-    mode goes back to general mode when it ends."""
-    if wanted not in ('ai', *OFF) or by not in ('manual', 'auto'):
-        stop('The modes are ai, general and gaming.')
+    """Switches to a mode, doing exactly what it is written down to do (luxos_mcp/modes.py). by 'auto' is a
+    game starting ("game": the mode games switch to) or ending ("ai" or "back": the mode before it, unless
+    a mode was chosen by hand meanwhile)."""
+    if by not in ('manual', 'auto') or not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', str(wanted)):
+        stop('That is not a mode.')
+    modes, data = defined()
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + '.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = json.loads(read(STATE) or '{"mode": "ai"}')
-        if by == 'auto' and wanted == 'ai':
+        back = by == 'auto' and wanted in ('ai', 'back')
+        if back:
             if now.get('by') == 'manual':
                 return dict(now, note='Left as it is: {} mode was chosen by hand.'.format(now['mode']))
             wanted = now.get('back', 'ai')
-        if now['mode'] == wanted:
+        elif by == 'auto' and wanted in ('game', 'gaming'):
+            wanted = data['for_games']
+        target = modes.find(data, wanted)
+        if target is None:
+            if back:
+                target = modes.find(data, 'ai')       # the mode before was removed meanwhile
+            else:
+                stop('There is no mode "{}". The modes are {}.'.format(wanted, ', '.join(m['id'] for m in data['modes'])))
+        if now['mode'] == target['id']:
             # Choosing by hand what was automatic makes it stay.
             if by == 'manual' and now.get('by') == 'auto':
                 now['by'] = by
+                now.pop('back', None)
                 put(STATE, json.dumps(now))
             return now
-        if wanted in OFF and now['mode'] in OFF:
-            # From one to the other: the models are stopped already, and stay on the list to bring back.
-            new = {'mode': wanted, 'by': by, 'stopped': now.get('stopped', []), 'profile': now.get('profile')}
-            if wanted == 'gaming' and by == 'auto':
-                new['back'] = now['mode']
-            put(STATE, json.dumps(new))
-            if wanted == 'gaming':
-                profile('performance')
-            elif now.get('profile') in ('battery', 'balanced', 'performance'):
-                profile(now['profile'])
-            return new
-        if wanted in OFF:
-            stopped = [name for name in units() if active(name)]
-            if wanted == 'gaming' and os.path.exists(LENT) and not active(holder()):
-                # Lent to something that ended without giving it back: it comes back after the game.
-                if returns():
-                    stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
-                os.remove(LENT)
-            # Lent to something still running (a render): that gives it back, and if the game
-            # still runs then, it goes on the list that "ai" brings back. In general mode the card
-            # stays lent: the render goes on.
-            new = {'mode': wanted, 'by': by, 'stopped': stopped, 'profile': profile()}
-            # First, so that they can be brought back if this is interrupted.
-            put(STATE, json.dumps(new))
-            if stopped:
-                run(['systemctl', 'stop', '--', *stopped])
-            if wanted == 'gaming':
-                profile('performance')
-            return new
-        if now.get('profile') in ('battery', 'balanced', 'performance'):
-            profile(now['profile'])
-        if now.get('stopped'):
-            run(['systemctl', 'start', '--no-block', '--', *now['stopped']])
-        new = {'mode': 'ai', 'by': by, 'started': now.get('stopped', [])}
-        put(STATE, json.dumps(new))
-        return new
+        if back:
+            by = now.get('back_by', 'manual')
+        extra = {'back': now['mode'], 'back_by': now.get('by', 'manual')} if by == 'auto' and not back else {}
+        return enter(now, target, by, extra)
 
+
+def enter(now, target, by, extra=None):
+    """From how it is (now, the state) to the target mode: only the difference, and undoing only what a
+    mode did (services it stopped or started, the power profile and limit it changed)."""
+    off = target['models'] == 'stop'
+    new = dict(extra or {}, mode=target['id'], by=by, models=not off, reserved=target['for_games'])
+    held, began = now.get('held', []), now.get('began', [])
+    again = [unit for unit in held if unit not in target['stop']]
+    halt = [unit for unit in began if unit not in target['start']]
+    new['held'] = [unit for unit in held if unit in target['stop']] + \
+        [unit for unit in target['stop'] if unit not in held and active(unit)]
+    new['began'] = [unit for unit in began if unit in target['start']] + \
+        [unit for unit in target['start'] if unit not in began and not active(unit)]
+    if halt:
+        run(['systemctl', 'stop', '--', *halt], check=False)
+    if again:
+        run(['systemctl', 'start', '--no-block', '--', *again], check=False)
+    fresh_held = [unit for unit in new['held'] if unit not in held]
+    if fresh_held:
+        run(['systemctl', 'stop', '--', *fresh_held], check=False)
+    fresh_began = [unit for unit in new['began'] if unit not in began]
+    if fresh_began:
+        run(['systemctl', 'start', '--no-block', '--', *fresh_began], check=False)
+    # The power profile: the person's own (kept in 'profile' while a mode has another) comes back.
+    before = now.get('profile') if now.get('profile') in POWERS else None
+    if target['power'] == 'keep':
+        if before:
+            profile(before)
+        new['profile'] = None
+    else:
+        new['profile'] = before or profile()
+        profile(target['power'])
+    if target.get('gpu_limit'):
+        card_limit(target['gpu_limit'])
+        new['limit'] = target['gpu_limit']
+    elif now.get('limit'):
+        card_limit(None)
+    stopped = now.get('stopped', [])
+    if off:
+        if models_run(now):
+            stopped = list(dict.fromkeys(stopped + [name for name in units() if active(name)]))
+        if target['for_games'] and os.path.exists(LENT) and not active(holder()):
+            # Lent to something that ended without giving it back: it comes back after the game.
+            if returns():
+                stopped = list(dict.fromkeys(stopped + ['luxos-model.service']))
+            os.remove(LENT)
+        # Lent to something still running (a render): that gives it back, and if this mode still holds
+        # then, it goes on the list that a mode with the models brings back. In a mode that doesn't keep
+        # the card for games it stays lent: the render goes on.
+        new['stopped'] = stopped
+        put(STATE, json.dumps(new))       # first, so that they can be brought back if this is interrupted
+        fresh = [name for name in stopped if name not in now.get('stopped', []) and active(name)]
+        if fresh:
+            run(['systemctl', 'stop', '--', *fresh])
+        return new
+    new['started'] = stopped
+    put(STATE, json.dumps(new))
+    name, card = model_settings()
+    wanted_name = target.get('model') or name
+    wanted_card = target.get('card') or card
+    if wanted_name and (wanted_name != name or wanted_card != card):
+        new['model'] = model(wanted_name, wanted_card if wanted_card != card else '')['model']
+    if stopped:
+        run(['systemctl', 'start', '--no-block', '--', *stopped])
+    return new
+
+
+def modes_save():
+    """Writes /etc/luxos/modes.json (the JSON on input, checked), kept in the history so it can be undone,
+    and does what the mode now says if it is the one in use."""
+    modes, _ = defined()
+    try:
+        data = modes.validate(json.loads(sys.stdin.read(LIMIT)), ai_units=units())
+    except ValueError as problem:
+        stop(str(problem))
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + '.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = json.loads(read(STATE) or '{"mode": "ai"}')
+        current = modes.find(data, now['mode'])
+        if current is None:
+            stop('{} is the mode now: switch to another before removing it.'.format(now['mode']))
+        changed = change(MODES_FILE, modes.dumps(data), 'Modes')
+        keep = {key: now[key] for key in ('back', 'back_by') if key in now}
+        after = enter(now, current, now.get('by', 'manual'), keep)
+    return {'saved': [mode['id'] for mode in data['modes']], 'now': after['mode'], 'undo': changed['id']}
 
 
 def model(name, card=''):
@@ -302,8 +413,8 @@ def lend(what, owner='luxos-lend.service'):
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = json.loads(read(STATE) or '{"mode": "ai"}')
         if what == 'take':
-            if now['mode'] == 'gaming':
-                stop('The graphics card is in gaming mode.')
+            if reserved(now):
+                stop('The graphics card is kept for games in {} mode.'.format(now['mode']))
             if os.path.exists(LENT) and holder() != owner and active(holder()):
                 stop('The graphics card is lent already, to {}.'.format(holder()))
             # Lent even if the model isn't loaded, so that nothing loads it meanwhile. A file left by one
@@ -318,7 +429,7 @@ def lend(what, owner='luxos-lend.service'):
                 os.remove(LENT)
                 if not back:
                     pass
-                elif now['mode'] in OFF:
+                elif not models_run(now):
                     if 'luxos-model.service' not in now.get('stopped', []):
                         now['stopped'] = now.get('stopped', []) + ['luxos-model.service']
                         put(STATE, json.dumps(now))
@@ -337,6 +448,7 @@ ACTIONS = {
     'config-write': config_write,
     'config-restore': config_restore,
     'mode': mode,
+    'modes-save': modes_save,
     'model': model,
     'lend': lend,
 }

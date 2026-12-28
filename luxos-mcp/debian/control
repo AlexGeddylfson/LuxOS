@@ -13,7 +13,7 @@ Homepage: https://git.obsrh.life/stephen/LuxOS
 Package: luxos-mcp
 Architecture: all
 Depends: ${python3:Depends}, ${misc:Depends}, pkexec, libnotify-bin, python3-pil
-Recommends: ollama, flatpak, cosmic-screenshot, libgtk-3-bin
+Recommends: ollama, flatpak, cosmic-screenshot, libgtk-3-bin, python3-gi, gir1.2-gtk-3.0
 Description: lets AI agents manage and customize LuxOS
  luxos-mcp is a Model Context Protocol (MCP) server with which AI agents on
  this computer can look after it: programs, services, logs, settings and the

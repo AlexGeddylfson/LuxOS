@@ -73,14 +73,94 @@ def model_status():
     return result
 
 
-@tool('Switches the graphics card between games and AI. "gaming" unloads the AI models, freeing their '
-      'graphics memory, and raises performance; "general" unloads them and changes nothing else; "ai" brings '
-      'the models back. If you are an agent that runs on the main model, "gaming" and "general" stop you too: '
-      'tell the person that first. They get you back with "luxos-mode ai", or when the game ends if it was '
-      'started from AI mode.',
-      {'mode': {'type': 'string', 'enum': ['gaming', 'general', 'ai']}}, ['mode'], changes=True)
+def reserved():
+    """Whether the mode now keeps the graphics card for games (Gaming, unless the person changed it)."""
+    try:
+        with open(STATE) as file:
+            now = json.load(file)
+        return now['reserved'] if 'reserved' in now else now.get('mode') == 'gaming'
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def models_run():
+    """Whether the mode now runs the AI models."""
+    try:
+        with open(STATE) as file:
+            now = json.load(file)
+        return now['models'] if 'models' in now else now.get('mode', 'ai') not in ('gaming', 'general')
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
+@tool('The computer\'s modes (AI, General, Gaming and the person\'s own), exactly what each one does, which is on now, '
+      'and which one starting a game switches to.')
+def list_modes():
+    from . import modes
+    data = modes.read()
+    return {'now': mode(), 'games_switch_to': data['for_games'],
+            'modes': [dict(entry, does=modes.describe(entry, data)) for entry in data['modes']]}
+
+
+@tool('Switches to one of the computer\'s modes, by its id (list_modes: ai, general, gaming, or the person\'s own). '
+      'A mode that unloads the AI models stops you too if you run on the main model: tell the person first. '
+      'They get you back with "luxos-mode ai", or when the game ends if a game switched it.',
+      {'mode': {'type': 'string', 'description': 'The mode\'s id.'}}, ['mode'], changes=True)
 def set_mode(mode):
+    from . import modes
+    if not modes.find(modes.read(), str(mode)):
+        raise ToolError('There is no mode "{}". The modes: {}.'.format(mode, ', '.join(m['id'] for m in modes.read()['modes'])))
     return json.loads(as_root('mode', mode, timeout=180))
+
+
+@tool('Makes a new mode or changes one, writing down exactly what it does. Give only what should differ: the rest '
+      'stays as it was (a new mode starts from General). The person is asked for their password. If it is the mode '
+      'in use, it takes effect at once.',
+      {'id': {'type': 'string', 'description': 'Lowercase letters, digits and dashes, such as "streaming".'},
+       'name': {'type': 'string'}, 'about': {'type': 'string', 'description': 'What it is for, in a sentence.'},
+       'models': {'type': 'string', 'enum': ['run', 'stop'], 'description': 'Whether the AI models run in it.'},
+       'model': {'type': 'string', 'description': 'With models "run": the main model to load. Empty: whichever is set.'},
+       'card': {'type': 'string', 'description': 'With models "run": the card(s) it loads on: "0", "0,1", "all".'},
+       'power': {'type': 'string', 'enum': ['keep', 'battery', 'balanced', 'performance']},
+       'gpu_limit': {'type': 'integer', 'description': 'Watts each NVIDIA card may draw; 0 for the card\'s own.'},
+       'for_games': {'type': 'boolean', 'description': 'Keep the graphics card for games (only with models "stop").'},
+       'stop': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Other system services to stop in it.'},
+       'start': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Other system services to start in it.'},
+       'games_switch_here': {'type': 'boolean', 'description': 'Make starting a game switch to this mode.'}},
+      ['id'], changes=True)
+def save_mode(id, games_switch_here=None, **changes):
+    from . import modes
+    data = modes.read()
+    entry = modes.find(data, id)
+    if entry is None:
+        entry = dict(modes.find(data, 'general'), id=id, name=id.replace('-', ' ').capitalize(), about='')
+        data['modes'].append(entry)
+    entry.update({key: value for key, value in changes.items() if value is not None})
+    if games_switch_here:
+        data['for_games'] = id
+    elif games_switch_here is False and data['for_games'] == id:
+        data['for_games'] = 'gaming'
+    try:
+        data = modes.validate(data)
+    except modes.Invalid as problem:
+        raise ToolError(str(problem))
+    result = json.loads(as_root('modes-save', stdin=json.dumps(data), timeout=300))
+    return dict(result, mode=modes.find(data, id), does=modes.describe(modes.find(data, id), data))
+
+
+@tool('Removes one of the person\'s own modes (not AI, General or Gaming). The person is asked for their password.',
+      {'id': {'type': 'string'}}, ['id'], changes=True)
+def remove_mode(id):
+    from . import modes
+    data = modes.read()
+    if id in modes.BUILT_IN:
+        raise ToolError('AI, General and Gaming can be changed but not removed.')
+    if not modes.find(data, id):
+        raise ToolError('There is no mode "{}".'.format(id))
+    if data['for_games'] == id:
+        data['for_games'] = 'gaming'
+    data['modes'] = [entry for entry in data['modes'] if entry['id'] != id]
+    return json.loads(as_root('modes-save', stdin=json.dumps(data), timeout=300))
 
 
 @tool('Downloads a model with Ollama. Models are often many gigabytes.',

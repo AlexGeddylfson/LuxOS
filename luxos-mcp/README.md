@@ -23,7 +23,7 @@ connects from its server, so there this works if the server is on this computer.
 | Programs | `search_packages` `package_info` `installed_packages` `preview_packages` `install_packages` `remove_packages` `update_system` |
 | Desktop | `desktop_settings` `set_desktop_setting` `reset_desktop_setting` `set_dark_mode` `list_looks` `set_look` `set_wallpaper` `dock_apps` `list_apps` `open_app` `take_screenshot` |
 | System | `control_service` `read_config` `write_config` |
-| AI and games | `model_status` `set_mode` `download_model` `unload_model` |
+| AI and games | `model_status` `list_modes` `set_mode` `save_mode` `remove_mode` `download_model` `unload_model` |
 | Back | `list_changes` `undo_change` |
 
 ## What agents may do

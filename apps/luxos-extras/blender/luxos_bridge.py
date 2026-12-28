@@ -25,7 +25,8 @@ def model_on_gpu():
         return False
     try:
         with open(MODE) as file:
-            return json.load(file).get('mode') != 'gaming'
+            now = json.load(file)
+        return now['models'] if 'models' in now else now.get('mode') != 'gaming'
     except (OSError, ValueError, AttributeError):
         return os.path.exists(MODEL_CONF)
 

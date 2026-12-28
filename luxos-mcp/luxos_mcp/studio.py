@@ -93,8 +93,8 @@ def start(asked):
                          'song': 'ACE Music is not on this computer.'}[kind])
     if not prompt:
         raise ToolError('Describe it.')
-    if pictures.mode() == 'gaming':
-        raise ToolError('The computer is in gaming mode, so its graphics card is busy with games.')
+    if pictures.reserved():
+        raise ToolError('The computer is in {} mode, which keeps its graphics card for games.'.format(pictures.mode()))
     if len(polys()) >= WAITING_MOST:
         raise ToolError('{} things are already waiting to be made. Wait for them.'.format(WAITING_MOST))
     fields = {'prompt': prompt[:2000]}
@@ -196,7 +196,7 @@ class Door(BaseHTTPRequestHandler):
             return self.send(200, workflow_list())
         if path == '/api/info':
             return self.send(200, {'name': socket.gethostname(), 'can': can(), 'busy': bool(pictures.live_jobs()),
-                                   'gaming': pictures.mode() == 'gaming'})
+                                   'gaming': pictures.reserved()})
         found = re.match(r'^/api/jobs/([0-9a-f]{12})(/file)?$', path)
         told = self.job(found.group(1)) if found else None
         if not told:

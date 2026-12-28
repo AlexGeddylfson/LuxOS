@@ -1,3 +1,3 @@
 """`luxos_mcp`: lets AI agents look after and customize a LuxOS computer."""
 
-__version__ = '2.5.0'
+__version__ = '2.6.0'

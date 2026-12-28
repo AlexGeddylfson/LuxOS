@@ -108,7 +108,7 @@ def share(part, whole):
 
 
 def mode(data):
-    return {'gaming': 'Gaming', 'general': 'General'}.get(data.get('mode'), 'AI')
+    return data.get('mode_name') or {'gaming': 'Gaming', 'general': 'General'}.get(data.get('mode'), 'AI')
 
 
 def model(data, most=22):
@@ -116,7 +116,8 @@ def model(data, most=22):
     Qwen3.8-27B-Uncensored-OrcaRouter, and with too little room Qwen3.8-27B-OrcaRouter."""
     name = data.get('model')
     if not name:
-        return 'Unloaded' if data.get('mode') in ('gaming', 'general') else 'None loaded'
+        off = data['models'] is False if 'models' in data else data.get('mode') in ('gaming', 'general')
+        return 'Unloaded' if off else 'None loaded'
     name, _, tag = str(name).rsplit('/', 1)[-1].partition(':')
     quant = r'(i?q\d\w*|[bf]f?16|f32)'
     name = re.sub(r'([-_.](gguf|' + quant + r'))+$', '', name, flags=re.I)

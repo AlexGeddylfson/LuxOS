@@ -1,3 +1,11 @@
+luxos-looks (1.10) noble; urgency=medium
+
+  * The mode menu lists the modes as they are written down, with what each is
+    for, and opens Modes to change them; presets (saved from how it was) became
+    modes of their own
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:24:23 -0500
+
 luxos-looks (1.9) noble; urgency=medium
 
   * GTK apps (Extras, Disks...) are dark like the desktop: COSMIC's session

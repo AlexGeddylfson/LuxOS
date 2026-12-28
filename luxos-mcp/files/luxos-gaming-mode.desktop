@@ -2,18 +2,22 @@
 Type=Application
 Name=Gaming Mode
 GenericName=Gaming and AI switch
-Comment=Unload the AI models to play, or bring them back
+Comment=Switch between AI mode and the mode for games
 Exec=luxos-mode toggle
 Icon=luxos-gaming-mode
 Terminal=false
 Categories=Game;Settings;
 Keywords=game;ai;model;gpu;vram;
-Actions=gaming;ai;
+Actions=gaming;ai;edit;
 
 [Desktop Action gaming]
-Name=Get ready to play
-Exec=luxos-mode gaming
+Name=Switch to the mode for games
+Exec=luxos-mode game-mode
 
 [Desktop Action ai]
 Name=Bring the AI models back
 Exec=luxos-mode ai
+
+[Desktop Action edit]
+Name=Change what the modes do
+Exec=luxos-modes

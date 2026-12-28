@@ -75,7 +75,7 @@ class Songs(unittest.TestCase):
                    mock.patch.object(pictures, 'ACE', 'http://127.0.0.1:{}'.format(self.server.server_port)),
                    mock.patch.object(pictures, 'ACE_HERE', done),
                    mock.patch.object(pictures, 'LENT', os.path.join(self.home.name, 'lent')),
-                   mock.patch.object(pictures, 'mode', lambda: 'ai'),
+                   mock.patch.object(pictures, 'mode', lambda: 'ai'), mock.patch.object(pictures, 'reserved', lambda: False), mock.patch.object(pictures, 'models_run', lambda: True),
                    mock.patch.object(pictures, 'run', run),
                    mock.patch.object(pictures, 'WATCH_EVERY', 0),
                    mock.patch.object(pictures.time, 'sleep', lambda s: None),

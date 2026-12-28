@@ -35,7 +35,8 @@ def launch(command):
 def gaming():
     try:
         with open(MODE) as file:
-            return json.load(file)['mode'] == 'gaming'
+            now = json.load(file)
+        return now['reserved'] if 'reserved' in now else now['mode'] == 'gaming'   # the card kept for games
     except (OSError, ValueError, LookupError, TypeError):
         return False
 

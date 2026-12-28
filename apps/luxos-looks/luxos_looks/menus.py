@@ -11,6 +11,23 @@ MODES = [('ai', 'AI', 'the models run'),
          ('general', 'General', 'no model, the graphics card free for other programs'),
          ('gaming', 'Gaming', 'no model, full power')]
 NAME = re.compile(r'^[A-Za-z0-9._:/-]{1,200}$')
+MODES_FILE = '/etc/luxos/modes.json'
+
+
+def modes(path=MODES_FILE):
+    """[(id, name, about)] of the computer's modes as /etc/luxos/modes.json writes them down (luxos-mcp's
+    modes.py checks that file; here only what the menu shows is read), and the mode games switch to.
+    Without the file, or with one that can't be read: AI, General and Gaming."""
+    try:
+        with open(path) as file:
+            found = json.load(file)
+        listed = [(str(mode['id']), str(mode.get('name') or mode['id'])[:30], str(mode.get('about') or '')[:80])
+                  for mode in found['modes'] if re.fullmatch(r'[a-z][a-z0-9-]{0,23}', str(mode.get('id', '')))]
+        if listed:
+            return listed, str(found.get('for_games') or 'gaming')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return list(MODES), 'gaming'
 
 
 def presets_file():

@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 
 from . import registry
-from .models import _config, mode
+from .models import _config, mode, models_run, reserved
 from .registry import ToolError, run, tool
 
 UNIT = 'luxos-gpu-render.service'
@@ -308,8 +308,8 @@ def on_the_card(file, frames, max_minutes, before=''):
     if not 1 <= max_minutes <= MOST:
         raise ToolError('max_minutes must be from 1 to {}.'.format(MOST))
     _blender()
-    if mode() == 'gaming':
-        raise ToolError('The graphics card is in gaming mode, so it is not free. Render on the processor '
+    if reserved():
+        raise ToolError('The graphics card is kept for games in {} mode, so it is not free. Render on the processor '.format(mode()) +
                         '(blender -b FILE -a), or ask the person to switch back with: luxos-mode ai')
     if not ONE.acquire(blocking=False):
         raise ToolError('A render is running already. Wait for it.')
@@ -333,8 +333,8 @@ def on_the_card(file, frames, max_minutes, before=''):
         STOP.pop(call, None)
         ONE.release()
     ended = outcome()
-    back = {'gaming': 'gaming mode: it comes back after the game',
-            'general': 'general mode: it comes back with AI mode'}.get(mode())
+    back = None if models_run() else ('{} mode: it comes back after the game'.format(mode()) if reserved() else
+                                      '{} mode: it comes back in a mode that runs it'.format(mode()))
     if back is None:
         end = time.monotonic() + MODEL_BACK
         while not model_answers() and time.monotonic() < end:

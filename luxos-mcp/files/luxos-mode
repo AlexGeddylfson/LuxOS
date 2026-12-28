@@ -1,17 +1,21 @@
 #!/usr/bin/python3 -I
-"""luxos-mode: shares the graphics card between AI models and games.
+"""luxos-mode: the computer's modes, such as AI, General and Gaming, and switching between them.
 
   luxos-mode                 which mode it is
-  luxos-mode gaming          unload the AI models and get ready to play
-  luxos-mode general         unload the AI models, and nothing else: the desktop, with the
-                             graphics card free for other programs
-  luxos-mode ai              bring the models back
-  luxos-mode toggle          AI mode, or gaming mode from AI mode
-  luxos-mode auto on|off     whether starting a game switches by itself
+  luxos-mode ID              switch to that mode (ai, general, gaming, or one of your own)
+  luxos-mode list            the modes, and exactly what each one does
+  luxos-mode show [ID]       what one does (the one now, without ID)
+  luxos-mode edit            the window to change them and make your own (also: the app Modes)
+  luxos-mode export          the modes as JSON;  luxos-mode import FILE  saves them from JSON
+  luxos-mode remove ID       removes one of your own modes
+  luxos-mode game-mode       switch to the mode games switch to (Gaming, unless you chose another)
+  luxos-mode toggle          AI mode, or the games' mode from AI mode
+  luxos-mode auto on|off     whether starting a game switches to the games' mode by itself
   luxos-mode watch           what does that (luxos-gamewatch.service runs it)
 
 A mode chosen by hand stays until you choose again. One that a game switched on
-goes when the game does, back to the mode before it.
+goes when the game does, back to the mode before it. Each mode is written down in
+/etc/luxos/modes.json; changing them asks for your password.
 """
 
 import json
@@ -21,6 +25,8 @@ import subprocess
 import sys
 import time
 
+from luxos_mcp import modes as written
+
 STATE = '/run/luxos/mode.json'
 CONFIG = '/etc/luxos/mode.conf'
 HELPER = '/usr/lib/luxos/luxos-helper'
@@ -29,7 +35,18 @@ EVERY = 2         # seconds between looks
 AFTER = 15        # seconds without a game before the models return: games restart themselves
 
 
-NAMES = {'ai': 'AI', 'general': 'General', 'gaming': 'Gaming'}
+
+
+def defined():
+    return written.read(MODES)
+
+
+MODES = written.FILE
+
+
+def name_of(ident, data=None):
+    mode = written.find(data or defined(), ident)
+    return mode['name'] if mode else ident
 
 
 def state():
@@ -78,22 +95,41 @@ def tell(title, text):
         pass
 
 
+def as_root(*words, stdin=None):
+    command = [HELPER, *words]
+    return subprocess.run(command if os.geteuid() == 0 else ['pkexec', *command], capture_output=True, text=True, input=stdin)
+
+
 def switch(mode, by='manual'):
-    before = state()['mode']
-    command = [HELPER, 'mode', mode, by]
-    done = subprocess.run(command if os.geteuid() == 0 else ['pkexec', *command], capture_output=True, text=True)
+    now = state()
+    before, ran = now['mode'], now['models'] if 'models' in now else now['mode'] not in ('gaming', 'general')
+    done = as_root('mode', mode, by)
     if done.returncode:
         tell('Could not switch', done.stderr.strip() or 'The system did not allow it.')
         return 1
     result = json.loads(done.stdout)
+    title = '{} mode'.format(name_of(result['mode']))
     if result['mode'] == before:
-        print('It is in {} mode{}.'.format(before, ', until you switch it back' if result.get('by') == 'manual' else ''))
-    elif result['mode'] == 'general':     # also a game ending that was started from general mode
-        tell('General mode', ('The AI models are unloaded.' if before == 'ai' and result.get('stopped') else 'No AI model is loaded.') + free_memory())
-    elif result['mode'] == 'gaming':
-        tell('Gaming mode', ('The AI models are unloaded.' if result.get('stopped') else 'No AI model was loaded.') + free_memory())
+        print('It is in {}{}.'.format(title, ', until you switch it back' if result.get('by') == 'manual' else ''))
+    elif not result.get('models', True):
+        tell(title, ('The AI models are unloaded.' if ran and result.get('stopped') else 'No AI model is loaded.') + free_memory())
     else:
-        tell('AI mode', 'The models are loading again.' if result.get('started') else 'There were no models to bring back.')
+        tell(title, 'The models are loading again.' if result.get('started') or result.get('model') else
+             'The models run.' if ran else 'There were no models to bring back.')
+    return 0
+
+
+def show(mode, data, out=print):
+    out('{} ({}){}'.format(mode['name'], mode['id'], ': ' + mode['about'] if mode.get('about') else ''))
+    for line in written.describe(mode, data):
+        out('  - ' + line)
+
+
+def save(data):
+    done = as_root('modes-save', stdin=json.dumps(data))
+    if done.returncode:
+        sys.exit(done.stderr.strip() or 'Not saved: the system did not allow it.')
+    print('Saved.')
     return 0
 
 
@@ -165,42 +201,76 @@ class Watcher:
     """Decides when to switch. Only when a game starts or ends, so that a mode
     chosen by hand while it runs is respected."""
 
-    def __init__(self, now, state=state, switch=switch):
-        self.state, self.switch, self.last = state, switch, now
+    def __init__(self, now, state=state, switch=switch, games='gaming'):
+        self.state, self.switch, self.last, self.games = state, switch, now, games
         # Started again in the middle of a game.
-        self.playing = state()['mode'] == 'gaming' and state().get('by') == 'auto'
+        self.playing = state()['mode'] == games and state().get('by') == 'auto'
 
     def look(self, now, game):
         if game:
             self.last = now
             if not self.playing:
                 self.playing = True
-                if self.state()['mode'] != 'gaming':
-                    self.switch('gaming', 'auto')
+                if self.state()['mode'] != self.games:
+                    self.switch(self.games, 'auto')
         elif self.playing and now - self.last > AFTER:
             self.playing = False
-            if self.state()['mode'] == 'gaming' and self.state().get('by') == 'auto':
-                self.switch('ai', 'auto')
+            if self.state()['mode'] == self.games and self.state().get('by') == 'auto':
+                self.switch('ai', 'auto')       # "ai" by a game ending: the mode before it
 
 
 def watch():
-    watcher = Watcher(time.monotonic())
+    watcher = Watcher(time.monotonic(), games=defined()['for_games'])
     while True:
+        watcher.games = defined()['for_games']      # changed in the window meanwhile
         watcher.look(time.monotonic(), game_running(extra_games()))
         time.sleep(EVERY)
 
 
 def main(arguments):
+    data = defined()
     if not arguments:
         now = state()
         auto = subprocess.run(['systemctl', '--user', 'is-active', SERVICE], capture_output=True, text=True).stdout.strip()
-        print('{} mode.{} Games switch it by themselves: {}.'.format(
-            NAMES.get(now['mode'], 'AI'), free_memory(), 'yes' if auto == 'active' else 'no'))
+        print('{} mode.{} Games switch to {} mode by themselves: {}.'.format(
+            name_of(now['mode'], data), free_memory(), name_of(data['for_games'], data), 'yes' if auto == 'active' else 'no'))
         return 0
-    if arguments in (['gaming'], ['general'], ['ai']):
-        return switch(arguments[0])
+    if arguments == ['list']:
+        now = state()['mode']
+        for mode in data['modes']:
+            show(dict(mode, name=mode['name'] + (' [now]' if mode['id'] == now else '')), data)
+        return 0
+    if arguments[0] == 'show' and len(arguments) <= 2:
+        mode = written.find(data, arguments[1] if len(arguments) == 2 else state()['mode'])
+        if not mode:
+            sys.exit('There is no such mode. See: luxos-mode list')
+        show(mode, data)
+        return 0
+    if arguments == ['edit']:
+        os.execvp('luxos-modes', ['luxos-modes'])
+    if arguments == ['export']:
+        print(written.dumps(data), end='')
+        return 0
+    if arguments[0] == 'import' and len(arguments) == 2:
+        try:
+            with (sys.stdin if arguments[1] == '-' else open(arguments[1])) as file:
+                asked = json.load(file)
+            return save(written.validate(asked))
+        except (OSError, ValueError) as problem:
+            sys.exit('Not saved: {}'.format(problem))
+    if arguments[0] == 'remove' and len(arguments) == 2:
+        if arguments[1] in written.BUILT_IN:
+            sys.exit('AI, General and Gaming can be changed but not removed.')
+        if not written.find(data, arguments[1]):
+            sys.exit('There is no such mode. See: luxos-mode list')
+        if data['for_games'] == arguments[1]:
+            data['for_games'] = 'gaming'
+        data['modes'] = [mode for mode in data['modes'] if mode['id'] != arguments[1]]
+        return save(data)
+    if arguments == ['game-mode']:
+        return switch(data['for_games'])
     if arguments == ['toggle']:
-        return switch('gaming' if state()['mode'] == 'ai' else 'ai')
+        return switch(data['for_games'] if state()['mode'] == 'ai' else 'ai')
     if arguments in (['auto', 'on'], ['auto', 'off']):
         # "mask" because it is on for everyone by default.
         steps = [['unmask'], ['start']] if arguments[1] == 'on' else [['mask', '--now']]
@@ -210,6 +280,8 @@ def main(arguments):
         return 0
     if arguments == ['watch']:
         watch()
+    if len(arguments) == 1 and written.find(data, arguments[0]):
+        return switch(arguments[0])
     print(__doc__.strip())
     return 0 if arguments[0] in ('-h', '--help') else 2
 

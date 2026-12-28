@@ -10,7 +10,7 @@ REAL=/var/lib/luxos/extras/blender/blender/blender
 model_on_gpu() {
     [ -e /run/luxos/lent ] && return 1
     if [ -r /run/luxos/mode.json ]; then
-        ! grep -q '"mode": *"gaming"' /run/luxos/mode.json
+        ! grep -qE '"reserved": *true|"models": *false|"mode": *"gaming"' /run/luxos/mode.json || grep -q '"models": *true' /run/luxos/mode.json
     else
         [ -e /etc/luxos/model.conf ]
     fi

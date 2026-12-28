@@ -88,5 +88,19 @@ class Reading(unittest.TestCase):
         self.assertIsNone(menus.model_card(path))
 
 
+class Modes(unittest.TestCase):
+    def test_written_down_modes_and_the_fallback(self):
+        place = tempfile.mkdtemp()
+        path = os.path.join(place, 'modes.json')
+        self.assertEqual(menus.modes(path), (menus.MODES, 'gaming'))
+        with open(path, 'w') as file:
+            file.write('{"for_games": "lan", "modes": [{"id": "ai", "name": "AI"}, {"id": "lan", "name": "LAN party", '
+                       '"about": "Games, quiet fans"}, {"id": "Bad id"}]}')
+        self.assertEqual(menus.modes(path), ([('ai', 'AI', ''), ('lan', 'LAN party', 'Games, quiet fans')], 'lan'))
+        with open(path, 'w') as file:
+            file.write('{broken')
+        self.assertEqual(menus.modes(path)[1], 'gaming')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Modes
+GenericName=Modes of this computer
+Comment=Change exactly what AI, General, Gaming and your own modes do
+Exec=luxos-modes
+Icon=luxos-gaming-mode
+Terminal=false
+Categories=Settings;System;
+Keywords=mode;gaming;ai;general;power;gpu;preset;

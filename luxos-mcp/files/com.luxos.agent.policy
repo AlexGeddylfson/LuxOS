@@ -77,8 +77,8 @@
   </action>
 
   <action id="com.luxos.agent.mode">
-    <description>Switch between gaming and AI</description>
-    <message>Switch the graphics card between gaming and AI: $(command_line)</message>
+    <description>Switch modes</description>
+    <message>Switch to another mode (AI, General, Gaming or your own): $(command_line)</message>
     <defaults>
       <allow_any>yes</allow_any>
       <allow_inactive>yes</allow_inactive>
@@ -86,6 +86,18 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">mode</annotate>
+  </action>
+
+  <action id="com.luxos.agent.modes-save">
+    <description>Change what the modes do</description>
+    <message>Change what this computer's modes (AI, General, Gaming and your own) do</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">modes-save</annotate>
   </action>
 
   <action id="com.luxos.agent.model">

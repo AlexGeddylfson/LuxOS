@@ -1,3 +1,10 @@
+luxos-extras (1.16) noble; urgency=medium
+
+  * Blender knows whether the model holds the card from the mode itself, so
+    modes of the person's own are understood
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:24:23 -0500
+
 luxos-extras (1.15) noble; urgency=medium
 
   * ComfyUI's Settings for Crane lists the saved workflows to choose from,

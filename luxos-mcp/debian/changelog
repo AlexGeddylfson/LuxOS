@@ -1,3 +1,16 @@
+luxos-mcp (2.6) noble; urgency=medium
+
+  * Modes are written down: each one says exactly what it does (the AI models
+    on or off and which model and card, the power profile, an NVIDIA power
+    limit, whether the card is kept for games, other services to stop or
+    start), in /etc/luxos/modes.json. Switching does only the difference and
+    undoes only what a mode did. AI, General and Gaming can be changed; others
+    can be made. The app Modes (luxos-modes), luxos-mode list/show/import/
+    export/remove, and Crane's list_modes, save_mode and remove_mode change
+    them; saving asks for the password. Games switch to the mode chosen for them
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:24:23 -0500
+
 luxos-mcp (2.5) noble; urgency=medium
 
   * Workflows as ComfyUI saves them can be used, not only Export (API) ones:

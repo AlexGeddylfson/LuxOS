@@ -70,7 +70,7 @@ class Workflows(unittest.TestCase):
                                        False)['filename'], 'b.png')
 
     def test_no_video_without_a_chosen_workflow(self):
-        with mock.patch.object(pictures, 'HERE', self.home.name), mock.patch.object(pictures, 'mode', lambda: 'ai'), self.assertRaisesRegex(ToolError, 'No workflow is chosen for videos'):
+        with mock.patch.object(pictures, 'HERE', self.home.name), mock.patch.object(pictures, 'mode', lambda: 'ai'), mock.patch.object(pictures, 'reserved', lambda: False), mock.patch.object(pictures, 'models_run', lambda: True), self.assertRaisesRegex(ToolError, 'No workflow is chosen for videos'):
             pictures.generate_video('a fox')
 
     def test_only_crane_gets_them(self):
@@ -259,7 +259,7 @@ class Jobs(unittest.TestCase):
         self.systemctl = []
         patches = [mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': self.home.name, 'XDG_STATE_HOME': self.home.name}),
                    mock.patch.object(pictures, 'HERE', self.home.name),
-                   mock.patch.object(pictures, 'mode', lambda: 'ai'),
+                   mock.patch.object(pictures, 'mode', lambda: 'ai'), mock.patch.object(pictures, 'reserved', lambda: False), mock.patch.object(pictures, 'models_run', lambda: True),
                    mock.patch.object(pictures, 'run', run),
                    mock.patch.object(pictures, 'user_dir', lambda place, usual: os.path.join(self.home.name, place)),
                    mock.patch.object(pictures.subprocess, 'run', lambda words, **k: self.systemctl.append(words) or mock.Mock(returncode=0, stdout='')),

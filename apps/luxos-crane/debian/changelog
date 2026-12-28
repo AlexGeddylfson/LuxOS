@@ -1,3 +1,10 @@
+luxos-crane (1.4) noble; urgency=medium
+
+  * The bar knows the graphics card is kept for games from the mode itself,
+    not only from the name Gaming
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:24:23 -0500
+
 luxos-crane (1.3) noble; urgency=medium
 
   * Super+P opens Poly's panel (luxos-poly), when it is installed.

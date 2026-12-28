@@ -135,7 +135,7 @@ class Protocol(unittest.TestCase):
         self.assertTrue(got[4]['result']['isError'])
         self.assertEqual(got[5]['error']['code'], -32601)
         self.assertEqual(got[6]['result'], {})
-        self.assertIn('must be one of', got[7]['result']['content'][0]['text'])
+        self.assertIn('There is no mode', got[7]['result']['content'][0]['text'])
         self.assertEqual(got[None]['error']['code'], -32700)
         for spec in got[2]['result']['tools']:
             self.assertTrue(set(spec['inputSchema']['required']) <= set(spec['inputSchema']['properties']), spec['name'])
@@ -258,6 +258,8 @@ class Helper(unittest.TestCase):
         self.helper.HISTORY = place.name + '/history'
         self.helper.STATE = place.name + '/run/mode.json'
         self.helper.MODE_CONFIG = place.name + '/mode.conf'
+        self.helper.MODES_FILE = place.name + '/modes.json'           # not the computer's own
+        self.helper.MODEL_CONFIG = place.name + '/model.conf'
         error = mock.patch('sys.stderr', new_callable=io.StringIO)
         error.start()
         self.addCleanup(error.stop)

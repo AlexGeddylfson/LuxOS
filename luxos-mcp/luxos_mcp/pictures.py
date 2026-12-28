@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 
 from . import comfy_graph, registry
-from .models import OLLAMA, _config, fetch, mode
+from .models import OLLAMA, _config, fetch, mode, models_run, reserved
 from .registry import ToolError, run, tool
 
 COMFY = 'http://127.0.0.1:8188'
@@ -507,8 +507,8 @@ def paint(prompt, avoid, shape, stop, video=False, room=None, longest=LONGEST):
 def generate_image(prompt, avoid='', shape='square'):
     if not os.path.exists(HERE):
         raise ToolError('ComfyUI is not on this computer. The person can get it in the app Extras.')
-    if mode() == 'gaming':
-        raise ToolError('The graphics card is in gaming mode. Tell the person; they can switch back with: luxos-mode ai')
+    if reserved():
+        raise ToolError('The graphics card is kept for games in {} mode. Tell the person; they can switch back with: luxos-mode ai'.format(mode()))
     lent_already()
     if not prompt.strip():
         raise ToolError('Describe the picture.')
@@ -707,8 +707,8 @@ def generate_video(prompt, avoid=''):
     if not chosen('videos'):
         raise ToolError('No workflow is chosen for videos. The person chooses one of their saved workflows in ComfyUI\'s '
                         'Settings for Crane (right-click ComfyUI in the dock or app list).')
-    if mode() == 'gaming':
-        raise ToolError('The graphics card is in gaming mode. Tell the person; they can switch back with: luxos-mode ai')
+    if reserved():
+        raise ToolError('The graphics card is kept for games in {} mode. Tell the person; they can switch back with: luxos-mode ai'.format(mode()))
     lent_already()
     if not prompt.strip():
         raise ToolError('Describe the video.')
@@ -733,8 +733,8 @@ def generate_video(prompt, avoid=''):
 def generate_song(prompt, lyrics='', seconds=None):
     if not os.path.exists(ACE_HERE):
         raise ToolError('ACE Music is not on this computer. The person can get it in the app Extras.')
-    if mode() == 'gaming':
-        raise ToolError('The graphics card is in gaming mode. Tell the person; they can switch back with: luxos-mode ai')
+    if reserved():
+        raise ToolError('The graphics card is kept for games in {} mode. Tell the person; they can switch back with: luxos-mode ai'.format(mode()))
     if not prompt.strip():
         raise ToolError('Describe the song.')
     if seconds is not None and not 10 <= int(seconds) <= 600:
@@ -802,7 +802,7 @@ def job_room():
             if subprocess.run(LEND_SYSTEMCTL + ['stop', JOB_LEND], capture_output=True, timeout=120).returncode == 0:
                 break
             time.sleep(5)
-        if mode() == 'ai':
+        if models_run():
             port, end = _config().get('PORT', '1234'), time.monotonic() + 240
             while not answers('http://127.0.0.1:{}/health'.format(port)) and time.monotonic() < end:
                 time.sleep(1)

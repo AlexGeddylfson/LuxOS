@@ -37,7 +37,7 @@ class Studio(unittest.TestCase):
         patches = [mock.patch.dict(os.environ, {'XDG_STATE_HOME': self.home.name, 'XDG_CONFIG_HOME': self.home.name}),
                    mock.patch.object(pictures, 'HERE', here), mock.patch.object(pictures, 'ACE_HERE', here),
                    mock.patch.object(pictures, 'chosen', lambda kind='pictures': '/w.json' if kind == 'videos' else None),
-                   mock.patch.object(pictures, 'mode', lambda: 'ai'),
+                   mock.patch.object(pictures, 'mode', lambda: 'ai'), mock.patch.object(pictures, 'reserved', lambda: False),
                    mock.patch.object(pictures, 'run', run),
                    mock.patch.object(studio.Door, 'log_message', lambda *a: None),
                    mock.patch.object(studio.subprocess, 'run', lambda words, **k: self.units.update({words[-1]: 'inactive'}))]
@@ -103,7 +103,7 @@ class Studio(unittest.TestCase):
             code, told = self.ask('POST', '/api/jobs', asked)
             self.assertEqual(code, 409)
             self.assertIn(words, told['error'])
-        with mock.patch.object(pictures, 'mode', lambda: 'gaming'):
+        with mock.patch.object(pictures, 'mode', lambda: 'gaming'), mock.patch.object(pictures, 'reserved', lambda: True):
             self.assertIn('gaming', self.ask('POST', '/api/jobs', {'kind': 'picture', 'prompt': 'x'})[1]['error'])
 
     def test_three_in_line_at_most_and_in_order(self):
