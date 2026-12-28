@@ -6,7 +6,7 @@ Poly on the desktop, parental controls, and Crane for every account on a PC. **A
 
 | File | Size |
 |---|---|
-| [luxos-beta-2.1-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.1/luxos-beta-2.1-amd64-nvidia.iso) | 4.8 GiB |
+| [luxos-beta-2.1-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.1/luxos-beta-2.1-amd64-nvidia.iso) | 4.2 GiB |
 | [luxos-beta-2.1-amd64-nvidia.iso.sha256](https://git.obsrh.life/api/packages/stephen/generic/luxos/beta-2.1/luxos-beta-2.1-amd64-nvidia.iso.sha256) | checksum |
 
 SHA-256: (filled in by `build-tools/release.sh prepare beta-2.1`)
