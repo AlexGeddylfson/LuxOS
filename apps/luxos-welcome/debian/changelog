@@ -1,3 +1,15 @@
+luxos-welcome (1.4) noble; urgency=medium
+
+  * Backups: the system's snapshots, "Undo the last update", going back to
+    a snapshot, making and removing them.
+  * Help: "Getting things back" (after a bad update, when the desktop won't
+    start, a lost file, a new computer); the AI model and graphics card
+    window in Models and in "If something goes wrong", and going back to a
+    driver that worked.
+  * Help: "A home server", with its guide.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 09:53:01 -0500
+
 luxos-welcome (1.3) noble; urgency=medium
 
   * Help: Coming from Windows, from preparing Windows to bringing over files

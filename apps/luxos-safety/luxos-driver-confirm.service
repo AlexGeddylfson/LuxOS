@@ -1,0 +1,9 @@
+[Unit]
+Description=Marks the NVIDIA driver as working when the card answers, and keeps a copy of it
+ConditionPathExists=/sys/module/nvidia/version
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/luxos-driver confirm
+Nice=10
+IOSchedulingClass=idle

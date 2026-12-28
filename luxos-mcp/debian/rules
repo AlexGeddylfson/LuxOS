@@ -20,7 +20,7 @@
 
 set -e
 
-if [ "$1" = clean ]; then rm -rf debian/luxos-mcp debian/files; exit 0; fi
+if [ "$1" = clean ]; then rm -rf debian/luxos-mcp debian/luxos-studio-server debian/files; exit 0; fi
 
 PKG=luxos-mcp
 VER=$(sed -n '1s/.*(\(.*\)).*/\1/p' debian/changelog)
@@ -29,7 +29,7 @@ ROOT=debian/$PKG
 DEB=../${PKG}_${VER}_${ARCH}.deb
 
 # Clean any previous build artifacts so we don't ship stale files.
-rm -rf "$ROOT" ../$PKG*.deb
+rm -rf "$ROOT" ../$PKG*.deb ../luxos-studio-server_*.deb
 
 # Stage the package contents: python module + launcher + docs.
 mkdir -p "$ROOT/usr/bin" \
@@ -46,9 +46,12 @@ fi
 install -D -m 0755 files/luxos-helper "$ROOT/usr/lib/luxos/luxos-helper"
 install -m 0755 files/luxos-mode "$ROOT/usr/bin/luxos-mode"
 install -m 0755 files/luxos-modes "$ROOT/usr/bin/luxos-modes"
+install -m 0755 files/luxos-card "$ROOT/usr/bin/luxos-card"
 install -D -m 0755 files/luxos-studio-mcp "$ROOT/usr/share/luxos-mcp/studio-mcp/luxos-studio-mcp"
+install -D -m 0644 docs/home-server.md "$ROOT/usr/share/doc/luxos-mcp/home-server.md"
 install -m 0644 luxos_mcp/assets.py "$ROOT/usr/share/luxos-mcp/studio-mcp/assets.py"
 install -D -m 0644 files/luxos-modes.desktop "$ROOT/usr/share/applications/luxos-modes.desktop"
+install -D -m 0644 files/luxos-card.desktop "$ROOT/usr/share/applications/luxos-card.desktop"
 install -D -m 0644 files/com.luxos.agent.policy "$ROOT/usr/share/polkit-1/actions/com.luxos.agent.policy"
 install -D -m 0644 files/luxos-gaming-mode.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/luxos-gaming-mode.svg"
 install -D -m 0644 files/luxos-gaming-mode.desktop "$ROOT/usr/share/applications/luxos-gaming-mode.desktop"
@@ -91,6 +94,34 @@ DESC=$(awk '/^Description:/{p=1} p' debian/control)
 } > "$ROOT/DEBIAN/control"
 
 dpkg-deb --build --root-owner-group "$ROOT" "$DEB"
+
+# luxos-studio-server: for a home server's Crane accounts, the studio tools of a LuxOS computer. Its own
+# small package (python3 only), so a server needs nothing else of LuxOS.
+SROOT=debian/luxos-studio-server
+SDEB=../luxos-studio-server_${VER}_all.deb
+rm -rf "$SROOT"
+install -D -m 0755 files/luxos-studio-server "$SROOT/usr/sbin/luxos-studio-server"
+install -D -m 0755 files/luxos-studio-mcp "$SROOT/usr/share/luxos-studio-server/luxos-studio-mcp"
+install -m 0644 luxos_mcp/assets.py "$SROOT/usr/share/luxos-studio-server/assets.py"
+install -D -m 0644 docs/home-server.md "$SROOT/usr/share/doc/luxos-studio-server/README.md"
+gzip -9 -c debian/changelog > "$SROOT/usr/share/doc/luxos-studio-server/changelog.Debian.gz"
+mkdir -p "$SROOT/DEBIAN"
+( cd "$SROOT" && find . -type f ! -path './DEBIAN/*' -print0 | xargs -r -0 md5sum > DEBIAN/md5sums )
+cat > "$SROOT/DEBIAN/control" <<EOF2
+Package: luxos-studio-server
+Version: $VER
+Architecture: all
+Maintainer: ${MAINT:-LuxOS Team <lux@obsrh.life>}
+Depends: python3 (>= 3.8)
+Recommends: python3-pil
+Description: a LuxOS computer's picture, video and song tools for a home server's Crane
+ Gives the Crane accounts on a home server (Crane Gate's, or a Crane of your
+ own) the tools to make pictures, game art, videos and songs on a LuxOS
+ computer of the house, through its Studio ("luxos-mcp studio on" there).
+ luxos-studio-server connect URL KEY adds them to every account.
+EOF2
+dpkg-deb --build --root-owner-group "$SROOT" "$SDEB"
+
 # dpkg-buildpackage looks here for what was made.
-echo "$(basename "$DEB") utils optional" > debian/files
-echo "Built: $DEB"
+printf '%s utils optional\n%s utils optional\n' "$(basename "$DEB")" "$(basename "$SDEB")" > debian/files
+echo "Built: $DEB $SDEB"

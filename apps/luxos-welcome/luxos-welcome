@@ -3,7 +3,7 @@
 
   luxos-welcome              the tour, from the start
   luxos-welcome help [TOPIC] the help, at a topic (welcome looks crane strip modes models extras
-                             backups remote updates trouble report keys)
+                             backups getting-back home-server remote updates trouble report keys)
   luxos-welcome backups      the Backups page
   luxos-welcome report       the Report a problem page
   luxos-welcome remote       the Remote control page
@@ -24,6 +24,21 @@ from luxos_welcome.pages import PAGES, TOUR_ONLY, page  # noqa: E402
 CONFIG = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'luxos')
 SHOWN = os.path.join(CONFIG, 'welcome-shown')
 KEYS = [p['key'] for p in PAGES]
+SNAPSHOT = os.environ.get('LUXOS_SNAPSHOT', '/usr/bin/luxos-snapshot')
+
+
+def when(stamp):
+    """A time the way people say it: today, a weekday this week, else the date."""
+    t, now = time.localtime(stamp), time.localtime()
+    if t[:3] == now[:3]:
+        return 'today, ' + time.strftime('%H:%M', t)
+    if time.time() - stamp < 6 * 86400:
+        return time.strftime('%A, %H:%M', t)
+    return time.strftime('%d %B %Y, %H:%M', t).lstrip('0')
+
+
+def changed_programs(entries):
+    return sorted({p for e in entries for p in e['installed'] + e['updated'] + e['removed']})
 
 
 def first():
@@ -125,6 +140,7 @@ class Window:
         box.add(buttons)
         if p['key'] == 'backups':
             box.add(self.backups())
+            box.add(self.snapshots())
         if p['key'] == 'report':
             box.add(self.report())
         if p['key'] == 'remote':
@@ -210,6 +226,138 @@ class Window:
             self.progress.set_text(message)
             self.refresh()
         threading.Thread(target=work, daemon=True).start()
+
+    # The system's snapshots (luxos-snapshot, from luxos-safety): undo the last update, go back to one.
+
+    def snapshots(self):
+        Gtk = self.Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=18)
+        title = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        title.set_markup('<b>The system</b>')
+        box.add(title)
+        if not os.path.exists(SNAPSHOT):
+            box.add(Gtk.Label(label='Snapshots of the system come with the luxos-safety package.', xalign=0))
+            return box
+        box.add(self.dim('A snapshot is the system as it was: its programs and settings, not your own files. One is '
+                         'made before programs are installed or updated, once a day at most. Going back undoes what '
+                         'was installed after it; your files stay as they are.'))
+        self.undo_text = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        box.add(self.undo_text)
+        row = Gtk.Box(spacing=8)
+        self.undo_button = Gtk.Button(label='Undo the last update…')
+        self.undo_button.connect('clicked', lambda _: self.go_back(self.undo_name, undo=True))
+        row.add(self.undo_button)
+        make = Gtk.Button(label='Make a snapshot now')
+        make.connect('clicked', lambda _: self.make_snapshot())
+        row.add(make)
+        box.add(row)
+        self.snapshot_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        box.add(self.snapshot_list)
+        self.snapshot_note = Gtk.Label(xalign=0, wrap=True, max_width_chars=70)
+        box.add(self.snapshot_note)
+        self.undo_name = None
+        self.fill_snapshots()
+        return box
+
+    def dim(self, text):
+        label = self.Gtk.Label(label=text, xalign=0, wrap=True, max_width_chars=70)
+        label.get_style_context().add_class('dim-label')
+        return label
+
+    def in_background(self, work, then):
+        def go():
+            try:
+                result, problem = work(), None
+            except Exception as e:      # noqa: BLE001 - said on the page
+                result, problem = None, str(e)
+            self.GLib.idle_add(lambda: then(result, problem) and False)
+        threading.Thread(target=go, daemon=True).start()
+
+    def fill_snapshots(self):
+        def read():
+            done = subprocess.run([SNAPSHOT, 'list', '--json'], capture_output=True, text=True, timeout=60)
+            if done.returncode:
+                raise RuntimeError(done.stderr.strip() or 'they could not be read')
+            return json.loads(done.stdout)
+        self.in_background(read, self.show_snapshots)
+
+    def show_snapshots(self, data, problem):
+        Gtk = self.Gtk
+        for child in self.snapshot_list.get_children():
+            self.snapshot_list.remove(child)
+        if problem:
+            self.snapshot_note.set_text('The snapshots could not be read: ' + problem)
+            return
+        found = data['snapshots']
+        self.undo_name = data.get('undo')
+        target = next((s for s in found if s['name'] == self.undo_name), None)
+        if target:
+            changed = changed_programs(target['after'])
+            self.undo_text.set_text('Undo the last update goes back to the snapshot from {}, before {} program{} '
+                                    'changed: {}.'.format(when(target['made']), len(changed), '' if len(changed) == 1 else 's',
+                                                          ', '.join(changed[:10]) + (' and more' if len(changed) > 10 else '')))
+        else:
+            self.undo_text.set_text('There is no snapshot from before the last update yet.')
+        self.undo_button.set_sensitive(bool(target))
+        if not found:
+            self.snapshot_list.add(Gtk.Label(label='None yet: the first is made some time after LuxOS is installed.',
+                                             xalign=0, margin=8))
+        for snap in reversed(found):
+            line = Gtk.Box(spacing=8, margin=6)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            name = Gtk.Label(xalign=0)
+            name.set_markup('<b>{}</b>  {}'.format(self.GLib.markup_escape_text(when(snap['made'])),
+                                                  self.GLib.markup_escape_text(snap['why'] or '')))
+            words.add(name)
+            changed = changed_programs(snap['after'])
+            words.add(self.dim('{} program{} changed since'.format(len(changed), '' if len(changed) == 1 else 's')
+                               if changed else 'Nothing changed since'))
+            line.pack_start(words, True, True, 0)
+            remove = Gtk.Button(label='Remove')
+            remove.connect('clicked', lambda _, n=snap['name']: self.remove_snapshot(n))
+            back = Gtk.Button(label='Go back to it…')
+            back.connect('clicked', lambda _, n=snap['name']: self.go_back(n))
+            line.pack_end(remove, False, False, 0)
+            line.pack_end(back, False, False, 0)
+            self.snapshot_list.add(line)
+        self.snapshot_list.show_all()
+
+    def sure(self, title, text, ok):
+        Gtk = self.Gtk
+        dialog = Gtk.MessageDialog(transient_for=self.top, modal=True, message_type=Gtk.MessageType.WARNING, text=title)
+        dialog.format_secondary_text(text)
+        dialog.add_buttons('Cancel', Gtk.ResponseType.CANCEL, ok, Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        yes = dialog.run() == Gtk.ResponseType.OK
+        dialog.destroy()
+        return yes
+
+    def make_snapshot(self):
+        self.snapshot_note.set_text('Making a snapshot. The first takes a while; later ones are quicker.')
+        self.in_background(lambda: subprocess.run(['pkexec', SNAPSHOT, 'now', 'Made by hand'], capture_output=True, text=True),
+                           lambda done, p: (self.snapshot_note.set_text(
+                               p or ('Made.' if done.returncode == 0 else (done.stderr.strip() or 'Not made.')[-300:])),
+                               self.fill_snapshots()))
+
+    def remove_snapshot(self, name):
+        if not self.sure('Remove this snapshot?', 'It can\'t be gone back to afterwards.', 'Remove'):
+            return
+        self.in_background(lambda: subprocess.run(['pkexec', SNAPSHOT, 'delete', name], capture_output=True, text=True),
+                           lambda done, p: (self.snapshot_note.set_text(
+                               p or ('' if done.returncode == 0 else done.stderr.strip()[-300:])), self.fill_snapshots()))
+
+    def go_back(self, name, undo=False):
+        if not name or not self.sure('Undo the last update?' if undo else 'Go back to this snapshot?',
+                                     'Programs and settings of the system go back to how they were then. Your own files '
+                                     'stay as they are. It takes some minutes, then the computer restarts: save your work '
+                                     'and close your programs first.', 'Go back and restart'):
+            return
+        self.snapshot_note.set_text('Going back. Leave the computer on: it restarts by itself.')
+        words = ['pkexec', SNAPSHOT] + (['undo-update', '--yes'] if undo else ['restore', name, '--yes'])
+        self.in_background(lambda: subprocess.run(words, capture_output=True, text=True),
+                           lambda done, p: self.snapshot_note.set_text(
+                               p or ('' if done.returncode == 0 else 'It did not go back: ' +
+                                     (done.stderr.strip() or done.stdout.strip())[-400:])))
 
     def remote(self):
         Gtk = self.Gtk

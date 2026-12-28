@@ -1,3 +1,13 @@
+luxos-looks (1.11) noble; urgency=medium
+
+  * The model menu opens the window "AI model and graphics card".
+  * The bar says when the model ran out of graphics memory and started again
+    with one more layer in main memory.
+  * The strip says why Crane is offline (No server, Signed out,
+    Reconnecting), and a click on it reconnects or opens Crane to sign in.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 09:34:03 -0500
+
 luxos-looks (1.10) noble; urgency=medium
 
   * The mode menu lists the modes as they are written down, with what each is

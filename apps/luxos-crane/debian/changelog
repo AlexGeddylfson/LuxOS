@@ -1,3 +1,13 @@
+luxos-crane (1.5) noble; urgency=medium
+
+  * luxos-crane-link: says why Crane is offline (not running, no server,
+    signed out, or a stalled link) and, when the link stalls while the server
+    is fine, starts Crane's background service again by itself (after a
+    minute, at most every ten). luxos-crane-link reconnect does it at once.
+  * The bar adds the reason to "Crane did not answer", with Reconnect.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 09:56:19 -0500
+
 luxos-crane (1.4) noble; urgency=medium
 
   * The bar knows the graphics card is kept for games from the mode itself,

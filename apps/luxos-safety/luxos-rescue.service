@@ -1,0 +1,15 @@
+[Unit]
+Description=Go back to a snapshot of the system (the start menu's "LuxOS: go back to a snapshot")
+After=basic.target
+Conflicts=getty@tty1.service
+Before=getty@tty1.service
+
+[Service]
+Type=idle
+ExecStart=/usr/lib/luxos/luxos-rescue
+StandardInput=tty-force
+StandardOutput=inherit
+StandardError=inherit
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes

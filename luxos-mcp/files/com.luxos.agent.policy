@@ -112,4 +112,28 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">model</annotate>
   </action>
 
+  <action id="com.luxos.agent.model-settings">
+    <description>Change how the AI model uses the graphics card</description>
+    <message>Change how the AI model uses the graphics card</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">model-settings</annotate>
+  </action>
+
+  <action id="com.luxos.agent.model-remove">
+    <description>Remove an AI model</description>
+    <message>Remove an AI model from this computer: $(command_line)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/luxos/luxos-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">model-remove</annotate>
+  </action>
+
 </policyconfig>

@@ -1,0 +1,8 @@
+[Unit]
+Description=Ten minutes after each start: is the NVIDIA driver working?
+
+[Timer]
+OnBootSec=10min
+
+[Install]
+WantedBy=timers.target

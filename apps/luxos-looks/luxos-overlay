@@ -44,6 +44,41 @@ def graphics_hung():
     print('luxos-overlay: the graphics driver has stopped answering', file=sys.stderr, flush=True)
 
 
+MODEL_SEEN = '/var/lib/luxos-model/seen.json'
+
+
+def watch_model_memory():
+    """When the AI model ran out of graphics memory, model-fit starts it again with one more layer in
+    main memory (seen.json's step). Said once each time, with the way to choose otherwise."""
+    def step():
+        try:
+            with open(MODEL_SEEN) as file:
+                return json.load(file).get('step') or {}
+        except (OSError, ValueError):
+            return {}
+    told = step().get('when')
+    while True:
+        time.sleep(20)
+        now = step()
+        if now.get('when') and now.get('when') != told:
+            told = now['when']
+            n = now.get('layers', 1)
+            threading.Thread(target=tell_model_memory, args=(n,), daemon=True).start()
+
+
+def tell_model_memory(n):
+    try:
+        said = subprocess.run(['notify-send', '--app-name=LuxOS', '--icon=luxos-crane', '--action=open=Choose',
+                               'The AI model ran out of graphics memory',
+                               'It started again with {} more layer{} in main memory, a little slower. To choose for '
+                               'yourself, open AI model and graphics card.'.format(n, '' if n == 1 else 's')],
+                              capture_output=True, text=True, timeout=3600).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if said == 'open':
+        subprocess.Popen(['luxos-card'], start_new_session=True)
+
+
 def watch_graphics():
     """nvidia-smi says how the graphics card is, every two seconds. If it falls silent, the driver
     has hung: then nothing more is asked of it."""
@@ -117,11 +152,23 @@ def watch_computer():
         data['mode_name'] = dict((key, name) for key, name, _ in menus.modes()[0]).get(data['mode'], data['mode'].capitalize())
         if turn % 5 == 0:
             data['model'] = loaded_model()
+        data['crane_link'] = crane_link()
         turn += 1
         time.sleep(2)
 
 
 LOOK_AGAIN = 4   # seconds between looks at which chat Crane works on
+CRANE_LINK = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/run/user/%d' % os.getuid(), 'luxos', 'crane-link.json')
+
+
+def crane_link():
+    """What luxos-crane-link last saw: why Crane is offline, if it is."""
+    try:
+        with open(CRANE_LINK) as file:
+            found = json.load(file)
+        return found if isinstance(found, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def watch_crane():
@@ -198,6 +245,7 @@ def model_menu(menu):
                   about='{:.1f} GB'.format(size), mark='on' if running else 'off')
     if not found:
         menu.item('No models yet', about='Get one in the app Extras')
+    menu.item('Context, speed and the card…', lambda: start(['luxos-card']), about='See how it uses the graphics card')
     comfy = subprocess.run(['systemctl', '--user', 'is-active', 'comfyui.service'],
                            capture_output=True, text=True).stdout.strip()
     if comfy in ('active', 'activating'):
@@ -242,7 +290,16 @@ def act(what, event=None, widget=None):
         except (TypeError, GLib.Error) as problem:
             print(what, problem, file=sys.stderr)
     elif what == 'crane':
-        subprocess.Popen(['gapplication', 'action', 'org.luxos.CraneBar', 'toggle'])
+        reason = (data.get('crane_link') or {}).get('reason') if data.get('crane') is None else None
+        if reason in ('no-service', 'stalled'):      # offline, and LuxOS can mend it: do, and say so
+            start(['luxos-crane-link', 'reconnect'])
+            subprocess.Popen(['notify-send', '--app-name=LuxOS', '-i', 'crane-app-symbolic', 'Crane is connecting again',
+                              (data.get('crane_link') or {}).get('text', '')])
+        elif reason == 'signed-out':
+            from luxos_crane.client import launch
+            launch(['crane-app'])
+        else:
+            subprocess.Popen(['gapplication', 'action', 'org.luxos.CraneBar', 'toggle'])
     elif what.startswith('chat:'):     # an open Crane window takes the chat over
         from luxos_crane.client import launch
         launch(['crane-app', '--chat', what[5:]])
@@ -378,7 +435,7 @@ def main():
     display.connect('monitor-added', screens_changed)
     display.connect('monitor-removed', screens_changed)
     build()
-    for job in (watch_graphics, watch_computer, watch_crane):
+    for job in (watch_graphics, watch_computer, watch_crane, watch_model_memory):
         threading.Thread(target=job, daemon=True).start()
 
     def tick():

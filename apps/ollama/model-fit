@@ -1,0 +1,713 @@
+#!/usr/bin/python3 -I
+"""model-fit: how the main AI model fits on the graphics card, and how fast it is there.
+
+  model-fit info [MODEL]          what the model file says: its layers, and their sizes
+  model-fit plan [options]        what these settings would use and how fast they'd be, as JSON
+      --context N --chats N --room MB --on-card auto|N --model FILE
+  model-fit choices [--room MB]   a few good settings for this model and card, as JSON
+  model-fit args                  the settings luxos-model-run adds (one word a line); why, on stderr
+  model-fit seen                  what was seen when the model ran, as JSON
+  model-fit watch -- COMMAND...   runs the engine: passes on what it says, writes down the memory and
+                                  speed it was seen with, and keeps one more layer in main memory
+                                  the next time if it ran out of graphics memory
+
+Memory is worked out as: the model's part on the card, plus its context, plus a little per chat, less
+what each layer kept in main memory frees. The sizes come from the model file, then from what was
+seen each time it loaded, which corrects them. Speeds come only from what was measured or seen.
+
+The settings are in /etc/luxos/model.conf: CONTEXT, CHATS, ROOM (MB of graphics memory kept free for
+the desktop and programs) and ON_CARD (auto, or how many layers stay in main memory)."""
+
+import json
+import os
+import re
+import shlex
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+CONFIG = os.environ.get('LUXOS_MODEL_CONF', '/etc/luxos/model.conf')
+STATE = os.environ.get('LUXOS_MODEL_STATE', '/var/lib/luxos-model')     # the service's own (StateDirectory)
+SEEN = os.path.join(STATE, 'seen.json')
+SHIPPED = os.environ.get('LUXOS_MEASURED', '/usr/share/luxos/model-measured.json')
+MINE = os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state'), 'luxos', 'model-measured.json')
+
+DEFAULT_ROOM = 1024         # MB kept free when nothing says otherwise: llama.cpp's own margin
+DEFAULT_DESKTOP = 1024      # MB the desktop and programs take, before any was seen
+LOOK_EVERY = float(os.environ.get('LUXOS_FIT_EVERY', 30))     # seconds between looks at a running engine
+COMPUTE_MB = 600            # the engine's working memory, before any load was seen
+CONTEXT_STEPS = [4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 163840, 196608, 262144, 393216, 524288, 1048576]
+
+# The settings model-fit chooses; any of them in ARGS are taken out first.
+OURS = {'-c': 1, '--ctx-size': 1, '-np': 1, '--parallel': 1, '-ngl': 1, '--gpu-layers': 1,
+        '--n-gpu-layers': 1, '-ncmoe': 1, '--n-cpu-moe': 1, '-fit': 1, '--fit': 1, '-fitt': 1,
+        '--fit-target': 1, '-fitc': 1, '--fit-ctx': 1}
+
+
+# ---- the model file
+
+FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+FORM = {0: '<B', 1: '<b', 2: '<H', 3: '<h', 4: '<I', 5: '<i', 6: '<f', 7: '<?', 10: '<Q', 11: '<q', 12: '<d'}
+STRING, ARRAY = 8, 9
+
+
+def _read(f, size):
+    data = f.read(size)
+    if len(data) != size:
+        raise ValueError('the file ends early')
+    return data
+
+
+def _num(f, form):
+    return struct.unpack(form, _read(f, struct.calcsize(form)))[0]
+
+
+def _value(f, kind):
+    if kind in FORM:
+        return _num(f, FORM[kind])
+    if kind == STRING:
+        return _read(f, _num(f, '<Q')).decode('utf-8', 'replace')
+    if kind == ARRAY:
+        inner, count = _num(f, '<I'), _num(f, '<Q')
+        if inner in FIXED:
+            f.seek(FIXED[inner] * count, 1)
+            return None
+        return [_value(f, inner) for _ in range(count)]
+    raise ValueError('unknown value type {}'.format(kind))
+
+
+def gguf(path):
+    """(settings, {tensor name: bytes}) of a GGUF file, from its header only."""
+    size = os.path.getsize(path)
+    with open(path, 'rb') as f:
+        if _read(f, 4) != b'GGUF':
+            raise ValueError('not a GGUF file')
+        if _num(f, '<I') < 2:
+            raise ValueError('a GGUF version too old to read')
+        tensors, keys = _num(f, '<Q'), _num(f, '<Q')
+        meta = {}
+        for _ in range(keys):
+            key = _read(f, _num(f, '<Q')).decode('utf-8', 'replace')
+            kind = _num(f, '<I')
+            if key.startswith('tokenizer.') and kind == ARRAY:
+                inner, count = _num(f, '<I'), _num(f, '<Q')
+                if inner in FIXED:
+                    f.seek(FIXED[inner] * count, 1)
+                else:
+                    for _ in range(count):
+                        f.seek(_num(f, '<Q'), 1)
+                continue
+            meta[key] = _value(f, kind)
+        found = []
+        for _ in range(tensors):
+            name = _read(f, _num(f, '<Q')).decode('utf-8', 'replace')
+            dims = _num(f, '<I')
+            f.seek(8 * dims + 4, 1)
+            found.append((_num(f, '<Q'), name))
+        align = int(meta.get('general.alignment') or 32)
+        start = (f.tell() + align - 1) // align * align
+    found.sort()
+    sizes = {}
+    for i, (offset, name) in enumerate(found):
+        end = found[i + 1][0] if i + 1 < len(found) else size - start
+        sizes[name] = max(0, end - offset)
+    return meta, sizes
+
+
+MB = 1048576
+
+
+_INFO = {}
+
+
+def info(path, args=()):
+    """What memory planning needs from a model file. args: the engine's other settings (-ot ...=CPU).
+    Kept while the file is the same."""
+    st = os.stat(path)
+    remembered = (path, st.st_size, st.st_mtime, tuple(args))
+    if remembered not in _INFO:
+        _INFO.clear()
+        _INFO[remembered] = _info(path, args)
+    return dict(_INFO[remembered])
+
+
+def _info(path, args):
+    meta, sizes = gguf(path)
+    arch = meta.get('general.architecture', '')
+    get = lambda key, default=0: meta.get('{}.{}'.format(arch, key), default) or default
+    layers = int(get('block_count'))
+    # Tensors the settings keep in main memory: -ot PATTERN=CPU, and the token table, which
+    # llama.cpp always keeps there.
+    to_cpu = [re.compile(p.split('=')[0]) for i, p in enumerate(args)
+              if i and args[i - 1] in ('-ot', '--override-tensor') and p.upper().endswith('=CPU')]
+    experts, block, off_card = [0] * layers, [0] * layers, 0
+    for name, size in sizes.items():
+        if name == 'token_embd.weight' or any(p.search(name) for p in to_cpu):
+            off_card += size
+            continue
+        m = re.match(r'blk\.(\d+)\.', name)
+        if m and int(m.group(1)) < layers:
+            n = int(m.group(1))
+            block[n] += size
+            if '_exps' in name:
+                experts[n] += size
+    total = sum(sizes.values())
+    # The context: keys and values of the layers that attend to all of it, at about one byte each
+    # (q8_0). Models that mix in other layers say how often a full one comes.
+    every = int(get('full_attention_interval', 1)) or 1
+    kv_heads = get('attention.head_count_kv') or get('attention.head_count')
+    if isinstance(kv_heads, list):
+        kv_heads = max(kv_heads) if kv_heads else 0
+    per_token = (layers // every or layers) * int(kv_heads or 0) * \
+        (int(get('attention.key_length', 128)) + int(get('attention.value_length', 128))) * 1.0625
+    return {'file': os.path.basename(path), 'mb': round(total / MB), 'arch': arch, 'layers': layers,
+            'context_most': int(get('context_length', 0)) or None,
+            'moe': any(experts), 'layer_mb': [round(x / MB, 1) for x in (experts if any(experts) else block)],
+            'on_card_mb': round((total - off_card) / MB), 'off_card_mb': round(off_card / MB),
+            'kv_mb_per_1k': round(per_token * 1024 / MB, 2), 'draft': bool(get('nextn_predict_layers'))}
+
+
+# ---- settings
+
+def settings(path=CONFIG):
+    found = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                key, sep, value = line.strip().partition('=')
+                if sep and re.fullmatch(r'[A-Z_]+', key):
+                    try:
+                        found[key] = shlex.split(value)[0] if value.strip() else ''
+                    except (ValueError, IndexError):
+                        found[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    return found
+
+
+def without_ours(args):
+    out, skip = [], 0
+    for word in args:
+        if skip:
+            skip -= 1
+            continue
+        name = word.split('=', 1)[0]
+        if name in OURS:
+            skip = 0 if '=' in word else OURS[name]
+            continue
+        out.append(word)
+    return out
+
+
+def _arg(args, *names):
+    for i, word in enumerate(args):
+        if word in names and i + 1 < len(args):
+            return args[i + 1]
+        for name in names:
+            if word.startswith(name + '='):
+                return word.split('=', 1)[1]
+    return None
+
+
+def chosen(conf=None):
+    """The settings as the person chose them: from CONTEXT/CHATS/ROOM/ON_CARD, or for a model.conf from
+    before those, from ARGS."""
+    conf = settings() if conf is None else conf
+    args = shlex.split(conf.get('ARGS', ''))
+    whole = lambda v, d: int(v) if v and str(v).isdigit() else d
+    ncmoe = _arg(args, '-ncmoe', '--n-cpu-moe')
+    on_card = conf.get('ON_CARD') or (ncmoe if ncmoe and ncmoe.isdigit() else ('auto' if 'CONTEXT' in conf else None))
+    return {'model': conf.get('MODEL') or '', 'name': conf.get('NAME') or '',
+            'context': whole(conf.get('CONTEXT'), whole(_arg(args, '-c', '--ctx-size'), 32768)),
+            'chats': whole(conf.get('CHATS'), whole(_arg(args, '-np', '--parallel'), 1)),
+            'room': whole(conf.get('ROOM'), DEFAULT_ROOM),
+            'on_card': on_card if on_card in (None, 'auto') else int(on_card),
+            'written': 'CONTEXT' in conf, 'card': conf.get('CARD') or '', 'args': args}
+
+
+# ---- what was seen and measured
+
+def load(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    new = path + '.new'
+    with open(new, 'w') as f:
+        json.dump(data, f, indent=1)
+    os.replace(new, path)
+
+
+def key(model_file, model_mb):
+    return '{}:{}'.format(os.path.basename(model_file), int(model_mb))
+
+
+def records(model_key, card_name):
+    """Measurements of this model on this kind of card: shipped with LuxOS, measured here, seen in use."""
+    out = []
+    for source, path in (('LuxOS', SHIPPED), ('measured', MINE), ('seen', SEEN)):
+        for r in load(path).get('measured', []):
+            if r.get('model') == model_key and (not card_name or r.get('card') == card_name):
+                out.append(dict(r, source=r.get('source') or source))
+    return out
+
+
+# ---- the card
+
+def cards():
+    """[{index, name, total, used}] of the NVIDIA cards. Never waits on a hung driver."""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=index,name,memory.total,memory.used',
+                              '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split(',')]
+        if len(parts) == 4 and parts[0].isdigit() and parts[2].isdigit():
+            found.append({'index': int(parts[0]), 'name': parts[1], 'total': int(parts[2]),
+                          'used': int(parts[3]) if parts[3].isdigit() else 0})
+    return found
+
+
+def users(index=None):
+    """{pid: MB} of programs on the card(s)."""
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-compute-apps=gpu_uuid,pid,used_memory', '--format=csv,noheader,nounits'],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    found = {}
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split(',')]
+        if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+            found[int(parts[1])] = found.get(int(parts[1]), 0) + int(parts[2])
+    return found
+
+
+def the_card(card_setting=''):
+    found = cards()
+    if card_setting and card_setting != 'all':
+        wanted = [int(x) for x in card_setting.split(',') if x.isdigit()]
+        found = [c for c in found if c['index'] in wanted] or found
+    if not found:
+        return None
+    if len(found) == 1:
+        return found[0]
+    return {'index': None, 'name': ' + '.join(c['name'] for c in found),
+            'total': sum(c['total'] for c in found), 'used': sum(c['used'] for c in found)}
+
+
+# ---- working it out
+
+def calibrated(facts, model_key, card_name):
+    """facts with fixed_mb (what the model takes at no context, all on the card), kv_mb_per_1k and
+    chat_mb corrected by what was seen."""
+    fixed = facts['on_card_mb'] + COMPUTE_MB
+    kv, chat = facts['kv_mb_per_1k'], 40.0
+    seen = [r for r in records(model_key, card_name) if r.get('model_used_mb') and r.get('on_card') is not None
+            and isinstance(r.get('on_card'), int)]
+    how = 'from the model file'
+    if seen:
+        def freed(n):
+            return sum(facts['layer_mb'][:n])
+        # The context's cost: from two loads with different contexts, if there are.
+        pts = [(r['context'] / 1024, r['model_used_mb'] + freed(r['on_card']) - chat * (r['chats'] - 1)) for r in seen]
+        xs = sorted(set(round(x) for x, _ in pts))
+        if len(xs) >= 2:
+            mx = sum(x for x, _ in pts) / len(pts)
+            my = sum(y for _, y in pts) / len(pts)
+            var = sum((x - mx) ** 2 for x, _ in pts)
+            if var > 0:
+                slope = sum((x - mx) * (y - my) for x, y in pts) / var
+                if 0 < slope < 20 * max(kv, 1):
+                    kv = slope
+        fixed = sum(y - kv * x for x, y in pts) / len(pts)
+        how = 'from {} load{} seen'.format(len(seen), '' if len(seen) == 1 else 's')
+    return dict(facts, fixed_mb=round(fixed), kv_mb_per_1k=round(kv, 2), chat_mb=chat, sizes_from=how)
+
+
+def needs(cal, context, chats, offload):
+    return round(cal['fixed_mb'] + cal['kv_mb_per_1k'] * context / 1024 + cal['chat_mb'] * (chats - 1)
+                 - sum(cal['layer_mb'][:offload]))
+
+
+def engines():
+    """{pid: MB} of the model engines (llama-server) on the card."""
+    found = {}
+    for pid, mb in users().items():
+        try:
+            with open('/proc/%d/comm' % pid) as f:
+                if f.read().strip() == 'llama-server':
+                    found[pid] = mb
+        except OSError:
+            pass
+    return found
+
+
+def desktop_mb(card=None):
+    """What the desktop and programs take on the card: the most seen in the last week, or now if that
+    is more (the card's use less the model engines')."""
+    days = load(SEEN).get('others', {})
+    recent = sorted(days)[-7:]
+    most = max([days[d] for d in recent] + [DEFAULT_DESKTOP]) if recent else DEFAULT_DESKTOP
+    if card and card.get('used') is not None:
+        most = max(most, card['used'] - sum(engines().values()))
+    return most
+
+
+def fit(cal, context, chats, room, total, others):
+    """The fewest layers in main memory with which it fits, and whether it does at all."""
+    space = total - others - room
+    for n in range(0, cal['layers'] + 1):
+        if needs(cal, context, chats, n) <= space:
+            return n, True
+    return cal['layers'], False
+
+
+def speeds(model_key, card_name, offload, context, chats):
+    """The speeds measured or seen nearest to these settings: exact, or between two."""
+    rs = [r for r in records(model_key, card_name) if r.get('write') and isinstance(r.get('on_card'), int)]
+    if not rs:
+        return None
+    by = {}
+    for r in rs:
+        by.setdefault(r['on_card'], []).append(r)
+    avg = lambda group, k: sum(r[k] * r.get('runs', 1) for r in group if r.get(k)) / max(1, sum(r.get('runs', 1) for r in group if r.get(k)))
+
+    def at(n):
+        group = by[n]
+        near = min(group, key=lambda r: abs(r['context'] - context) + 20000 * abs(r['chats'] - chats))
+        same = [r for r in group if r['context'] == near['context'] and r['chats'] == near['chats']] or group
+        sources = sorted({r['source'] for r in same})
+        return {'write': avg(same, 'write'), 'read': avg(same, 'read') or None,
+                'runs': sum(r.get('runs', 1) for r in same), 'sources': sources}
+
+    if offload in by:
+        got, how = at(offload), 'exact'
+    else:
+        lower = [n for n in by if n < offload]
+        higher = [n for n in by if n > offload]
+        if lower and higher:
+            a, b = at(max(lower)), at(min(higher))
+            t = (offload - max(lower)) / (min(higher) - max(lower))
+            mix = lambda k: a[k] + (b[k] - a[k]) * t if a[k] and b[k] else None
+            got = {'write': mix('write'), 'read': mix('read'), 'runs': a['runs'] + b['runs'],
+                   'sources': sorted(set(a['sources'] + b['sources']))}
+            how = 'between'
+        else:
+            n = max(lower) if lower else min(higher)
+            if abs(n - offload) > 1:
+                return None             # too far from anything measured to say
+            got, how = at(n), 'nearest'
+            got['nearest'] = n
+    got = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in got.items()}
+    got['how'] = how
+    if got.get('read'):
+        got['first_word_10k'] = round(10000 / got['read'], 1)
+    return got
+
+
+def plan(context=None, chats=None, room=None, on_card=None, model=None, conf=None):
+    now = chosen(conf)
+    model = model or now['model']
+    context = context or now['context']
+    chats = chats or now['chats']
+    room = DEFAULT_ROOM if room is None and not now['written'] else (room if room is not None else now['room'])
+    on_card = on_card if on_card is not None else (now['on_card'] if now['on_card'] is not None else 'auto')
+    card = the_card(now['card'])
+    facts = info(model, without_ours(now['args']))
+    mkey = key(model, os.path.getsize(model) // MB)
+    cal = calibrated(facts, mkey, card['name'] if card else '')
+    out = {'model': model, 'model_key': mkey, 'name': now['name'] if model == now['model'] else os.path.basename(model),
+           'context': context, 'chats': chats, 'room': room, 'on_card': on_card, 'facts': cal, 'card': card}
+    if not card:
+        out.update(fits=None, offload=None, problem='No NVIDIA graphics card answered.')
+        return out
+    others = desktop_mb(card)
+    out['desktop_mb'] = others
+    if on_card == 'auto':
+        offload, fits = fit(cal, context, chats, room, card['total'], others)
+    else:
+        offload = max(0, min(int(on_card), cal['layers']))
+        fits = needs(cal, context, chats, offload) <= card['total'] - others - room
+    used = needs(cal, context, chats, offload)
+    step = load(SEEN).get('step', {})
+    if step.get('settings') == settings_key(model, context, chats, room, on_card):
+        out['stepped'] = step.get('layers', 0)
+        offload = min(cal['layers'], offload + out['stepped'])
+        used = needs(cal, context, chats, offload)
+    context_mb = round(cal['kv_mb_per_1k'] * context / 1024 + cal['chat_mb'] * (chats - 1))
+    out.update(offload=offload, fits=fits, model_mb=used, weights_mb=used - context_mb, context_mb=context_mb,
+               free_mb=card['total'] - others - used,
+               speed=speeds(mkey, card['name'], offload, context, chats))
+    return out
+
+
+def settings_key(model, context, chats, room, on_card):
+    return '{}|{}|{}|{}|{}'.format(os.path.basename(model), context, chats, room, on_card)
+
+
+def choices(room=None):
+    """A few good settings for this model and card: the fastest, a balance, and the most context
+    that fits with everything on the card, and the most context there is room for."""
+    base = plan(room=room)
+    if not base.get('card'):
+        return {'problem': base.get('problem'), 'choices': []}
+    cal, total, others, room = base['facts'], base['card']['total'], base['desktop_mb'], base['room']
+    most = min(cal.get('context_most') or 262144, 262144)
+    out = []
+    steps = [c for c in CONTEXT_STEPS if c <= most]
+    all_on = [c for c in steps if fit(cal, c, 1, room, total, others) == (0, True)]
+    if all_on:
+        best = max(all_on)
+        out.append(('Fastest', 'Everything on the card: the quickest answers.', min(best, 32768), 1))
+        if best > 32768:
+            out.append(('Long conversations, still fast', 'The most context with everything still on the card.', best, 1))
+    for chats in (3,):
+        ok = [c for c in steps if fit(cal, c, chats, room, total, others)[1] and fit(cal, c, chats, room, total, others)[0] <= 4]
+        if ok:
+            out.append(('Several at once', 'Three conversations at once (Crane, Poly and the bar) sharing the context.', max(ok), chats))
+    ok = [c for c in steps if fit(cal, c, 1, room, total, others)[1]]
+    if ok and (not all_on or max(ok) > max(all_on)):
+        out.append(('Most context', 'The longest conversations, with more of the model in main memory: slower.', max(ok), 1))
+    result = []
+    for name, about, context, chats in out:
+        p = plan(context=context, chats=chats, room=room, on_card='auto')
+        result.append({'name': name, 'about': about, 'context': context, 'chats': chats, 'offload': p['offload'],
+                       'model_mb': p['model_mb'], 'free_mb': p['free_mb'], 'speed': p['speed']})
+    return {'choices': result, 'room': room, 'desktop_mb': others, 'card': base['card']}
+
+
+# ---- luxos-model-run
+
+def run_args():
+    """The engine's settings for luxos-model-run, in place of ARGS: for a model.conf with CONTEXT, ARGS
+    without what model-fit chooses, then the context, chats and the layers kept in main memory. Nothing
+    for one from before (ARGS is used as it is)."""
+    conf = settings()
+    if 'CONTEXT' not in conf:
+        return [], 'settings from ARGS, as written'
+    rest = without_ours(shlex.split(conf.get('ARGS', '')))
+    try:
+        p = plan(conf=conf)
+    except (OSError, ValueError) as e:
+        return rest + ['-c', conf['CONTEXT'], '-np', conf.get('CHATS') or '1'], \
+            'could not read the model file ({}): no fitting'.format(e)
+    words = rest + ['-c', str(p['context']), '-np', str(p['chats'])]
+    if p.get('offload') is None:
+        return words, p.get('problem', '')
+    moe = p['facts']['moe']
+    if moe:
+        words += ['-ngl', '99'] + (['--n-cpu-moe', str(p['offload'])] if p['offload'] else [])
+    else:
+        words += ['-ngl', str(p['facts']['layers'] - p['offload']) if p['offload'] else '99']
+    why = '{} of {} layers in main memory: about {} MB on the card, {} MB kept free, {} MB for the desktop'.format(
+        p['offload'], p['facts']['layers'], p['model_mb'], p['room'], p['desktop_mb'])
+    if p.get('stepped'):
+        why += ' (one more each time it ran out of graphics memory: {})'.format(p['stepped'])
+    if not p['fits']:
+        why += '. It does not fit with this much context: it may run out of graphics memory'
+    return words, why
+
+
+# ---- watching the engine
+
+OOM = re.compile(r'out of memory|cudaMalloc failed|CUDA error: out of memory|failed to allocate', re.I)
+
+
+def metrics(port):
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:%s/metrics' % port, timeout=5) as r:
+            text = r.read().decode()
+    except Exception:
+        return None
+    found = {}
+    for name in ('prompt_tokens_total', 'prompt_seconds_total', 'tokens_predicted_total', 'tokens_predicted_seconds_total'):
+        m = re.search(r'^llamacpp:%s\s+([0-9.e+]+)' % name, text, re.M)
+        if m:
+            found[name] = float(m.group(1))
+    return found
+
+
+def healthy(port):
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:%s/health' % port, timeout=3) as r:
+            return json.loads(r.read()).get('status') == 'ok'
+    except Exception:
+        return False
+
+
+def record(update):
+    """Changes seen.json; the engine's watcher is its only writer."""
+    data = load(SEEN)
+    update(data)
+    try:
+        save(SEEN, data)
+    except OSError:
+        pass
+
+
+def watch(command):
+    conf = settings()
+    p = None
+    try:
+        p = plan(conf=conf) if conf.get('MODEL') else None
+    except (OSError, ValueError):
+        pass
+    port = conf.get('PORT') or '1234'
+    engine = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda s, f: engine.send_signal(s))
+    ran_out = threading.Event()
+
+    def relay():
+        for raw in engine.stdout:
+            line = raw.decode('utf-8', 'replace')
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            if OOM.search(line):
+                ran_out.set()
+
+    reader = threading.Thread(target=relay, daemon=True)
+    reader.start()
+    started = time.monotonic()
+    loaded = False
+    last = None
+    total = {'read': [0.0, 0.0], 'write': [0.0, 0.0]}
+    while engine.poll() is None:
+        time.sleep(2 if not loaded else LOOK_EVERY)
+        if not loaded and healthy(port):
+            loaded = True
+            last = {}           # the engine's counters start at nothing
+            time.sleep(3)
+            if p and p.get('card') and p.get('offload') is not None:
+                used = users().get(engine.pid)
+                if used:
+                    mine = {'model': p['model_key'], 'card': p['card']['name'], 'context': p['context'],
+                            'chats': p['chats'], 'on_card': p['offload'], 'model_used_mb': used,
+                            'load_seconds': round(time.monotonic() - started, 1), 'when': time.strftime('%Y-%m-%d'),
+                            'source': 'seen'}
+
+                    def add(data, mine=mine):
+                        same = lambda r: all(r.get(k) == mine[k] for k in ('model', 'card', 'context', 'chats', 'on_card', 'source'))
+                        before = next((r for r in data.get('measured', []) if same(r)), {})
+                        for k in ('write', 'read', 'runs', 'write_tokens', 'read_tokens'):
+                            if k in before:
+                                mine[k] = before[k]
+                        data['measured'] = ([r for r in data.get('measured', []) if not same(r)] + [mine])[-200:]
+                    record(add)
+            continue
+        if not loaded:
+            continue
+        # The desktop and programs: what the card holds besides the engine.
+        card = the_card(conf.get('CARD') or '')
+        if card:
+            others = card['used'] - users().get(engine.pid, 0)
+            day = time.strftime('%Y-%m-%d')
+
+            def note(data, others=others, day=day):
+                days = data.setdefault('others', {})
+                days[day] = max(days.get(day, 0), others)
+                for d in sorted(days)[:-14]:
+                    del days[d]
+            record(note)
+        # Speed in use: what the engine read and wrote since the last look.
+        now = metrics(port)
+        if now and last is not None and p and p.get('offload') is not None:
+            for kind, n, s in (('read', 'prompt_tokens_total', 'prompt_seconds_total'),
+                               ('write', 'tokens_predicted_total', 'tokens_predicted_seconds_total')):
+                dn, ds = now.get(n, 0) - last.get(n, 0), now.get(s, 0) - last.get(s, 0)
+                if dn > 0 and ds > 0:
+                    total[kind][0] += dn
+                    total[kind][1] += ds
+            if total['write'][0] >= 2000:
+                def speed(data, t=dict(total)):
+                    mine = lambda r: r.get('model') == p['model_key'] and r.get('context') == p['context'] and \
+                        r.get('chats') == p['chats'] and r.get('on_card') == p['offload'] and r.get('source') == 'seen'
+                    if not any(mine(r) for r in data.get('measured', [])):
+                        data.setdefault('measured', []).append({
+                            'model': p['model_key'], 'card': p['card']['name'], 'context': p['context'],
+                            'chats': p['chats'], 'on_card': p['offload'], 'when': time.strftime('%Y-%m-%d'), 'source': 'seen'})
+                    for r in data.get('measured', []):
+                        if mine(r):
+                            wt, rt = r.get('write_tokens', 0), r.get('read_tokens', 0)
+                            ws, rs = (wt / r['write'] if r.get('write') else 0), (rt / r['read'] if r.get('read') else 0)
+                            wt, ws = wt + t['write'][0], ws + t['write'][1]
+                            rt, rs = rt + t['read'][0], rs + t['read'][1]
+                            r.update(write=round(wt / ws, 1), write_tokens=int(wt))
+                            if rs:
+                                r.update(read=round(rt / rs, 1), read_tokens=int(rt))
+                            r['runs'] = max(1, int(wt // 400))
+                record(speed)
+                total = {'read': [0.0, 0.0], 'write': [0.0, 0.0]}
+        last = now or last
+    reader.join(5)
+    code = engine.returncode
+    if ran_out.is_set() and p:
+        here = settings_key(p['model'], p['context'], p['chats'], p['room'], p['on_card'])
+
+        def step(data):
+            old = data.get('step', {})
+            n = old.get('layers', 0) + 1 if old.get('settings') == here else 1
+            data['step'] = {'settings': here, 'layers': n, 'when': time.strftime('%Y-%m-%d %H:%M')}
+        record(step)
+        print('model-fit: it ran out of graphics memory; next time one more layer stays in main memory', flush=True)
+        return code or 1
+    return code
+
+
+def main(argv):
+    if not argv or argv[0] in ('-h', '--help'):
+        print(__doc__.strip())
+        return 0
+    what, rest = argv[0], argv[1:]
+    opts = {}
+    i = 0
+    while i < len(rest):
+        if rest[i] == '--':
+            break
+        if rest[i].startswith('--') and i + 1 < len(rest):
+            opts[rest[i][2:].replace('-', '_')] = rest[i + 1]
+            i += 2
+        else:
+            i += 1
+    num = lambda k: int(opts[k]) if opts.get(k, '').isdigit() else None
+    if what == 'info':
+        print(json.dumps(info(rest[0] if rest else chosen()['model'], without_ours(chosen()['args'])), indent=1))
+    elif what == 'plan':
+        on = opts.get('on_card')
+        print(json.dumps(plan(num('context'), num('chats'), num('room'), int(on) if on and on.isdigit() else on,
+                              opts.get('model')), indent=1))
+    elif what == 'choices':
+        print(json.dumps(choices(num('room')), indent=1))
+    elif what == 'args':
+        words, why = run_args()
+        print('\n'.join(words))
+        if why:
+            print('model-fit: ' + why, file=sys.stderr)
+    elif what == 'seen':
+        print(json.dumps(load(SEEN), indent=1))
+    elif what == 'watch':
+        command = rest[rest.index('--') + 1:] if '--' in rest else rest
+        return watch(command)
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

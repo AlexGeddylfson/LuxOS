@@ -3,15 +3,23 @@
 # comes with Ollama.
 set -eu
 NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3 CACHE_RAM=auto
-. /etc/luxos/model.conf
+# LUXOS_MODEL_CONF and LUXOS_LIB: for tests; the service uses neither.
+CONF="${LUXOS_MODEL_CONF:-/etc/luxos/model.conf}" LIB="${LUXOS_LIB:-/usr/lib/luxos}"
+. "$CONF"
 more=()
+# Context, conversations at once and the layers kept in main memory: for a model.conf with CONTEXT,
+# model-fit works them out so that the model fits on the card with ROOM to spare (why, in the log),
+# and gives back ARGS without them. A model.conf from before CONTEXT keeps ARGS as it is.
+if grep -q '^CONTEXT=' "$CONF" && fitted="$("$LIB/model-fit" args)"; then
+  ARGS="$(printf '%s ' $fitted)"
+fi
 # The prompt cache in main memory: a size set in ARGS or CACHE_RAM is used as it is; auto works it
 # out from this computer's memory and how much of it the model itself needs (model-cache-ram).
 case " $ARGS " in
   *" --cache-ram "*|*" --cache-ram="*|*" -cram "*) ;;
   *)
     case "$CACHE_RAM" in
-      ''|auto) CACHE_RAM="$(/usr/lib/luxos/model-cache-ram "$MODEL" "$MMPROJ" "$CARD")" || CACHE_RAM=0 ;;
+      ''|auto) CACHE_RAM="$("$LIB/model-cache-ram" "$MODEL" "$MMPROJ" "$CARD")" || CACHE_RAM=0 ;;
       off) CACHE_RAM=0 ;;
     esac
     [[ "$CACHE_RAM" =~ ^[0-9]+$ ]] || CACHE_RAM=0
@@ -31,7 +39,7 @@ fi
 # model checks them, 1.5-2.4 times as fast with the same answers (Qwen3.8 27B on a 3090). Only for
 # models that have the layer, and not if ARGS chooses speculative decoding itself.
 case " $ARGS " in *" --spec-type "*|*" --spec-type="*) MTP=off ;; esac
-if [ "$MTP" != off ] && /usr/lib/luxos/gguf-mtp "$MODEL" >/dev/null 2>&1; then
+if [ "$MTP" != off ] && "$LIB/gguf-mtp" "$MODEL" >/dev/null 2>&1; then
   more+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DRAFT")
 fi
 # The card(s) it loads on, counted by slot as nvidia-smi and "luxos-model card" do (CUDA's own order
@@ -39,4 +47,7 @@ fi
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 if [ -n "$CARD" ]; then export CUDA_VISIBLE_DEVICES="$CARD"; fi
 # shellcheck disable=SC2086  # ARGS is several arguments
-exec /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" "${more[@]}" $ARGS
+# Under model-fit's watch: it writes down the memory and speed the model was seen with (for the card
+# window), and if the model runs out of graphics memory, the next start keeps one more layer in main
+# memory. --metrics: the speeds it reads.
+exec "$LIB/model-fit" watch -- /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" --metrics "${more[@]}" $ARGS

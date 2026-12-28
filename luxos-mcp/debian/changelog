@@ -1,3 +1,20 @@
+luxos-mcp (2.8) noble; urgency=medium
+
+  * The window "AI model and graphics card" (luxos-card): the card's memory in
+    parts, good choices for this card, sliders for context, conversations at
+    once, room kept free and layers in main memory, with the memory and the
+    speed each choice gives, as measured or seen. Measure a choice; switch,
+    remove or get models.
+  * luxos-helper: model-settings and model-remove (they ask for the password).
+  * The window's Graphics driver part: whether new NVIDIA drivers wait until
+    LuxOS has tested them, and going back to the last one that worked.
+  * luxos-studio-server, a package of its own for a home server: gives the
+    Crane accounts there (Crane Gate's) a LuxOS computer's picture, video and
+    song tools; luxos-studio-server connect URL KEY. The guide "A home server"
+    (/usr/share/doc/luxos-mcp/home-server.md).
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 09:34:03 -0500
+
 luxos-mcp (2.7) noble; urgency=medium
 
   * luxos-studio-mcp: pictures, game art, videos and songs for a Crane on

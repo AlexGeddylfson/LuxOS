@@ -26,7 +26,7 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from luxos_poly import audio, client, config, hearing, screen, speech, words  # noqa: E402
+from luxos_poly import audio, client, config, hearing, screen, speech, wake, words  # noqa: E402
 
 try:
     from luxos_looks.looks import DEFAULT, LOOKS
@@ -280,6 +280,7 @@ class App(Gtk.Application):
         self.hang_up_after = False
         self.reply, self.reply_label = '', None
         self.metering = None          # Settings → Sound's microphone level, while it shows
+        self.wake = wake.Wake(lambda mic: later(self.woken, mic), self.busy)   # "Hey Poly", with the setting on
         self.chat_rows = {}
         self.own_enabled = False
         speech.REMOTE = lambda voice_id, text, speed: self.poly().say_own(voice_id, text, speed)
@@ -326,6 +327,8 @@ class App(Gtk.Application):
         self.show_page('talk' if self.config['server'] else 'sign-in')
         if self.config['server']:
             threading.Thread(target=self.load_agents, daemon=True).start()
+        if self.config['hey_poly']:
+            self.wake.start()
 
     def do_activate(self):
         pass  # the service starts it: it stays out of sight until asked for
@@ -514,6 +517,9 @@ class App(Gtk.Application):
         self.pause.connect('value-changed', lambda *_: self.save_setting(pause=round(self.pause.get_value(), 1)))
         self.interrupt = Gtk.Switch(active=self.config['interrupt'])
         self.interrupt.connect('notify::active', lambda *_: self.save_setting(interrupt=self.interrupt.get_active()))
+        self.hey_poly = Gtk.Switch(active=self.config['hey_poly'])
+        self.hey_poly.connect('notify::active', lambda *_: self.hey_poly_switched())
+        self.hey_poly_note = label('', 'note', width=60)
         self.speak_typed = Gtk.Switch(active=self.config['speak_typed'])
         self.speak_typed.connect('notify::active', lambda *_: self.save_setting(speak_typed=self.speak_typed.get_active()))
         sound = self.settings_page(
@@ -527,8 +533,12 @@ class App(Gtk.Application):
                         ('Loudness of Poly', None, self.volume),
                         ('Try it', None, button('Play a sample', self.sample, 'plain'))]),
             label('TALKING', 'side-head'),
-            self.group([('Talking over Poly stops it', "Best with a headset: speakers would be heard as talking.", self.interrupt),
-                        ('Say answers to typed questions too', None, self.speak_typed)]))
+            self.group([('Hey Poly', 'Say "Hey Poly" to ask without touching anything. The microphone stays open for '
+                        'it, and only those two words are listened for, here on this computer. Not while Poly talks, '
+                        'or in Gaming mode.', self.hey_poly),
+                        ('Talking over Poly stops it', "Best with a headset: speakers would be heard as talking.", self.interrupt),
+                        ('Say answers to typed questions too', None, self.speak_typed)]),
+            self.hey_poly_note)
         self.settings.add_titled(sound, 'sound', 'Sound')
 
         # Voices
@@ -1335,8 +1345,52 @@ class App(Gtk.Application):
             self.voice.stop()
         self.listen_once(call=False)
 
-    def listen_once(self, call):
+    # ── Hey Poly ──
+
+    def busy(self):
+        """Poly is listening, thinking or talking, or the microphone is in use elsewhere in it (asked from
+        Hey Poly's thread)."""
+        return bool(not self.config['server'] or self.calling or self.listening is not None or self.metering is not None
+                    or self.recording is not None or (self.voice and self.voice.talking())
+                    or self.orb.mode in ('listening', 'thinking', 'speaking'))
+
+    def woken(self, mic):
+        if self.busy() or not self.config['hey_poly']:
+            mic.close()
+            return
+        self.show()
+        self.listen_once(call=False, mic=mic)
+
+    def hey_poly_switched(self):
+        on = self.hey_poly.get_active()
+        self.save_setting(hey_poly=on)
+        self.hey_poly_note.set_text('')
+        if not on:
+            self.wake.stop()
+        elif not wake.here():
+            self.hey_poly_note.set_text('Getting Hey Poly (18 MB, from Extras). It starts by itself when it is here.')
+            try:      # it asks for the password, as Extras does
+                Gio.Subprocess.new(['luxos-extras', 'add', 'hey-poly'], Gio.SubprocessFlags.STDOUT_SILENCE).wait_async()
+            except GLib.Error as e:
+                self.hey_poly_note.set_text('Extras could not be started: {}'.format(e.message))
+                return
+            GLib.timeout_add_seconds(5, self.hey_poly_arrived)
+        else:
+            self.wake.start()
+
+    def hey_poly_arrived(self):
+        if not self.config['hey_poly']:
+            return False
+        if not wake.here():
+            return True                 # look again in 5 seconds
+        self.hey_poly_note.set_text('')
+        self.wake.start()
+        return False
+
+    def listen_once(self, call, mic=None):
         if not hearing.here() or not speech.here():
+            if mic is not None:
+                mic.close()
             self.bubble('Poly\'s voices and hearing aren\'t on this computer yet. They\'re in Extras: "Poly". '
                         'Typing works without them.', False, wrong=True)
             if call:
@@ -1353,9 +1407,11 @@ class App(Gtk.Application):
 
         def heard_it():
             if not self.speech_ready():
+                if mic is not None:
+                    mic.close()
                 return later(self.listened, mine, None, call)
             later(self.says, 'Listening', 'listening')
-            text = self.ears.listen(stop.is_set, pause=self.config['pause'], level=level,
+            text = self.ears.listen(stop.is_set, pause=self.config['pause'], level=level, mic=mic,
                                     started=lambda: later(self.says, 'Listening…', 'listening'))
             later(self.listened, mine, text, call)
         threading.Thread(target=heard_it, daemon=True).start()

@@ -1,0 +1,20 @@
+#!/bin/sh
+# The start menu's "LuxOS: go back to a snapshot" (GRUB, for computers that start by BIOS): the
+# system's own kernel, starting luxos-rescue instead of the desktop.
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+[ -x /usr/lib/luxos/luxos-rescue ] || exit 0
+[ -e /boot/vmlinuz ] && [ -e /boot/initrd.img ] || exit 0
+device="$(${grub_probe} --target=device /boot)"
+root_uuid="$(${grub_probe} --target=fs_uuid --device "$(${grub_probe} --target=device /)" 2>/dev/null || true)"
+[ -n "$root_uuid" ] || exit 0
+kernel="$(make_system_path_relative_to_its_root /boot/vmlinuz)"
+initrd="$(make_system_path_relative_to_its_root /boot/initrd.img)"
+echo "Adding: LuxOS: go back to a snapshot" >&2
+cat <<ENTRY
+menuentry 'LuxOS: go back to a snapshot' --class luxos --class recovery {
+$(prepare_grub_to_access_device "$device" | sed 's/^/	/')
+	linux	$kernel root=UUID=$root_uuid ro systemd.unit=luxos-rescue.target
+	initrd	$initrd
+}
+ENTRY

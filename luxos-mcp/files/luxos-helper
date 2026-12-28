@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -388,6 +389,84 @@ def model(name, card=''):
     return {'model': name, 'card': card or None, 'said': ' '.join(said)}
 
 
+# What model_settings_save writes; what model-fit chooses from them is taken out of ARGS.
+FIT_WORDS = {'-c': 1, '--ctx-size': 1, '-np': 1, '--parallel': 1, '-ngl': 1, '--gpu-layers': 1,
+             '--n-gpu-layers': 1, '-ncmoe': 1, '--n-cpu-moe': 1, '-fit': 1, '--fit': 1, '-fitt': 1,
+             '--fit-target': 1, '-fitc': 1, '--fit-ctx': 1}
+
+
+def model_settings_save():
+    """The card window's choice, as JSON on stdin: {"context", "chats", "room", "on_card"}. Written into
+    /etc/luxos/model.conf (undoable, like every settings change), ARGS without what they replace, and
+    the model started again if it runs now."""
+    try:
+        asked = json.loads(sys.stdin.read(4096))
+        context, chats, room = int(asked['context']), int(asked['chats']), int(asked['room'])
+        on_card = asked.get('on_card', 'auto')
+    except (ValueError, KeyError, TypeError):
+        stop('Those are not model settings.')
+    if not (1024 <= context <= 4194304 and 1 <= chats <= 16 and 0 <= room <= 65536):
+        stop('Context is 1024 to 4194304 tokens, chats 1 to 16, room 0 to 65536 MB.')
+    if on_card != 'auto' and not (isinstance(on_card, int) and 0 <= on_card <= 512):
+        stop('On the card is auto or a number of layers.')
+    text = read(MODEL_CONFIG)
+    if text is None:
+        stop('There is no model set up yet.')
+    lines, seen = [], set()
+    values = {'CONTEXT': str(context), 'CHATS': str(chats), 'ROOM': str(room), 'ON_CARD': str(on_card)}
+    for line in text.splitlines():
+        key = line.split('=', 1)[0].strip()
+        if key in values:
+            if key not in seen:
+                lines.append('{}={}'.format(key, values[key]))
+                seen.add(key)
+            continue
+        if key == 'ARGS':
+            try:
+                words = shlex.split(line.split('=', 1)[1])
+                words = words[0].split() if len(words) == 1 else words
+            except ValueError:
+                stop('ARGS in {} could not be read.'.format(MODEL_CONFIG))
+            kept, skip = [], 0
+            for word in words:
+                if skip:
+                    skip -= 1
+                    continue
+                name = word.split('=', 1)[0]
+                if name in FIT_WORDS:
+                    skip = 0 if '=' in word else FIT_WORDS[name]
+                    continue
+                if not re.fullmatch(r'[A-Za-z0-9_.,:=/+*|^()\[\]\\-]+', word):
+                    # Not $, ` or ": model.conf is read by the shell.
+                    stop('ARGS has a setting that can\'t be kept as it is: {}'.format(word))
+                kept.append(word)
+            line = 'ARGS="{}"'.format(' '.join(kept))
+        lines.append(line)
+    missing = [k for k in values if k not in seen]
+    if missing:
+        lines += ['', '# How it uses the graphics card: set by the window "AI model and graphics card".']
+        lines += ['{}={}'.format(k, values[k]) for k in missing]
+    done = change(MODEL_CONFIG, '\n'.join(lines) + '\n', 'The AI model on the card: {} tokens, {} at once, {} MB kept free, {} in main memory'.format(
+        context, chats, room, 'as fits' if on_card == 'auto' else '{} layers'.format(on_card)))
+    now = json.loads(read(STATE) or '{"mode": "ai"}')
+    restarted = False
+    if models_run(now) and not os.path.exists(LENT) and \
+            subprocess.run(['systemctl', 'is-enabled', '--quiet', 'luxos-model']).returncode == 0:
+        subprocess.run(['systemctl', 'restart', '--no-block', 'luxos-model'], check=False)
+        restarted = True
+    return dict(done, restarted=restarted)
+
+
+def model_remove(name):
+    """Removes a model that isn't running (luxos-model remove)."""
+    if not re.fullmatch(r'[A-Za-z0-9._:/-]{1,200}', name) or '..' in name or name.startswith('/'):
+        stop('That is not a model name.')
+    done = subprocess.run(['/usr/bin/luxos-model', 'remove', name], capture_output=True, text=True, timeout=300)
+    if done.returncode:
+        stop(done.stderr.strip() or done.stdout.strip() or 'It was not removed.')
+    return {'removed': name, 'said': done.stdout.strip()}
+
+
 def holder():
     """The unit the card is lent to (an empty file is from before there were several)."""
     return ((read(LENT) or '').split() or ['luxos-lend.service'])[0]
@@ -450,6 +529,8 @@ ACTIONS = {
     'mode': mode,
     'modes-save': modes_save,
     'model': model,
+    'model-settings': model_settings_save,
+    'model-remove': model_remove,
     'lend': lend,
 }
 

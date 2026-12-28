@@ -1,3 +1,9 @@
+luxos-extras (1.17) noble; urgency=medium
+
+  * Hey Poly: the keyword model (18 MB) for saying "Hey Poly" to Poly.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 10:19:37 -0500
+
 luxos-extras (1.16) noble; urgency=medium
 
   * Blender knows whether the model holds the card from the mode itself, so

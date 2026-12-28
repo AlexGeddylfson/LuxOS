@@ -1,0 +1,3 @@
+#!/bin/sh
+# After a kernel update: the start menu's "LuxOS: go back to a snapshot" for systemd-boot.
+[ -x /usr/lib/luxos/luxos-rescue-entry ] && /usr/lib/luxos/luxos-rescue-entry || true

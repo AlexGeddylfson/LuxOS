@@ -7,7 +7,8 @@ Standards-Version: 4.6.2
 
 Package: luxos-safety
 Architecture: all
-Depends: ${misc:Depends}, python3, timeshift, ufw, unattended-upgrades, ca-certificates
+Depends: ${misc:Depends}, python3, timeshift, ufw, unattended-upgrades, ca-certificates, pkexec
 Description: keeps LuxOS up to date and safe
  LuxOS's own updates, security updates that install themselves, a snapshot of
- the system before each update, and a firewall that is on.
+ the system before each update (with "Undo the last update", and "LuxOS: go
+ back to a snapshot" in the start menu), and a firewall that is on.

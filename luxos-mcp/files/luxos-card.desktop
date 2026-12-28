@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AI model and graphics card
+GenericName=AI model settings
+Comment=See how the AI model uses the graphics card, choose its context and speed, and switch or remove models
+Exec=luxos-card
+Icon=luxos-crane
+Terminal=false
+Categories=Settings;System;
+Keywords=model;ai;gpu;vram;graphics;memory;context;speed;crane;llm;

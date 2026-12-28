@@ -1,0 +1,5 @@
+[Unit]
+Description=Going back to a snapshot, before the desktop
+Requires=basic.target luxos-rescue.service
+After=basic.target luxos-rescue.service
+AllowIsolate=yes

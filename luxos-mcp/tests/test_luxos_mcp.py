@@ -432,6 +432,62 @@ class Helper(unittest.TestCase):
                 pass
             self.assertEqual((self.helper.holder(), self.helper.returns()), ('luxos-lend.service', True))
 
+    def save_model(self, asked, conf, state='{"mode": "ai", "models": true}'):
+        with open(self.helper.MODEL_CONFIG, 'w') as file:
+            file.write(conf)
+        os.makedirs(os.path.dirname(self.helper.STATE), exist_ok=True)
+        with open(self.helper.STATE, 'w') as file:
+            file.write(state)
+        self.helper.LENT = self.helper.STATE + '.lent'
+        calls = []
+
+        def put(path, content, mode=0o644, owner=(0, 0)):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as file:
+                file.write(content)
+
+        def run(command, **options):
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0)
+        with mock.patch.object(self.helper, 'put', put), mock.patch.object(self.helper.subprocess, 'run', run), \
+                mock.patch('sys.stdin', io.StringIO(json.dumps(asked))):
+            done = self.helper.model_settings_save()
+        with open(self.helper.MODEL_CONFIG) as file:
+            return done, file.read(), calls
+
+    def test_model_settings(self):
+        old = 'NAME=x\nARGS="--no-webui -c 163840 -np 3 -ngl 99 --n-cpu-moe 3 -ot per_layer_token_embd=CPU --fit=on"\nCARD=\n'
+        done, text, calls = self.save_model({'context': 65536, 'chats': 2, 'room': 1536, 'on_card': 'auto'}, old)
+        self.assertIn('ARGS="--no-webui -ot per_layer_token_embd=CPU"', text)
+        for line in ('CONTEXT=65536', 'CHATS=2', 'ROOM=1536', 'ON_CARD=auto', 'CARD='):
+            self.assertIn(line + '\n', text)
+        self.assertTrue(done['restarted'])
+        self.assertIn(['systemctl', 'restart', '--no-block', 'luxos-model'], calls)
+        # Saved again: each setting once, in its place.
+        done, again, calls = self.save_model({'context': 32768, 'chats': 1, 'room': 1024, 'on_card': 4}, text)
+        self.assertEqual(again.count('CONTEXT='), 1)
+        self.assertIn('ON_CARD=4\n', again)
+        # Undoable, like every settings change.
+        self.assertTrue(os.path.exists(os.path.join(self.helper.HISTORY, done['id'] + '.json')))
+
+    def test_model_settings_not_while_gaming(self):
+        conf = 'NAME=x\nARGS="-ngl 99"\n'
+        done, _, calls = self.save_model({'context': 32768, 'chats': 1, 'room': 1024}, conf, '{"mode": "gaming", "models": false}')
+        self.assertFalse(done['restarted'])
+        self.assertFalse([c for c in calls if 'restart' in c])
+
+    def test_model_settings_refused(self):
+        conf = 'NAME=x\nARGS="-ngl 99"\n'
+        for asked in ({'context': 10, 'chats': 1, 'room': 0}, {'context': 32768, 'chats': 0, 'room': 0},
+                      {'context': 32768, 'chats': 1, 'room': 0, 'on_card': 'all'}, {'context': 'x'}, []):
+            with self.assertRaises(SystemExit, msg=asked):
+                self.save_model(asked, conf)
+        with self.assertRaises(SystemExit):           # $ in ARGS: the shell would read it
+            self.save_model({'context': 32768, 'chats': 1, 'room': 0}, 'ARGS="--alias $(id)"\n')
+        with mock.patch.object(self.helper.subprocess, 'run', side_effect=AssertionError('ran luxos-model')):
+            for name in ('../etc', '/etc/passwd', 'a b', ''):
+                self.refuses(self.helper.model_remove, name)
+
     @unittest.skipUnless(os.geteuid() == 0, 'needs root')
     def test_write_and_restore(self):
         path = '/etc/luxos-test.conf'

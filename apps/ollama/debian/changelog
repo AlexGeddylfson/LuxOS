@@ -1,3 +1,19 @@
+ollama (0.40.25+luxos14) noble; urgency=medium
+
+  * model-fit: the model is fitted to the graphics card each time it starts.
+    model.conf has CONTEXT, CHATS, ROOM (graphics memory kept free) and
+    ON_CARD (auto, or layers kept in main memory); it keeps as few layers in
+    main memory as fit, from the model file and from what each load used.
+  * If the model runs out of graphics memory, it starts again with one more
+    layer in main memory (written down in /var/lib/luxos-model).
+  * The memory and speed each setting was seen with are written down for the
+    window "AI model and graphics card"; speeds measured on an RTX 3090 come
+    with it (model-measure measures a setting).
+  * luxos-model remove NAME; luxos-model shows how the model fits the card.
+  * A new model starts with 32K of context, fitted to the card.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 09:34:03 -0500
+
 ollama (0.40.25+luxos13) noble; urgency=medium
 
   * luxos-model reads whether the mode runs the models from the mode itself,

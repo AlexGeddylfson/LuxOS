@@ -1,0 +1,211 @@
+#!/usr/bin/python3
+"""luxos-studio-server: gives Crane accounts on a home server the picture, video and song tools of a LuxOS
+computer (its Studio: "luxos-mcp studio on" there gives the address and key).
+
+  luxos-studio-server                         each Crane account here, and whether it has the tools
+  luxos-studio-server connect URL KEY [N...]  give them to these accounts (all, without numbers)
+  luxos-studio-server disconnect [N...]       take them away again
+
+Crane Gate's layout is looked for (each person N with a Crane at /srv/crane/run/N/crane.sock, their files in
+/srv/crane/people/N), as Crane's own server setup makes it. For one Crane of your own instead:
+  --socket PATH --data DIR --workspace DIR   (its socket, CRANE_DATA_DIR and CRANE_WORKSPACE)
+
+What is made is kept in each person's projects, in "made". The key is kept in each person's Crane folder,
+readable by them only. Run it as root (it writes in each person's folder).
+"""
+import glob
+import http.client
+import json
+import os
+import pwd
+import socket
+import sys
+import urllib.parse
+
+NAME = 'luxos-studio'
+TOOL = os.environ.get('LUXOS_STUDIO_TOOL', '/usr/share/luxos-studio-server/luxos-studio-mcp')
+RUN = os.environ.get('LUXOS_CRANE_RUN', '/srv/crane/run')
+PEOPLE = os.environ.get('LUXOS_CRANE_PEOPLE', '/srv/crane/people')
+
+
+class Problem(Exception):
+    pass
+
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__('localhost', timeout=60)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(60)
+        self.sock.connect(self.path)
+
+
+def ask(sock, method, path, body=None):
+    conn = UnixHTTP(sock)
+    try:
+        conn.request(method, path, body=None if body is None else json.dumps(body),
+                     headers={'Content-Type': 'application/json'})
+        answer = conn.getresponse()
+        data = answer.read()
+    except OSError as e:
+        raise Problem('Crane does not answer at {}: {}'.format(sock, e))
+    finally:
+        conn.close()
+    try:
+        found = json.loads(data or b'{}')
+    except ValueError:
+        found = {}
+    if answer.status >= 400:
+        raise Problem('Crane said {}: {}'.format(answer.status, found.get('error') or data[:200].decode(errors='replace')))
+    return found
+
+
+class Account:
+    def __init__(self, label, sock, data, workspace, owner=None):
+        self.label, self.sock, self.data, self.workspace, self.owner = label, sock, data, workspace, owner
+
+    @property
+    def settings(self):
+        return os.path.join(self.data, 'studio.json')
+
+    def servers(self):
+        return ask(self.sock, 'GET', '/api/mcp-servers').get('servers') or []
+
+    def ours(self):
+        return next((s for s in self.servers() if s.get('name') == NAME), None)
+
+    def connect(self, url, key):
+        made = os.path.join(self.workspace, 'made')
+        self._write(self.settings, json.dumps({'url': url, 'key': key}) + '\n', 0o600)
+        if not os.path.isdir(made):
+            os.makedirs(made, exist_ok=True)
+            self._own(made)
+        body = {'name': NAME, 'transport': 'stdio', 'command': sys.executable if os.path.exists(sys.executable) else '/usr/bin/python3',
+                'args': [TOOL], 'enabled': True,
+                'env': {'STUDIO_CONFIG': self.settings, 'SAVE_DIR': made, 'WORKSPACE': self.workspace}}
+        have = self.ours()
+        if have:
+            found = ask(self.sock, 'PUT', '/api/mcp-servers/' + urllib.parse.quote(str(have.get('id')), safe=''), body)
+        else:
+            found = ask(self.sock, 'POST', '/api/mcp-servers', body)
+        mine = next((s for s in found.get('servers') or [] if s.get('name') == NAME), {})
+        return mine
+
+    def disconnect(self):
+        have = self.ours()
+        if have:
+            ask(self.sock, 'DELETE', '/api/mcp-servers/' + urllib.parse.quote(str(have.get('id')), safe=''))
+        if os.path.exists(self.settings):
+            os.remove(self.settings)
+        return bool(have)
+
+    def _write(self, path, text, mode):
+        new = path + '.new'
+        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        os.chmod(new, mode)
+        self._own(new)
+        os.replace(new, path)
+
+    def _own(self, path):
+        if self.owner is not None and os.geteuid() == 0:
+            os.chown(path, self.owner.pw_uid, self.owner.pw_gid)
+
+
+def accounts(args):
+    if args.get('socket'):
+        return [Account('this Crane', args['socket'], args['data'], args['workspace'])]
+    found = []
+    for sock in sorted(glob.glob(os.path.join(RUN, '*', 'crane.sock')), key=lambda p: (len(p), p)):
+        number = os.path.basename(os.path.dirname(sock))
+        home = os.path.join(PEOPLE, number)
+        try:
+            owner = pwd.getpwuid(os.stat(home).st_uid)
+        except (OSError, KeyError):
+            owner = None
+        found.append(Account(number, sock, os.path.join(home, 'crane'), os.path.join(home, 'projects'), owner))
+    return found
+
+
+def status(found):
+    if not found:
+        print('No Crane accounts here: no {}/N/crane.sock. For a Crane of your own, give --socket, --data and '
+              '--workspace.'.format(RUN))
+        return 1
+    for a in found:
+        try:
+            s = a.ours()
+            if not s:
+                said = 'no studio tools'
+            else:
+                url = ''
+                try:
+                    with open(a.settings) as f:
+                        url = json.load(f).get('url', '')
+                except (OSError, ValueError):
+                    pass
+                said = 'studio tools from {}: {}'.format(url or '?', 'connected, {} tools'.format(s.get('tool_count'))
+                                                         if s.get('connected') else 'not connected ({})'.format(s.get('error') or 'starting'))
+        except Problem as e:
+            said = str(e)
+        print('Account {}: {}'.format(a.label, said))
+    return 0
+
+
+def main(argv):
+    args, words = {}, []
+    i = 0
+    while i < len(argv):
+        if argv[i] in ('--socket', '--data', '--workspace') and i + 1 < len(argv):
+            args[argv[i][2:]] = argv[i + 1]
+            i += 2
+            continue
+        words.append(argv[i])
+        i += 1
+    if args.get('socket') and not (args.get('data') and args.get('workspace')):
+        print('With --socket, give --data and --workspace too.', file=sys.stderr)
+        return 2
+    found = accounts(args)
+    if not words or words == ['status']:
+        return status(found)
+    word, rest = words[0], words[1:]
+    if word == 'connect' and len(rest) >= 2:
+        url, key, numbers = rest[0].rstrip('/'), rest[1], rest[2:]
+        if not url.startswith(('http://', 'https://')):
+            print('The address is like http://my-pc.local:7391 ("luxos-mcp studio on" on the LuxOS computer says it).',
+                  file=sys.stderr)
+            return 2
+    elif word == 'disconnect':
+        numbers = rest
+    else:
+        print(__doc__.strip())
+        return 2
+    chosen = [a for a in found if not numbers or a.label in numbers]
+    missing = [n for n in numbers if n not in {a.label for a in found}]
+    if missing or not chosen:
+        print('No such account here: {}.'.format(', '.join(missing) or 'none at all'), file=sys.stderr)
+        return 1
+    if not args.get('socket') and os.geteuid() != 0:
+        print('Run it with sudo: it writes in each person\'s folder.', file=sys.stderr)
+        return 1
+    code = 0
+    for a in chosen:
+        try:
+            if word == 'connect':
+                s = a.connect(url, key)
+                print('Account {}: {}'.format(a.label, 'connected, {} tools'.format(s.get('tool_count')) if s.get('connected')
+                                              else 'added; not connected yet: {}'.format(s.get('error') or 'starting')))
+            else:
+                print('Account {}: {}'.format(a.label, 'taken away' if a.disconnect() else 'had none'))
+        except (Problem, OSError) as e:
+            print('Account {}: {}'.format(a.label, e), file=sys.stderr)
+            code = 1
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

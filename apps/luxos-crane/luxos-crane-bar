@@ -19,6 +19,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
+from luxos_crane import link  # noqa: E402
 from luxos_crane.client import Crane, NoService, gaming, launch  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
 
@@ -247,6 +248,9 @@ class Bar(Gtk.Application):
     def sent(self, _, wrong):
         text, self.pending = self.pending, None
         if wrong:  # the question stays in the entry
+            seen = link.last()
+            if seen.get('reason') not in (None, 'online', 'starting') and seen.get('text'):
+                wrong = '{}\n{}'.format(wrong, seen['text'])
             self.trouble(wrong)
         elif self.entry.get_text().strip() == text:
             self.entry.set_text('')
@@ -256,6 +260,12 @@ class Bar(Gtk.Application):
         last = self.said.get_children()[-1:]
         if not (last and last[0].get_text() == text):  # it's tried again every few seconds
             self.add(text, 'wrong')
+        seen = link.last()            # luxos-crane-link: why it is offline, if it knows
+        if seen.get('reason') in ('no-service', 'stalled'):
+            self.choose(None, ('Reconnect', lambda: (launch(['luxos-crane-link', 'reconnect']),
+                                                     self.state.set_text('Connecting again…'))),
+                        ('Open Crane\'s settings', lambda: (launch(['crane-app']), self.hide())), ('Close', lambda: None))
+            return
         self.choose(None, ('Open Crane\'s settings', lambda: (launch(['crane-app']), self.hide())), ('Close', lambda: None))
 
     def switch(self):

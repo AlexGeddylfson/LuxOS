@@ -16,6 +16,9 @@ sudo luxos-model use NAME                       run another of them. The setting
                                                 was running are kept, and come back with it
 sudo luxos-model card N|N,M|all                 which graphics card(s) it loads on, counted in the
                                                 order of their slots, as nvidia-smi does
+sudo luxos-model remove NAME                    remove a model that isn't running: a file copied
+                                                here, or one of Ollama's. A file used where it is
+                                                stays; only its saved settings go
 sudo luxos-model off                            stop running a model, but keep the file
 sudo luxos-model share on|off                   let other computers on this network use
                                                 the model. There is no password.
@@ -25,9 +28,11 @@ TEXT
 CONFIG=/etc/luxos/model.conf
 PLACE=/var/lib/luxos/models
 SAVED=/etc/luxos/models.d      # each model's own settings, kept when another runs
-# What a model gets the first time it runs: one conversation, 32K tokens. Its own settings
-# (context, conversations at once) are for the person to tune in /etc/luxos/model.conf.
-FIRST_ARGS="--no-webui -c 32768 -np 1 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on -ngl 99"
+# What a model gets the first time it runs: one conversation, 32K tokens, fitted to the card. Its own
+# settings are for the person to tune in the card window, or /etc/luxos/model.conf.
+FIRST_ARGS="--no-webui --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on"
+FIRST_FIT='CONTEXT=32768\nCHATS=1\nROOM=1024\nON_CARD=auto\n'
+
 SHARED=/var/lib/luxos/shared   # the port that is open, if one is
 
 share() {
@@ -121,12 +126,14 @@ use)
     [ -n "$model" ] || { rm -f "$new"; echo "No model called $want here. See luxos-model list" >&2; exit 1; }
     [ "$(head -c 4 -- "$model")" = GGUF ] || { rm -f "$new"; echo "$model is not a GGUF model." >&2; exit 1; }
     runuser -u ollama -- test -r "$model" || { rm -f "$new"; echo "The model service may not read $model." >&2; exit 1; }
-    grep -vE '^(NAME|MODEL|MMPROJ|ARGS)=' "$CONFIG" > "$new"
+    grep -vE '^(NAME|MODEL|MMPROJ|ARGS|CONTEXT|CHATS|ROOM|ON_CARD)=' "$CONFIG" > "$new"
     printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\nARGS="%s"\n' "$want" "$model" "$mmproj" "$FIRST_ARGS" >> "$new"
+    printf "$FIRST_FIT" >> "$new"
   fi
-  # A model bigger than the graphics card never fits: refused before anything stops.
+  # A model bigger than the graphics card fits only if it can keep layers in main memory: model-fit
+  # does that for a model.conf with CONTEXT. One without, as before: refused before anything stops.
   card="$(graphics_mb "$(CARD=; . "$new"; echo "$CARD")")" size=$(( $(stat -Lc %s "$model") / 1048576 ))
-  if [ -n "$card" ] && [ "$size" -gt $(( card - 1024 )) ]; then
+  if ! grep -q '^CONTEXT=' "$new" && [ -n "$card" ] && [ "$size" -gt $(( card - 1024 )) ]; then
     rm -f "$new"; echo "$want needs about $((size / 1024)) GB, more than the $((card / 1024)) GB of graphics memory it may use." >&2; exit 1
   fi
   [ -z "$NAME" ] || cp -- "$CONFIG" "$SAVED/$(saved_name "$NAME").conf"
@@ -161,6 +168,9 @@ status)
            *) echo "Prompt cache: $CACHE_RAM MB (CACHE_RAM)" ;;
          esac ;;
     esac
+    if grep -q '^CONTEXT=' "$CONFIG"; then
+      echo "Graphics card: $(/usr/lib/luxos/model-fit args 2>&1 >/dev/null | sed 's/^model-fit: //')"
+    fi
     if systemctl is-active --quiet luxos-model-awake; then echo "Keeps this computer awake: yes, while the model runs"
     else echo "Keeps this computer awake: no"; fi
     curl --noproxy '*' -s -m 3 "http://127.0.0.1:$PORT/health" || true; echo
@@ -227,6 +237,25 @@ card)
   # LATER=1: it restarts in a moment anyway (the bar's menu changes both at once).
   if [ -z "${LATER:-}" ] && systemctl is-enabled --quiet luxos-model && ai_mode; then systemctl restart luxos-model; fi
   if [ -n "$want" ]; then echo "It loads on card $want."; else echo "It loads on every card."; fi ;;
+remove)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  want="${2:?which model? See luxos-model list}"
+  [[ "$want" =~ ^[A-Za-z0-9._:/-]+$ && "$want" != *..* ]] || { echo "That is not a model name." >&2; exit 1; }
+  NAME=; . "$CONFIG"
+  [ "$want" != "$NAME" ] || { echo "$want is the one running: run another first (luxos-model use NAME)." >&2; exit 1; }
+  saved="$SAVED/$(saved_name "$want").conf"
+  if [ -e "$PLACE/$want.gguf" ]; then
+    rm -f -- "$PLACE/$want.gguf" "$saved"
+    echo "$want is removed."
+  elif ollama_models | cut -f1 | grep -qxF -- "$want"; then
+    ollama rm "$want" >/dev/null && rm -f -- "$saved"
+    echo "$want is removed from Ollama."
+  elif [ -e "$saved" ]; then
+    rm -f -- "$saved"
+    echo "The settings kept for $want are removed. Its file stays where it is."
+  else
+    echo "No model called $want here. See luxos-model list" >&2; exit 1
+  fi ;;
 off)
   [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
   systemctl disable --now luxos-model

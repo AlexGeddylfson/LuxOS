@@ -57,6 +57,14 @@ class Mic:
         self.source.close()
 
 
+def once(text):
+    """'What time is it? What time is it?' -> 'What time is it?' (only a whole sentence said twice)."""
+    half = len(text) // 2
+    if len(text) > 8 and text[:half].strip().lower() == text[half:].strip().lower():
+        return text[:half].strip()
+    return text
+
+
 class Ears:
     """Loads the two models once; listen() opens the microphone for one thing said."""
 
@@ -89,18 +97,22 @@ class Ears:
     def write_down(self, samples):
         recognizer = self.load()
         stream = recognizer.create_stream()
+        # A moment of quiet first: Moonshine can say a sentence twice when the sound starts mid-word (as
+        # after "Hey Poly").
+        stream.accept_waveform(RATE, [0.0] * (RATE * 3 // 10))
         stream.accept_waveform(RATE, samples)
         recognizer.decode_stream(stream)
         # Moonshine writes <unk> for a sound it has no word for: noise, not something said.
-        return ' '.join(re.sub(r'<unk>|<\|[^>]*\|>', ' ', stream.result.text).split())
+        return once(' '.join(re.sub(r'<unk>|<\|[^>]*\|>', ' ', stream.result.text).split()))
 
-    def listen(self, stopped, pause=1.0, wait=8.0, level=None, started=None):
+    def listen(self, stopped, pause=1.0, wait=8.0, level=None, started=None, mic=None):
         """What was said, '' for nothing. stopped() ends it early; with words already heard, they count.
 
-        level(0..1) is called a few times a second, for the mic's look; started() when talking begins."""
+        level(0..1) is called a few times a second, for the mic's look; started() when talking begins.
+        mic: one already open (Hey Poly's), closed here at the end."""
         import numpy
         self.load()
-        vad, mic = self.detector(pause), Mic()
+        vad, mic = self.detector(pause), mic or Mic()
         sound, offset = [], 0          # what came in, the oldest dropped past KEPT; offset = samples dropped
         kept, heard, began, last = 0, [], False, time.monotonic()
         opened = last

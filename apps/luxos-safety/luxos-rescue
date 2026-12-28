@@ -1,0 +1,74 @@
+#!/usr/bin/python3 -I
+"""luxos-rescue: what "LuxOS: go back to a snapshot" in the start menu shows, on the screen in text,
+before the desktop: the snapshots of the system, to go back to one; or start as usual."""
+
+import os
+import subprocess
+import sys
+import time
+
+sys.path[:0] = ['/usr/bin']
+SNAPSHOT = '/usr/bin/luxos-snapshot'
+
+
+def snapshots():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader('luxos_snapshot', SNAPSHOT)
+    spec = importlib.util.spec_from_loader('luxos_snapshot', loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod, mod.readable()
+
+
+def main():
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    print('\033[2J\033[H', end='')
+    print('LuxOS: go back to a snapshot\n')
+    print('A snapshot is the system as it was: its programs and settings. Your own files stay as they are.\n')
+    try:
+        mod, found = snapshots()
+    except Exception as e:      # noqa: BLE001
+        print('The snapshots could not be read: {}'.format(e))
+        found, mod = [], None
+    for n, snap in enumerate(reversed(found), 1):
+        after = mod.changes(snap['made'])
+        changed = sorted({p for e in after for p in e['installed'] + e['updated'] + e['removed']})
+        print('  {:2}  {}  {}'.format(n, time.strftime('%a %d %b %Y, %H:%M', time.localtime(snap['made'])), snap['why']))
+        if changed:
+            print('       then changed: {}'.format(', '.join(changed[:6]) + (' and {} more'.format(len(changed) - 6) if len(changed) > 6 else '')))
+    if not found:
+        print('  There are no snapshots on this computer.')
+    print('\n   s  start LuxOS as usual')
+    print('   t  a terminal, to look around (type exit to come back)')
+    print('   o  turn the computer off\n')
+    while True:
+        try:
+            answer = input('Your choice: ').strip().lower()
+        except EOFError:
+            answer = 's'
+        if answer == 's':
+            subprocess.run(['systemctl', 'isolate', 'graphical.target'])
+            return 0
+        if answer == 't':
+            subprocess.run(['/bin/bash', '--login'])
+            return main()
+        if answer == 'o':
+            subprocess.run(['systemctl', 'poweroff'])
+            return 0
+        if answer.isdigit() and 1 <= int(answer) <= len(found):
+            snap = list(reversed(found))[int(answer) - 1]
+            sure = input('Go back to {}? The computer restarts when it is done. (yes/no): '.format(
+                time.strftime('%d %B %Y, %H:%M', time.localtime(snap['made'])))).strip().lower()
+            if sure in ('y', 'yes'):
+                code = subprocess.run([SNAPSHOT, 'restore', snap['name'], '--yes']).returncode
+                if code == 0:
+                    subprocess.run(['systemctl', 'reboot'])
+                    return 0
+                print('That did not work. Choose again, or start as usual.')
+            continue
+        print('Type a number from the list, or s, t or o.')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

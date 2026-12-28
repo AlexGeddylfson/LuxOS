@@ -1,3 +1,16 @@
+luxos-poly (1.8) noble; urgency=medium
+
+  * "Hey Poly" (Settings, Sound): say it to ask without touching anything. A
+    small keyword model on this computer (the extra "Hey Poly") listens for
+    those two words only, about 2.5% of one core; nothing is recorded or
+    sent. The open microphone goes straight to Poly's ears, so what is said
+    right after isn't lost. It stands aside while Poly listens, thinks or
+    talks, and in Gaming mode.
+  * What is said is no longer sometimes written down twice (Moonshine, when
+    the sound starts mid-word).
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 10:19:37 -0500
+
 luxos-poly (1.7) noble; urgency=medium
 
   * Pictures, videos and songs that a LuxOS computer made for a chat (Poly's

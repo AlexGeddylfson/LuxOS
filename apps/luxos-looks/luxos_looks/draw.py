@@ -131,7 +131,12 @@ def model(data, most=22):
 
 
 def crane(data):
-    return {'idle': 'Ready', 'working': 'Working', 'waiting': 'Needs you'}.get(data.get('crane'), 'Offline')
+    """Crane's state; when it is offline, why (luxos-crane-link's word: No server, Signed out, Reconnecting...)."""
+    if data.get('crane') in ('idle', 'working', 'waiting'):
+        return {'idle': 'Ready', 'working': 'Working', 'waiting': 'Needs you'}[data['crane']]
+    link = data.get('crane_link') or {}
+    word = link.get('word') if link.get('reason') not in (None, 'online') else None
+    return word if isinstance(word, str) and word and time.time() - (link.get('at') or 0) < 120 else 'Offline'
 
 
 def fit(words, most):

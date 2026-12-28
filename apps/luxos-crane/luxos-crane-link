@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -I
+"""luxos-crane-link: keeps an eye on Crane's link to its server, says why it is offline, and starts
+Crane's background service again when the link has stalled while the server is fine.
+
+  luxos-crane-link             watch (luxos-crane-link.service runs this with the desktop)
+  luxos-crane-link status      why Crane is online or not, now (--json for programs)
+  luxos-crane-link reconnect   start Crane's background service again now
+
+What it saw last is in $XDG_RUNTIME_DIR/luxos/crane-link.json, for the status strip.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path[:0] = ['/usr/lib/luxos-crane']
+if os.environ.get('LUXOS_CRANE_LIB'):  # for the tests
+    sys.path[:0] = os.environ['LUXOS_CRANE_LIB'].split(':')
+from luxos_crane import link  # noqa: E402
+from luxos_crane.client import Crane, NoService  # noqa: E402
+
+LOOK_EVERY = float(os.environ.get('LUXOS_LINK_EVERY', '20'))
+SYSTEMCTL = os.environ.get('LUXOS_SYSTEMCTL', 'systemctl')
+
+
+def service_state(within=5):
+    """Crane's service's own state ({'state', 'online', 'server_url'}), or None if it isn't running."""
+    try:
+        crane = Crane()
+    except NoService:
+        return None
+    try:
+        asked = crane.request('hello', {'role': 'link', 'can_ask': False, 'watch': True})
+        end = time.monotonic() + within
+        while time.monotonic() < end:
+            message = crane.next(max(0.1, end - time.monotonic()))
+            if message and message.get('id') == asked:
+                return (message.get('ok') or {}).get('service') or {}
+        return {}
+    except (NoService, OSError, ValueError):
+        return None
+    finally:
+        crane.socket.close()
+
+
+def restart():
+    return subprocess.run([SYSTEMCTL, '--user', 'restart', 'crane.service'], capture_output=True, text=True).returncode == 0
+
+
+def status(as_json):
+    service = service_state()
+    reason = link.why(service, (service or {}).get('server_url'))
+    if as_json:
+        print(json.dumps({'reason': reason, 'word': link.WORDS[reason][0], 'text': link.WORDS[reason][1],
+                          'server': (service or {}).get('server_url', '')}))
+    else:
+        print('{}: {}'.format(link.WORDS[reason][0], link.WORDS[reason][1]))
+        if service and service.get('server_url'):
+            print('Server: ' + service['server_url'])
+    return 0 if reason == 'online' else 1
+
+
+def watch():
+    watcher = link.Watch()
+    while True:
+        service = service_state()
+        url = (service or {}).get('server_url', '')
+        reason = link.why(service, url)
+        restarted = None
+        if watcher.seen(reason):
+            print('The link to {} stalled with the server fine: starting crane.service again'.format(url), flush=True)
+            if restart():
+                restarted = time.time()
+                reason = 'starting'
+        link.note(reason, url, restarted)
+        time.sleep(LOOK_EVERY)
+
+
+def main(argv):
+    if argv[:1] == ['status']:
+        return status('--json' in argv)
+    if argv[:1] == ['reconnect']:
+        if restart():
+            link.note('starting', '', time.time())
+            print('Crane is connecting again.')
+            return 0
+        print('Crane\'s background service could not be started again.', file=sys.stderr)
+        return 1
+    if argv:
+        print(__doc__.strip())
+        return 2
+    watch()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

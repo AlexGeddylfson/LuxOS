@@ -1,0 +1,689 @@
+#!/usr/bin/python3 -I
+"""luxos-card: the window "AI model and graphics card". It shows how the card's memory is used, and
+lets the person choose the model's context, conversations at once, the room kept free and the layers
+in main memory, with sliders, seeing at once what each choice uses and how fast it is (from what was
+measured or seen). Also the models: switch, remove, get more. Saving asks for the password."""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
+
+HELPER = '/usr/lib/luxos/luxos-helper'
+FIT = os.environ.get('LUXOS_MODEL_FIT', '/usr/lib/luxos/model-fit')
+MEASURE = os.environ.get('LUXOS_MODEL_MEASURE', '/usr/lib/luxos/model-measure')
+STATE = '/run/luxos/mode.json'
+LENT = '/run/luxos/lent'
+PLACE = '/var/lib/luxos/models'
+LEND_UNIT = 'luxos-lend@15.service'
+DRIVER = os.environ.get('LUXOS_DRIVER', '/usr/bin/luxos-driver')
+
+COLOURS = {'weights': (0.29, 0.56, 0.85), 'context': (0.25, 0.71, 0.66), 'desktop': (0.88, 0.63, 0.25),
+           'room': (0.55, 0.55, 0.58), 'spare': (0.22, 0.22, 0.24)}
+
+
+def load_fit():
+    loader = importlib.machinery.SourceFileLoader('model_fit', FIT)
+    spec = importlib.util.spec_from_loader('model_fit', loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def gb(mb):
+    return '{:.1f} GB'.format(mb / 1024)
+
+
+def tokens(n):
+    return '{}K'.format(n // 1024) if n < 1048576 else '{}M'.format(n // 1048576)
+
+
+def mode_now():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {'mode': 'ai'}
+
+
+def healthy(port):
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:%s/health' % port, timeout=2) as r:
+            return json.loads(r.read()).get('status') == 'ok'
+    except Exception:
+        return False
+
+
+def program_name(pid):
+    try:
+        with open('/proc/%d/cmdline' % pid, 'rb') as f:
+            words = f.read().split(b'\0')
+        name = os.path.basename(words[0].decode(errors='replace')) or str(pid)
+    except OSError:
+        return 'pid %d' % pid
+    friendly = {'llama-server': 'AI model', 'chrome': 'Chrome', 'Discord': 'Discord', 'cosmic-comp': 'Desktop',
+                'Xwayland': 'Desktop (X11 apps)', 'firefox': 'Firefox', 'steam': 'Steam', 'blender': 'Blender',
+                'python3': 'Python program', 'obs': 'OBS'}
+    if name.startswith('cosmic-') or 'portal' in name:
+        return 'Desktop'
+    return friendly.get(name, name)
+
+
+def model_files(name):
+    """The file of a model by its name: one copied here, or Ollama's."""
+    if os.path.exists(os.path.join(PLACE, name + '.gguf')):
+        return os.path.join(PLACE, name + '.gguf')
+    try:
+        req = urllib.request.Request('http://127.0.0.1:11434/api/show', data=json.dumps({'model': name}).encode())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=5) as r:
+            for line in json.loads(r.read()).get('modelfile', '').splitlines():
+                if line.startswith('FROM /'):
+                    return line[5:].strip()
+    except Exception:
+        pass
+    return None
+
+
+class Bar(Gtk.DrawingArea):
+    """The card's memory, in parts."""
+    def __init__(self):
+        super().__init__()
+        self.set_size_request(-1, 34)
+        self.parts, self.total = [], 1
+        self.connect('draw', self.draw)
+
+    def show_parts(self, parts, total):
+        self.parts, self.total = parts, max(1, total)
+        self.queue_draw()
+
+    def draw(self, widget, cr):
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        x = 0.0
+        cr.set_source_rgb(*COLOURS['spare'])
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        for kind, mb in self.parts:
+            width = w * max(0, mb) / self.total
+            cr.set_source_rgb(*COLOURS[kind])
+            cr.rectangle(x, 0, width, h)
+            cr.fill()
+            if kind == 'room':      # hatched: kept free, not used
+                cr.set_source_rgba(0, 0, 0, 0.35)
+                cr.set_line_width(2)
+                for i in range(int(x) - h, int(x + width), 8):
+                    cr.move_to(max(i, x), min(h, h - (max(i, x) - i)))
+                    cr.line_to(min(i + h, x + width), max(0, h - (min(i + h, x + width) - i)))
+                cr.stroke()
+            x += width
+        if x > w:       # more than the card has
+            cr.set_source_rgb(0.85, 0.2, 0.2)
+            cr.rectangle(w - 6, 0, 6, h)
+            cr.fill()
+
+
+class Window(Gtk.Window):
+    def __init__(self):
+        super().__init__(title='AI model and graphics card')
+        self.set_default_size(820, 760)
+        self.set_icon_name('luxos-crane')
+        self.fit = load_fit()
+        self.busy = False
+        self.pending = None
+        self.saved = self.fit.chosen()
+        self.port = self.fit.settings().get('PORT') or '1234'
+
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.add(scroller)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+        scroller.add(box)
+
+        self.title = Gtk.Label(xalign=0)
+        box.pack_start(self.title, False, False, 0)
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        box.pack_start(self.status, False, False, 0)
+
+        # The card's memory
+        self.bar = Bar()
+        box.pack_start(self.bar, False, False, 0)
+        self.legend = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, column_spacing=12)
+        box.pack_start(self.legend, False, False, 0)
+        self.now_label = Gtk.Label(xalign=0)
+        self.now_label.get_style_context().add_class('dim-label')
+        programs = Gtk.Expander(label='What is on the card now')
+        self.programs = Gtk.Label(xalign=0, selectable=True)
+        programs.add(self.programs)
+        box.pack_start(self.now_label, False, False, 0)
+        box.pack_start(programs, False, False, 0)
+
+        # Good choices
+        box.pack_start(self.heading('Good choices for this card'), False, False, 0)
+        self.choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                   column_spacing=8, row_spacing=8, homogeneous=True)
+        box.pack_start(self.choices, False, False, 0)
+
+        # The sliders
+        box.pack_start(self.heading('Choose'), False, False, 0)
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+        box.pack_start(grid, False, False, 0)
+        facts = self.fit.info(self.saved['model'], self.fit.without_ours(self.saved['args'])) if self.saved['model'] else None
+        self.facts = facts
+        most = min((facts or {}).get('context_most') or 262144, 1048576)
+        self.steps = [c for c in self.fit.CONTEXT_STEPS if c <= most] or [32768]
+        if self.saved['context'] not in self.steps:
+            self.steps = sorted(set(self.steps + [self.saved['context']]))
+        self.context = self.scale(0, len(self.steps) - 1, 1)
+        for i, c in enumerate(self.steps):
+            if c in (8192, 32768, 131072, 262144, 1048576) or i == len(self.steps) - 1:
+                self.context.add_mark(i, Gtk.PositionType.BOTTOM, tokens(c))
+        self.chats = self.scale(1, 6, 1)
+        self.room = self.scale(256, 4096, 256)
+        self.auto = Gtk.CheckButton(label='As few as fit (recommended)')
+        self.layers = self.scale(0, max(1, (facts or {}).get('layers', 1)), 1)
+        self.context_text, self.chats_text, self.room_text, self.layers_text = (Gtk.Label(xalign=1, width_chars=12) for _ in range(4))
+        rows = [('Context', self.context, self.context_text,
+                 'How much of a conversation the model keeps in mind: Crane needs a lot for long jobs.'),
+                ('Conversations at once', self.chats, self.chats_text,
+                 'Crane, Poly and the bar can each have one going. They share the context.'),
+                ('Kept free', self.room, self.room_text,
+                 'Graphics memory left over for programs that grow: Chrome, games, Blender previews.'),
+                ('Layers in main memory', self.layers, self.layers_text,
+                 'Each one frees graphics memory and makes the model slower.')]
+        for n, (name, widget, value, hint) in enumerate(rows):
+            label = Gtk.Label(label=name, xalign=0)
+            grid.attach(label, 0, n * 2, 1, 1)
+            widget.set_hexpand(True)
+            grid.attach(widget, 1, n * 2, 1, 1)
+            grid.attach(value, 2, n * 2, 1, 1)
+            small = self.small(hint)
+            grid.attach(small, 1, n * 2 + 1, 2, 1)
+        grid.attach(self.auto, 1, len(rows) * 2, 2, 1)
+
+        # What it would be
+        frame = Gtk.Frame(label='What this choice means')
+        box.pack_start(frame, False, False, 0)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=10)
+        frame.add(inner)
+        self.uses = Gtk.Label(xalign=0, wrap=True)
+        self.speed = Gtk.Label(xalign=0, wrap=True)
+        self.source = Gtk.Label(xalign=0, wrap=True)
+        self.source.get_style_context().add_class('dim-label')
+        for label in (self.uses, self.speed, self.source):
+            inner.pack_start(label, False, False, 0)
+
+        buttons = Gtk.Box(spacing=8)
+        box.pack_start(buttons, False, False, 0)
+        self.measure_button = Gtk.Button(label='Measure this choice')
+        self.measure_button.set_tooltip_text('Runs a test copy of the model with these settings, for about a minute. '
+                                             'Crane and Poly wait meanwhile.')
+        self.measure_button.connect('clicked', lambda _: self.measure())
+        self.reset_button = Gtk.Button(label='As saved')
+        self.reset_button.connect('clicked', lambda _: self.show_saved())
+        self.save_button = Gtk.Button(label='Save and restart the model')
+        self.save_button.get_style_context().add_class('suggested-action')
+        self.save_button.connect('clicked', lambda _: self.save())
+        buttons.pack_start(self.measure_button, False, False, 0)
+        buttons.pack_end(self.save_button, False, False, 0)
+        buttons.pack_end(self.reset_button, False, False, 0)
+        self.problem = Gtk.Label(xalign=0, wrap=True)
+        box.pack_start(self.problem, False, False, 0)
+
+        # The models
+        box.pack_start(self.heading('Models'), False, False, 0)
+        self.models = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        box.pack_start(self.models, False, False, 0)
+        more = Gtk.Button(label='Get more models in Extras')
+        more.connect('clicked', lambda _: subprocess.Popen(['luxos-extras'], start_new_session=True))
+        box.pack_start(more, False, False, 0)
+
+        # The graphics driver (luxos-driver, from luxos-safety)
+        if os.path.exists(DRIVER):
+            box.pack_start(self.heading('Graphics driver'), False, False, 0)
+            self.driver_text = Gtk.Label(xalign=0, wrap=True)
+            box.pack_start(self.driver_text, False, False, 0)
+            row = Gtk.Box(spacing=8)
+            self.driver_wait = Gtk.Switch(valign=Gtk.Align.CENTER)
+            self.driver_wait_handler = self.driver_wait.connect('notify::active', lambda *_: self.driver_switched())
+            row.pack_start(self.driver_wait, False, False, 0)
+            row.pack_start(Gtk.Label(label='New drivers wait until LuxOS has tested them', xalign=0), False, False, 0)
+            self.driver_back = Gtk.Button(label='Go back')
+            self.driver_back.connect('clicked', lambda _: self.driver_go_back())
+            row.pack_end(self.driver_back, False, False, 0)
+            box.pack_start(row, False, False, 0)
+            box.pack_start(self.small('A new NVIDIA driver can break games or the model until it has been tried. LuxOS '
+                                      'tries each one first. A driver that works is kept, so you can go back to it.'),
+                           False, False, 0)
+            self.fill_driver()
+
+        for widget in (self.context, self.chats, self.room, self.layers):
+            widget.connect('value-changed', lambda _: self.changed())
+        self.room.connect('value-changed', lambda _: self.loading or GLib.timeout_add(400, lambda: self.fill_choices() and False))
+        self.auto.connect('toggled', lambda _: self.changed())
+        self.show_saved()
+        self.fill_choices()
+        self.fill_models()
+        self.refresh_card()
+        GLib.timeout_add_seconds(3, self.refresh_card)
+
+    # ---- small pieces
+
+    def heading(self, text):
+        label = Gtk.Label(xalign=0)
+        label.set_markup('<b>{}</b>'.format(GLib.markup_escape_text(text)))
+        return label
+
+    def small(self, text):
+        label = Gtk.Label(label=text, xalign=0, wrap=True)
+        label.get_style_context().add_class('dim-label')
+        label.set_attributes(self.smaller())
+        return label
+
+    def smaller(self):
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_scale_new(0.9))
+        return attrs
+
+    def scale(self, low, high, step):
+        s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
+        s.set_draw_value(False)
+        s.set_round_digits(0)
+        return s
+
+    def chosen(self):
+        return {'context': self.steps[int(round(self.context.get_value()))], 'chats': int(self.chats.get_value()),
+                'room': int(round(self.room.get_value() / 256) * 256),
+                'on_card': 'auto' if self.auto.get_active() else int(self.layers.get_value())}
+
+    def show_saved(self):
+        s = self.saved
+        self.loading = True
+        self.context.set_value(self.steps.index(s['context']) if s['context'] in self.steps else 0)
+        self.chats.set_value(s['chats'])
+        self.room.set_value(s['room'])
+        self.auto.set_active(s['on_card'] in (None, 'auto'))
+        if isinstance(s['on_card'], int):
+            self.layers.set_value(s['on_card'])
+        self.loading = False
+        self.changed()
+
+    def saved_choice(self):
+        s = self.saved
+        return {'context': s['context'], 'chats': s['chats'], 'room': s['room'],
+                'on_card': 'auto' if s['on_card'] in (None, 'auto') else s['on_card']}
+
+    # ---- working it out
+
+    def changed(self):
+        if getattr(self, 'loading', False):
+            return
+        c = self.chosen()
+        self.context_text.set_text('{} tokens'.format(tokens(c['context'])))
+        self.chats_text.set_text(str(c['chats']))
+        self.room_text.set_text(gb(c['room']))
+        self.layers.set_sensitive(c['on_card'] != 'auto')
+        if self.pending:
+            GLib.source_remove(self.pending)
+        self.pending = GLib.timeout_add(150, self.work_out)
+
+    def work_out(self):
+        self.pending = None
+        c = self.chosen()
+        try:
+            p = self.fit.plan(c['context'], c['chats'], c['room'], c['on_card'])
+        except (OSError, ValueError) as e:
+            self.uses.set_text('The model file could not be read: {}'.format(e))
+            return False
+        self.plan = p
+        if c['on_card'] == 'auto' and p.get('offload') is not None:
+            self.loading = True
+            self.layers.set_value(p['offload'])
+            self.loading = False
+        self.layers_text.set_text('{} of {}'.format(p.get('offload', '?'), p['facts']['layers']))
+        card = p.get('card')
+        if not card:
+            self.uses.set_text(p.get('problem', 'No graphics card.'))
+            return False
+        self.title.set_markup('<big><b>{}</b></big>  ·  {} of graphics memory  ·  {}'.format(
+            GLib.markup_escape_text(card['name']), gb(card['total']), GLib.markup_escape_text(p['name'])))
+        parts = [('weights', p['weights_mb']), ('context', p['context_mb']), ('desktop', p['desktop_mb']),
+                 ('room', min(p['room'], max(0, p['free_mb'])))]
+        self.bar.show_parts(parts, card['total'])
+        self.fill_legend([('weights', 'The model', p['weights_mb']), ('context', 'Its context', p['context_mb']),
+                          ('desktop', 'Desktop and programs', p['desktop_mb']), ('room', 'Kept free', p['room']),
+                          ('spare', 'Left over', max(0, p['free_mb'] - p['room']))])
+        if p['fits']:
+            self.uses.set_markup('Uses about <b>{}</b> of the card, with {} free for programs.'.format(
+                gb(p['model_mb']), gb(max(0, p['free_mb']))))
+        else:
+            self.uses.set_markup('<span foreground="#e05050"><b>Doesn\'t fit</b></span>: it needs about {} and there is '
+                                 'room for {} with {} kept free. Choose less context, fewer conversations or less kept '
+                                 'free.'.format(gb(p['model_mb']), gb(card['total'] - p['desktop_mb'] - p['room']), gb(p['room'])))
+        s = p.get('speed')
+        if s and s.get('write'):
+            words = 'Writes about <b>{:.0f} tokens a second</b>'.format(s['write'])
+            if s.get('read'):
+                words += ', reads {:,.0f} a second: a 10,000-token question starts being answered after about {:.0f} s'.format(
+                    s['read'], s['first_word_10k'])
+            self.speed.set_markup(words + '.')
+            where = {'LuxOS': 'measured by LuxOS on this kind of card', 'measured': 'measured on this computer',
+                     'seen': 'seen while you used it'}
+            how = ' and '.join(where.get(x, x) for x in s['sources'])
+            note = {'exact': '', 'between': ' (between two settings measured)',
+                    'nearest': ' (from the nearest setting measured, one layer away)'}[s['how']]
+            self.source.set_text('On average, {}{}; {} answer{}.'.format(how, note, s['runs'], '' if s['runs'] == 1 else 's'))
+        else:
+            self.speed.set_markup('<b>Not measured with this choice yet.</b> "Measure this choice" finds out in about a minute.')
+            self.source.set_text('Memory is worked out {}.'.format(p['facts']['sizes_from']))
+        if p.get('stepped'):
+            self.source.set_text(self.source.get_text() + ' It ran out of graphics memory {} time{} with these settings, so it '
+                                 'keeps {} more layer{} in main memory.'.format(p['stepped'], '' if p['stepped'] == 1 else 's',
+                                                                                p['stepped'], '' if p['stepped'] == 1 else 's'))
+        same = c == self.saved_choice() and self.saved['written']
+        self.save_button.set_sensitive(not same and not self.busy)
+        self.reset_button.set_sensitive(not same)
+        self.measure_button.set_sensitive(not self.busy and p.get('offload') is not None)
+        if not self.saved['written'] and c == self.saved_choice():
+            self.problem.set_text('These settings are read from ARGS in /etc/luxos/model.conf. Save writes them as their '
+                                  'own, and from then on the model is fitted to the card each time it starts.')
+        elif not self.busy:
+            self.problem.set_text('')
+        return False
+
+    def fill_choices(self):
+        for child in self.choices.get_children():
+            self.choices.remove(child)
+        try:
+            found = self.fit.choices(self.chosen()['room'])
+        except (OSError, ValueError):
+            found = {'choices': []}
+        for choice in found.get('choices', []):
+            button = Gtk.Button()
+            text = Gtk.Label(xalign=0, wrap=True, max_width_chars=24)
+            speed = choice.get('speed') or {}
+            text.set_markup('<b>{}</b>\n{} tokens · {} at once\n{}{} free'.format(
+                GLib.markup_escape_text(choice['name']), tokens(choice['context']), choice['chats'],
+                '~{:.0f} tokens/s · '.format(speed['write']) if speed.get('write') else '', gb(choice['free_mb'])))
+            button.add(text)
+            button.set_tooltip_text(choice['about'])
+            button.connect('clicked', lambda _, c=choice: self.take(c))
+            self.choices.add(button)
+        if not found.get('choices'):
+            self.choices.add(Gtk.Label(label=found.get('problem') or 'None worked out yet.', xalign=0))
+        self.choices.show_all()
+
+    def take(self, choice):
+        self.loading = True
+        if choice['context'] in self.steps:
+            self.context.set_value(self.steps.index(choice['context']))
+        self.chats.set_value(choice['chats'])
+        self.auto.set_active(True)
+        self.loading = False
+        self.changed()
+
+    def fill_legend(self, items):
+        for child in self.legend.get_children():
+            self.legend.remove(child)
+        for kind, name, mb in items:
+            row = Gtk.Box(spacing=6)
+            swatch = Gtk.DrawingArea()
+            swatch.set_size_request(12, 12)
+            swatch.connect('draw', lambda w, cr, k=kind: (cr.set_source_rgb(*COLOURS[k]), cr.paint()))
+            row.pack_start(swatch, False, False, 0)
+            row.pack_start(Gtk.Label(label='{} {}'.format(name, gb(mb))), False, False, 0)
+            self.legend.add(row)
+        self.legend.show_all()
+
+    def refresh_card(self):
+        card = self.fit.the_card(self.fit.settings().get('CARD') or '')
+        if not card:
+            self.now_label.set_text('No NVIDIA graphics card answered.')
+            return True
+        on = self.fit.users()
+        lines = {}
+        for pid, mb in sorted(on.items(), key=lambda x: -x[1]):
+            name = program_name(pid)
+            lines[name] = lines.get(name, 0) + mb
+        self.programs.set_text('\n'.join('{:<28} {:>8}'.format(n, gb(mb)) for n, mb in lines.items()) or 'Nothing.')
+        self.now_label.set_text('Now: {} used of {}, {} free.'.format(gb(card['used']), gb(card['total']),
+                                                                     gb(card['total'] - card['used'])))
+        now = mode_now()
+        running = healthy(self.port)
+        if os.path.exists(LENT):
+            text = 'The model is off the card for a while: a picture, a render or a measurement has it.'
+        elif not now.get('models', now.get('mode') not in ('gaming', 'general')):
+            text = 'The model isn\'t running in {} mode. These settings are used when it runs again.'.format(now.get('mode', '?'))
+        elif running:
+            text = 'The model is running.'
+        else:
+            text = 'The model is starting, or not running.'
+        if not self.busy:
+            self.status.set_text(text)
+        return True
+
+    # ---- models
+
+    def fill_models(self):
+        for child in self.models.get_children():
+            self.models.remove(child)
+        try:
+            out = subprocess.run(['luxos-model', 'list'], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            out = ''
+        rows = [line.split('\t') for line in out.splitlines() if line.count('\t') >= 3]
+        if not rows:
+            self.models.add(Gtk.Label(label='No models yet. Extras has some that suit this card.', xalign=0, margin=6))
+        for row in rows:
+            mark, name, size, where = row[:4]
+            line = Gtk.Box(spacing=8, margin=6)
+            text = Gtk.Label(xalign=0)
+            text.set_markup('<b>{}</b>  {} GB{}'.format(GLib.markup_escape_text(name), size, '  ·  running' if mark == '*' else ''))
+            fits = self.small('…')
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            words.pack_start(text, False, False, 0)
+            words.pack_start(fits, False, False, 0)
+            line.pack_start(words, True, True, 0)
+            if mark != '*':
+                use = Gtk.Button(label='Use')
+                use.connect('clicked', lambda _, n=name: self.use_model(n))
+                remove = Gtk.Button(label='Remove')
+                remove.connect('clicked', lambda _, n=name: self.remove_model(n))
+                line.pack_end(remove, False, False, 0)
+                line.pack_end(use, False, False, 0)
+            self.models.add(line)
+            threading.Thread(target=self.model_fits, args=(name, fits), daemon=True).start()
+        self.models.show_all()
+
+    def model_fits(self, name, label):
+        path = model_files(name)
+        text = ''
+        if path and os.path.exists(path):
+            try:
+                p = self.fit.plan(32768, 1, None, 'auto', model=path)
+                layers = p['facts']['layers']
+                if p.get('offload') == 0:
+                    text = 'Fits on the card whole with 32K of context.'
+                elif p.get('fits'):
+                    text = 'With 32K of context, {} of its {} layers stay in main memory: slower.'.format(p['offload'], layers)
+                elif p.get('card'):
+                    text = 'Too big for this card, even with every layer in main memory.'
+            except (OSError, ValueError):
+                text = ''
+        GLib.idle_add(label.set_text, text)
+
+    def helper(self, *words, stdin=None):
+        return subprocess.run(['pkexec', HELPER, *words], capture_output=True, text=True, input=stdin)
+
+    def use_model(self, name):
+        done = self.helper('model', name)
+        self.problem.set_text(done.stderr.strip() if done.returncode else 'Switching to {}.'.format(name))
+        self.saved = self.fit.chosen()
+        self.fill_models()
+        self.show_saved()
+
+    def remove_model(self, name):
+        ask = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.OK_CANCEL, text='Remove {}?'.format(name))
+        ask.format_secondary_text('A model copied into LuxOS is deleted; one used where it is stays, and only its '
+                                  'saved settings go.')
+        sure = ask.run() == Gtk.ResponseType.OK
+        ask.destroy()
+        if not sure:
+            return
+        done = self.helper('model-remove', name)
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip() or 'It was not removed.')
+        else:
+            self.problem.set_text(json.loads(done.stdout).get('said', ''))
+        self.fill_models()
+
+    # ---- the graphics driver
+
+    def fill_driver(self):
+        try:
+            st = json.loads(subprocess.run([DRIVER, '--json'], capture_output=True, text=True, timeout=20).stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            self.driver_text.set_text('The driver could not be read.')
+            return
+        lines = ['NVIDIA {}'.format(st['installed'] or '(none)')]
+        if st['running'] and st['running'] != st['installed']:
+            lines[0] += '; {} is running until you restart'.format(st['running'])
+        if st['stay']:
+            lines.append('Gone back from {}: staying on this one until LuxOS has tested a newer one.'.format(st['bad']))
+        elif st['updates'] != 'all' and st['tested'] and st['tested'] != st['installed']:
+            lines.append('LuxOS has tested {}.'.format(st['tested']))
+        self.driver_text.set_text('\n'.join(lines))
+        with self.driver_wait.handler_block(self.driver_wait_handler):
+            self.driver_wait.set_active(st['updates'] != 'all')
+        self.driver_previous = st['previous']
+        self.driver_back.set_label('Go back to {}'.format(st['previous']) if st['previous'] else 'Go back')
+        self.driver_back.set_sensitive(bool(st['previous']))
+        self.driver_back.set_tooltip_text('' if st['previous'] else
+                                          'Each driver that works here is kept. There is no earlier one yet.')
+
+    def driver_switched(self):
+        done = subprocess.run(['pkexec', DRIVER, 'wait' if self.driver_wait.get_active() else 'all'],
+                              capture_output=True, text=True)
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip()[-300:] or 'Not changed.')
+        self.fill_driver()
+
+    def driver_go_back(self):
+        ask = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.OK_CANCEL, text='Go back to driver {}?'.format(self.driver_previous))
+        ask.format_secondary_text('It worked on this computer before. LuxOS stays on it until a newer driver has been '
+                                  'tested. Restart the computer afterwards to use it.')
+        sure = ask.run() == Gtk.ResponseType.OK
+        ask.destroy()
+        if not sure:
+            return
+        self.driver_back.set_sensitive(False)
+        self.problem.set_text('Going back to driver {}. This takes a few minutes.'.format(self.driver_previous))
+
+        def work():
+            done = subprocess.run(['pkexec', DRIVER, 'back'], capture_output=True, text=True)
+            GLib.idle_add(lambda: (self.problem.set_text((done.stdout if done.returncode == 0 else done.stderr).strip()[-600:]),
+                                   self.fill_driver()) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---- saving and measuring
+
+    def save(self):
+        c = self.chosen()
+        if not self.plan.get('fits'):
+            ask = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+                                    buttons=Gtk.ButtonsType.OK_CANCEL, text='This choice doesn\'t fit on the card')
+            ask.format_secondary_text('The model may run out of graphics memory. Each time it does, it starts again '
+                                      'with one more layer in main memory. Save it anyway?')
+            sure = ask.run() == Gtk.ResponseType.OK
+            ask.destroy()
+            if not sure:
+                return
+        done = self.helper('model-settings', stdin=json.dumps(c))
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
+            return
+        said = json.loads(done.stdout)
+        self.saved = self.fit.chosen()
+        self.problem.set_text('Saved. The model is starting again with these settings.' if said.get('restarted')
+                              else 'Saved. The model uses these settings when it next runs.')
+        self.changed()
+
+    def measure(self):
+        if os.path.exists(LENT):
+            self.problem.set_text('The card is lent for a picture or a render now: measure when that is done.')
+            return
+        now = mode_now()
+        if now.get('reserved', now.get('mode') == 'gaming'):
+            self.problem.set_text('The card is kept for games in this mode: measure in another mode.')
+            return
+        ask = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.OK_CANCEL, text='Measure this choice?')
+        ask.format_secondary_text('The model leaves the card for about a minute while a test copy runs with these '
+                                  'settings. Crane and Poly can\'t answer meanwhile.')
+        sure = ask.run() == Gtk.ResponseType.OK
+        ask.destroy()
+        if not sure:
+            return
+        c, offload = self.chosen(), self.plan['offload']
+        self.busy = True
+        self.status.set_text('Measuring: the model is off the card for about a minute…')
+        self.save_button.set_sensitive(False)
+        self.measure_button.set_sensitive(False)
+        threading.Thread(target=self.measuring, args=(c, offload), daemon=True).start()
+
+    def measuring(self, c, offload):
+        problem = None
+        try:
+            lent = subprocess.run(['systemctl', 'start', LEND_UNIT], capture_output=True, text=True, timeout=120)
+            if lent.returncode:
+                problem = 'The card could not be lent: ' + (lent.stderr.strip() or 'no reason given')
+            else:
+                end = time.monotonic() + 60
+                while self.fit.engines() and time.monotonic() < end:
+                    time.sleep(1)
+                done = subprocess.run([MEASURE, '--context', str(c['context']), '--chats', str(c['chats']),
+                                       '--on-card', str(offload), '--runs', '2', '--save'],
+                                      capture_output=True, text=True, timeout=900)
+                if done.returncode:
+                    try:
+                        problem = json.loads(done.stdout).get('problem')
+                    except ValueError:
+                        problem = done.stderr.strip()[-300:]
+                    problem = 'It could not be measured: {}'.format(problem or 'the test copy stopped')
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problem = 'It could not be measured: {}'.format(e)
+        finally:
+            subprocess.run(['systemctl', 'stop', LEND_UNIT], capture_output=True, timeout=120)
+        GLib.idle_add(self.measured, problem)
+
+    def measured(self, problem):
+        self.busy = False
+        self.problem.set_text(problem or 'Measured. The model is coming back.')
+        self.changed()
+        self.refresh_card()
+        return False
+
+
+def main():
+    if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+        sys.exit('luxos-card is a window; in a terminal: /usr/lib/luxos/model-fit plan')
+    if not os.path.exists(FIT):
+        sys.exit('luxos-card needs a newer ollama package (with /usr/lib/luxos/model-fit): sudo apt upgrade')
+    win = Window()
+    win.connect('destroy', Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == '__main__':
+    main()

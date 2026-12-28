@@ -24,6 +24,8 @@ PrivateTmp=yes
 # so that it happens once per driver: everywhere else is read-only for it.
 CacheDirectory=luxos-model
 Environment=CUDA_CACHE_PATH=/var/cache/luxos-model/cuda CUDA_CACHE_MAXSIZE=2147483648
+# What model-fit saw: memory and speed with each setting, and the layers it added after running out.
+StateDirectory=luxos-model
 
 [Install]
 WantedBy=multi-user.target

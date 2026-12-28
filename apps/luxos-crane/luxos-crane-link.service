@@ -1,0 +1,13 @@
+[Unit]
+Description=Keeps an eye on Crane's link to its server, and mends it when it stalls
+PartOf=graphical-session.target
+After=graphical-session.target crane.service
+
+[Service]
+ExecStart=/usr/bin/luxos-crane-link
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

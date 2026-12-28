@@ -6,10 +6,10 @@ export PYTHONDONTWRITEBYTECODE = 1
 	dh $@
 
 override_dh_auto_install:
-	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('ask', 'luxos-crane-bar', 'luxos-crane-corner', 'luxos_crane/client.py', 'luxos_crane/corner.py')]"
+	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('ask', 'luxos-crane-bar', 'luxos-crane-corner', 'luxos-crane-link', 'luxos_crane/client.py', 'luxos_crane/corner.py', 'luxos_crane/link.py')]"
 	bash -n ask.bash
 	sh -n crane-stop
-	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar luxos-crane-corner crane-stop
+	install -Dm755 -t $(P)/usr/bin ask luxos-crane-bar luxos-crane-corner luxos-crane-link crane-stop
 	install -Dm644 -t $(P)/usr/lib/luxos-crane/luxos_crane luxos_crane/*.py
 	install -Dm644 -t $(P)/usr/share/luxos-crane ask.zsh
 	# Ubuntu's ~/.bashrc loads what is here in every interactive shell.
@@ -17,10 +17,11 @@ override_dh_auto_install:
 	install -Dm644 -t $(P)/usr/share/applications org.luxos.CraneBar.desktop org.luxos.CraneButton.desktop org.luxos.CranePanel.desktop
 	install -Dm644 crane-app-symbolic.svg $(P)/usr/share/icons/hicolor/scalable/apps/crane-app-symbolic.svg
 	install -Dm644 shortcuts.ron $(P)/usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
-	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-crane-bar.service luxos-crane-corner.service
+	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-crane-bar.service luxos-crane-corner.service luxos-crane-link.service
 	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants
 	ln -s ../luxos-crane-bar.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
 	ln -s ../luxos-crane-corner.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
-	PYTHONPATH=. python3 -m unittest -q tests.test_corner
+	ln -s ../luxos-crane-link.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
+	PYTHONPATH=. python3 -m unittest -q tests.test_corner tests.test_link
 
 override_dh_installsystemduser:

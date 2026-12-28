@@ -1,0 +1,286 @@
+#!/usr/bin/python3 -I
+"""luxos-driver: NVIDIA driver updates wait until LuxOS has tested them, and a driver that worked can be
+gone back to.
+
+  luxos-driver                 how it is (--json for programs)
+  luxos-driver wait            new drivers wait until LuxOS has tested them (as LuxOS comes)
+  luxos-driver all             new drivers come as soon as Pop!_OS has them
+  luxos-driver confirm         marks the driver in use as working and keeps a copy of it (a timer runs this
+                               ten minutes after each start, if the card answers)
+  luxos-driver back            goes back to the last driver that worked before this one (then restart)
+  luxos-driver pin             writes apt's rules again (after every install, by apt itself)
+
+How: /etc/apt/preferences.d/luxos-nvidia lets apt choose among only the driver LuxOS tested
+(/usr/share/luxos/nvidia-tested) and the one installed, so a driver is never replaced by one nobody tried
+here. Going back stays on that driver until LuxOS has tested a newer one than the one that went wrong.
+Working drivers' packages are kept in /var/lib/luxos/driver (the last two).
+"""
+
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.environ.get('LUXOS_DRIVER_ROOT', '')     # for the tests
+TESTED = ROOT + '/usr/share/luxos/nvidia-tested'
+CONF = ROOT + '/etc/luxos/driver.conf'
+PIN = ROOT + '/etc/apt/preferences.d/luxos-nvidia'
+STATE = ROOT + '/var/lib/luxos/driver'
+ARCHIVES = ROOT + '/var/cache/apt/archives'
+KEEP = 2
+# The driver's own packages carry its branch in their names (nvidia-utils-620, libnvidia-gl-620,
+# nvidia-driver-620-open, xserver-xorg-video-nvidia-620); nvidia-settings and egl-wayland don't, and are
+# left to apt.
+NAMES = r'^(lib)?nvidia-.*-[0-9][0-9][0-9]|^xserver-xorg-video-nvidia-[0-9][0-9][0-9]'
+APT_NAMES = '/^(lib)?nvidia-.*-[0-9][0-9][0-9]/ /^xserver-xorg-video-nvidia-[0-9][0-9][0-9]/'
+
+
+def upstream(version):
+    """620.85.02-1pop1~... -> 620.85.02"""
+    return version.split(':')[-1].split('-')[0]
+
+
+def installed():
+    """{package: version} of the driver's packages installed (architecture left off)."""
+    try:
+        out = subprocess.run(['dpkg-query', '-W', '-f', '${Package}\t${Version}\t${db:Status-Abbrev}\n'],
+                             capture_output=True, text=True).stdout
+    except OSError:
+        return {}
+    found = {}
+    for line in out.splitlines():
+        name, version, status = (line.split('\t') + ['', ''])[:3]
+        if status.startswith('ii') and re.match(NAMES, name):
+            found[name.split(':')[0]] = version
+    return found
+
+
+def in_use(packages=None):
+    """The driver's version, from its main package (else the most common among its packages)."""
+    packages = installed() if packages is None else packages
+    main = [v for n, v in packages.items() if n.startswith('nvidia-driver-')]
+    versions = main or list(packages.values())
+    return upstream(max(set(versions), key=versions.count)) if versions else ''
+
+
+def running():
+    try:
+        with open(os.environ.get('LUXOS_NVIDIA_VERSION', '/sys/module/nvidia/version')) as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def tested():
+    try:
+        with open(TESTED) as f:
+            return next((line.split()[0] for line in f if line.strip() and not line.startswith('#')), '')
+    except OSError:
+        return ''
+
+
+def settings():
+    found = {'UPDATES': 'tested', 'STAY': '', 'BAD': ''}
+    try:
+        for line in open(CONF):
+            key, _, value = line.strip().partition('=')
+            if key in found:
+                found[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    return found
+
+
+def save(**changes):
+    found = settings()
+    found.update(changes)
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    with open(CONF + '.new', 'w') as f:
+        f.write('# NVIDIA driver updates (luxos-driver). UPDATES: tested (wait for LuxOS) or all.\n'
+                '# STAY: gone back to this driver; BAD: the one that went wrong.\n')
+        for key in ('UPDATES', 'STAY', 'BAD'):
+            f.write('{}={}\n'.format(key, found[key]))
+    os.replace(CONF + '.new', CONF)
+
+
+def allowed(conf=None):
+    """The driver versions apt may choose among, or None for any."""
+    conf = conf or settings()
+    now = in_use()
+    if conf['STAY']:
+        if tested() and tested() != conf['BAD'] and newer(tested(), conf['BAD'] or conf['STAY']):
+            return [v for v in {tested(), now} if v]       # LuxOS tested a newer one: it may come again
+        return [conf['STAY']]
+    if conf['UPDATES'] == 'all':
+        return None
+    return [v for v in {tested(), now} if v]
+
+
+def newer(a, b):
+    def parts(v):
+        return [int(p) if p.isdigit() else 0 for p in re.split(r'[.]', v)]
+    return parts(a) > parts(b)
+
+
+def pin():
+    """apt's rules: only the allowed versions of the driver's packages, the newest of them winning."""
+    versions = allowed()
+    if versions is None or not installed():
+        if os.path.exists(PIN):
+            os.remove(PIN)
+        return
+    text = ['# LuxOS: NVIDIA drivers wait until LuxOS has tested them. Written by luxos-driver; '
+            'luxos-driver all turns it off.']
+    for version in sorted(versions):
+        text += ['', 'Package: ' + APT_NAMES, 'Pin: version {}-*'.format(version), 'Pin-Priority: 990']
+    text += ['', 'Package: ' + APT_NAMES, 'Pin: version *', 'Pin-Priority: -1', '']
+    os.makedirs(os.path.dirname(PIN), exist_ok=True)
+    with open(PIN + '.new', 'w') as f:
+        f.write('\n'.join(text))
+    os.replace(PIN + '.new', PIN)
+
+
+def kept():
+    """{version: {'at': time, 'debs': [...]}} of working drivers kept, newest first."""
+    found = {}
+    for folder in glob.glob(os.path.join(STATE, 'kept', '*')):
+        try:
+            with open(os.path.join(folder, 'working.json')) as f:
+                found[os.path.basename(folder)] = json.load(f)
+        except (OSError, ValueError):
+            pass
+    return dict(sorted(found.items(), key=lambda kv: -kv[1].get('at', 0)))
+
+
+def confirm():
+    """The driver in use answers: keep its packages, so it can be gone back to after a later one."""
+    packages = installed()
+    version = in_use(packages)
+    if not version or running() and upstream(running()) != version:
+        return 'The driver installed ({}) is not the one running ({}): restart first.'.format(version, running())
+    if subprocess.run(['nvidia-smi', '-L'], capture_output=True).returncode:
+        return 'The graphics card is not answering: not marked as working.'
+    folder = os.path.join(STATE, 'kept', version)
+    have = kept()
+    if version in have:
+        have[version]['at'] = time.time()
+        with open(os.path.join(folder, 'working.json'), 'w') as f:
+            json.dump(have[version], f)
+        return 'Still working: {}.'.format(version)
+    os.makedirs(folder + '.new', exist_ok=True)
+    debs = []
+    for name, full in sorted(packages.items()):
+        for arch_full in glob.glob(os.path.join(ARCHIVES, '{}_{}_*.deb'.format(name, full.replace(':', '%3a')))):
+            shutil.copy2(arch_full, folder + '.new')
+            debs.append(os.path.basename(arch_full))
+        if not any(d.startswith(name + '_') for d in debs):
+            subprocess.run(['apt-get', 'download', '{}={}'.format(name, full)], cwd=folder + '.new', capture_output=True)
+            debs += [os.path.basename(d) for d in glob.glob(os.path.join(folder + '.new', name + '_*.deb'))]
+    for arch in i386_names(packages):     # Steam's 32-bit halves, if they're installed
+        subprocess.run(['apt-get', 'download', '{}:i386={}'.format(arch, packages[arch])], cwd=folder + '.new',
+                       capture_output=True)
+    debs = sorted(os.path.basename(d) for d in glob.glob(os.path.join(folder + '.new', '*.deb')))
+    missing = [n for n in packages if not any(d.startswith(n + '_') for d in debs)]
+    with open(os.path.join(folder + '.new', 'working.json'), 'w') as f:
+        json.dump({'at': time.time(), 'debs': debs, 'packages': packages, 'missing': missing}, f)
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.rename(folder + '.new', folder)
+    for old in list(kept())[KEEP:]:
+        shutil.rmtree(os.path.join(STATE, 'kept', old), ignore_errors=True)
+    return 'Kept {} as working{}.'.format(version, ' (without {})'.format(', '.join(missing)) if missing else '')
+
+
+def i386_names(packages):
+    try:
+        out = subprocess.run(['dpkg-query', '-W', '-f', '${Package}:${Architecture}\t${db:Status-Abbrev}\n'],
+                             capture_output=True, text=True).stdout
+    except OSError:
+        return []
+    return sorted({line.split(':')[0] for line in out.splitlines()
+                   if ':i386\t' in line and line.split('\t')[1].startswith('ii') and line.split(':')[0] in packages})
+
+
+def previous():
+    """The last working driver before the one in use."""
+    now = in_use()
+    return next((v for v in kept() if v != now), '')
+
+
+def back():
+    version = previous()
+    if not version:
+        return 1, 'There is no other driver that worked here to go back to.'
+    now = in_use()
+    folder = os.path.join(STATE, 'kept', version)
+    debs = [os.path.join(folder, d) for d in kept()[version].get('debs', [])]
+    if not debs:
+        return 1, 'The packages of {} were not kept.'.format(version)
+    save(STAY=version, BAD=now)
+    pin()
+    done = subprocess.run(['apt-get', 'install', '-y', '--allow-downgrades', *debs],
+                          env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'), capture_output=True, text=True)
+    if done.returncode:
+        save(STAY='', BAD='')
+        pin()
+        return 1, 'It did not go back:\n' + (done.stderr or done.stdout).strip()[-1500:]
+    pin()
+    return 0, 'Gone back from {} to {}. Restart the computer to use it.'.format(now, version)
+
+
+def status():
+    conf = settings()
+    return {'installed': in_use(), 'running': upstream(running()) if running() else '', 'tested': tested(),
+            'updates': conf['UPDATES'], 'stay': conf['STAY'], 'bad': conf['BAD'], 'kept': list(kept()),
+            'previous': previous(), 'allowed': allowed(conf)}
+
+
+def say(st):
+    lines = ['NVIDIA driver: {}'.format(st['installed'] or 'none')]
+    if st['running'] and st['running'] != st['installed']:
+        lines.append('Running: {} (restart to use the new one)'.format(st['running']))
+    if st['stay']:
+        lines.append('Gone back from {}: staying on {} until LuxOS has tested a newer one.'.format(st['bad'], st['stay']))
+    elif st['updates'] == 'all':
+        lines.append('New drivers come as soon as Pop!_OS has them.')
+    else:
+        lines.append('New drivers wait until LuxOS has tested them (tested: {}).'.format(st['tested'] or 'none yet'))
+    if st['previous']:
+        lines.append('Can go back to: {} (luxos-driver back)'.format(st['previous']))
+    return '\n'.join(lines)
+
+
+def main(argv):
+    word = argv[0] if argv else ''
+    if word in ('', 'status', '--json'):
+        st = status()
+        print(json.dumps(st) if '--json' in argv else say(st))
+        return 0
+    if word not in ('wait', 'all', 'confirm', 'back', 'pin'):
+        print(__doc__.strip())
+        return 2
+    if os.geteuid() != 0 and not ROOT:
+        print('luxos-driver {} changes the system: run it with sudo.'.format(word), file=sys.stderr)
+        return 1
+    if word == 'pin':
+        pin()
+        return 0
+    if word in ('wait', 'all'):
+        save(UPDATES='tested' if word == 'wait' else 'all', STAY='', BAD='')
+        pin()
+        print(say(status()))
+        return 0
+    if word == 'confirm':
+        print(confirm())
+        return 0
+    code, text = back()
+    print(text, file=sys.stderr if code else sys.stdout)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -5,15 +5,21 @@ P = debian/luxos-safety
 	dh $@
 
 override_dh_auto_install:
-	install -Dm755 -t $(P)/usr/bin luxos-snapshot
+	install -Dm755 -t $(P)/usr/bin luxos-snapshot luxos-driver
+	install -Dm644 nvidia-tested $(P)/usr/share/luxos/nvidia-tested
+	install -Dm644 com.luxos.snapshot.policy $(P)/usr/share/polkit-1/actions/com.luxos.snapshot.policy
 	install -Dm755 -t $(P)/usr/lib/luxos luxos-updates luxos-firewall luxos-auto-update
 	install -Dm644 luxos.sources $(P)/usr/share/luxos/luxos.sources
 	install -Dm644 luxos.asc $(P)/usr/share/keyrings/luxos.asc
 	install -Dm644 auto-update.conf $(P)/etc/luxos/auto-update.conf
 	install -Dm644 52luxos-safety $(P)/etc/apt/apt.conf.d/52luxos-safety
-	install -Dm644 -t $(P)/usr/lib/systemd/system *.service *.timer
+	install -Dm644 -t $(P)/usr/lib/systemd/system *.service *.timer luxos-rescue.target
+	install -Dm755 -t $(P)/usr/lib/luxos luxos-rescue boot/luxos-rescue-entry
+	install -Dm755 boot/42_luxos_rescue $(P)/etc/grub.d/42_luxos_rescue
+	install -Dm755 boot/zzz-luxos-rescue $(P)/etc/kernel/postinst.d/zzz-luxos-rescue
+	install -Dm755 boot/zzz-luxos-rescue $(P)/etc/initramfs/post-update.d/zzz-luxos-rescue
 
 override_dh_installsystemd:
 	# The firewall is never stopped by an update; the timers start at once, not only after a restart.
 	dh_installsystemd --no-start --no-stop-on-upgrade luxos-firewall.service
-	dh_installsystemd luxos-snapshot.timer luxos-updates.timer luxos-auto-update.timer
+	dh_installsystemd luxos-snapshot.timer luxos-updates.timer luxos-auto-update.timer luxos-driver-confirm.timer

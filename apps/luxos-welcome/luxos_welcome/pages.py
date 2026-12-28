@@ -12,6 +12,8 @@ GPU = ['/usr/lib/luxos/luxos-gpu-watch']
 STORE = ['cosmic-store']
 SETTINGS = ['cosmic-settings']
 DISKS = ['gtk-launch', 'org.gnome.DiskUtility']
+CARD = ['luxos-card']
+BACKUPS = ['luxos-welcome', 'backups']
 
 PAGES = [
     dict(key='welcome', title='Welcome to LuxOS', icon='go-home-symbolic', text=[
@@ -61,7 +63,11 @@ PAGES = [
         'model keeps its own settings, in <tt>/etc/luxos/models.d</tt>.',
         'While the model runs the computer doesn\'t go to sleep, so an answer is never cut off. It '
         'sleeps as usual in General or Gaming mode.',
-    ], buttons=[('Extras', EXTRAS)]),
+        '<b>AI model and graphics card</b> shows how the model uses the card, and lets you choose: '
+        'more context for long conversations, or more speed. Each choice shows how fast it is, as '
+        'measured. If the model ever runs out of graphics memory, it starts again with a little more of '
+        'itself in main memory, and says so.',
+    ], buttons=[('AI model and graphics card', CARD), ('Extras', EXTRAS)]),
     dict(key='extras', title='Extras', icon='system-software-install-symbolic', text=[
         'Extras installs what LuxOS doesn\'t carry on its disk: AI models sized for your card, '
         'Blender, ComfyUI, Android tools, game streaming and more. It also adds Steam libraries '
@@ -69,11 +75,39 @@ PAGES = [
         'Ordinary apps are in the <b>Store</b>.',
     ], buttons=[('Extras', EXTRAS), ('Store', STORE)]),
     dict(key='backups', title='Backups', icon='drive-harddisk-symbolic', text=[
-        'Keep copies of your own files (your home folder) on another drive. Choose the drive once; '
-        'LuxOS can then back up every day by itself while it is connected.',
+        '<b>Your files.</b> Keep copies of your own files (your home folder) on another drive. Choose '
+        'the drive once; LuxOS can then back up every day by itself while it is connected.',
         'Each backup is a folder of plain files, named by its date: to get something back, open it '
         'and copy the file. Only what changed takes new space.',
     ]),
+    dict(key='getting-back', title='Getting things back', icon='edit-undo-symbolic', text=[
+        '<b>An update broke something.</b> In Backups, under <i>The system</i>, choose <b>Undo the '
+        'last update</b>. The system goes back to the snapshot made before it, and the computer '
+        'restarts. Your own files stay as they are.',
+        '<b>Going back further.</b> The same place lists every snapshot, with what was installed '
+        'after each. One is made before programs are installed or updated, once a day at most.',
+        '<b>The desktop doesn\'t start.</b> Restart the computer and choose <b>LuxOS: go back to a '
+        'snapshot</b> in the menu that comes first. If no menu comes, hold <b>Shift</b> while it starts '
+        '(on older computers) or press <b>Space</b> (on newer ones). Choose a snapshot by its number.',
+        'Or press <b>Ctrl+Alt+F3</b>, sign in, and type <tt>sudo luxos-snapshot restore</tt>.',
+        '<b>A file is gone or spoiled.</b> Open the backups on your drive (Backups, <i>Open the '
+        'backups</i>), go into the folder of a date before it went wrong, and copy the file back.',
+        '<b>A new computer, or LuxOS installed again.</b> Install LuxOS, plug in the backup drive, and '
+        'copy what you want from the newest backup into your home folder. The system\'s snapshots stay '
+        'with the old disk; your files are what matter.',
+        '<b>Nothing starts at all.</b> Start from the LuxOS USB stick: its <b>Timeshift</b> app can go '
+        'back to a snapshot on the disk too.',
+    ], buttons=[('Backups', BACKUPS)]),
+    dict(key='home-server', title='A home server', icon='network-server-symbolic', text=[
+        'Most homes need no server: each LuxOS computer has its own Crane and model. A home server gives '
+        'several people <b>one Crane and one Poly for everybody</b>, each with their own chats and files, '
+        'phones included.',
+        'The server can be small. The model and the pictures stay on a LuxOS computer with the graphics card: '
+        'there, <tt>luxos-extras share on</tt> shares the model and <tt>luxos-mcp studio on</tt> the pictures, '
+        'videos and songs. On the server, Crane Gate gives each person their own Crane and Poly, and '
+        '<tt>luxos-studio-server</tt> gives them the studio tools.',
+        'Then point the Crane and Poly apps, and the phones, at the server.',
+    ], buttons=[('Open the guide', ['xdg-open', '/usr/share/doc/luxos-mcp/home-server.md'])]),
     dict(key='windows', title='Coming from Windows', icon='folder-documents-symbolic', text=[
         '<b>Before installing, in Windows:</b>',
         '• <b>Turn off Fast Startup</b>: Control Panel, Power Options, <i>Choose what the power buttons '
@@ -130,6 +164,13 @@ PAGES = [
         '<b>"The graphics card isn\'t answering."</b> The graphics driver has hung. Save your work and '
         'restart the computer: until then LuxOS doesn\'t start anything on the card, so nothing '
         'else hangs with it.',
+        '<b>Games or the model broke after a driver update.</b> LuxOS installs only NVIDIA drivers it has '
+        'tested, but if one fails here, <b>AI model and graphics card</b> goes back to the last one that '
+        'worked.',
+        '<b>Something broke after an update.</b> Backups, <i>Undo the last update</i>. If the '
+        'desktop doesn\'t start, see <b>Getting things back</b>.',
+        '<b>The model ran out of graphics memory.</b> It starts again by itself with a little more of '
+        'itself in main memory. <b>AI model and graphics card</b> lets you choose otherwise.',
         '<b>The screen reader talks.</b> <b>Super+Alt+S</b> turns it off (and on).',
         '<b>Something else.</b> Make a problem report: it says how this computer is, without your '
         'name or addresses, for you to attach to a report.',

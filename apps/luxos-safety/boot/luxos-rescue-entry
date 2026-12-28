@@ -1,0 +1,32 @@
+#!/bin/sh
+# The start menu's "LuxOS: go back to a snapshot" for systemd-boot (computers that start by UEFI): a
+# copy of the entry the computer starts with, starting luxos-rescue instead of the desktop. Run after
+# each kernel update, as the kernel's files keep their names. GRUB has /etc/grub.d/42_luxos_rescue.
+set -eu
+esp=""
+# LUXOS_ESP: for tests.
+for place in "${LUXOS_ESP:-}" "$(bootctl --print-esp-path 2>/dev/null || true)" /boot/efi /efi /boot; do
+  [ -n "$place" ] && [ -d "$place/loader/entries" ] && { esp="$place"; break; }
+done
+[ -n "$esp" ] || exit 0
+entries="$esp/loader/entries"
+# The entry it starts with: loader.conf's default, else the newest one that isn't ours.
+want="$(sed -n 's/^default[[:space:]]\+//p' "$esp/loader/loader.conf" 2>/dev/null | head -1)"
+from=""
+case "$want" in *'*'*|'') ;; *) [ -e "$entries/$want" ] && from="$entries/$want"; [ -e "$entries/$want.conf" ] && from="$entries/$want.conf" ;; esac
+if [ -z "$from" ]; then
+  from="$(ls -t "$entries"/*.conf 2>/dev/null | grep -v -e luxos-rescue -e oldkern -e recovery | head -1 || true)"
+fi
+[ -n "$from" ] && [ -f "$from" ] || exit 0
+new="$entries/luxos-rescue.conf"
+{
+  echo "title LuxOS: go back to a snapshot"
+  grep -E '^(linux|initrd|efi|devicetree|machine-id|architecture)[[:space:]]' "$from"
+  # Its options, but showing what happens: no splash, no quiet.
+  options=""
+  for word in $(sed -n 's/^options[[:space:]]\+//p' "$from" | head -1); do
+    case "$word" in quiet|splash|loglevel=*|systemd.show_status=*|systemd.unit=*) ;; *) options="$options $word" ;; esac
+  done
+  echo "options${options} systemd.unit=luxos-rescue.target"
+} > "$new.tmp"
+mv "$new.tmp" "$new"
