@@ -1,3 +1,11 @@
+luxos-poly (1.7) noble; urgency=medium
+
+  * Pictures, videos and songs that a LuxOS computer made for a chat (Poly's
+    Studio) get a button to open or play them, kept in Pictures, Videos or
+    Music, in Poly
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 00:10:35 -0500
+
 luxos-poly (1.6) noble; urgency=medium
 
   * Depends on pulseaudio-utils, for pactl: the list of microphones and

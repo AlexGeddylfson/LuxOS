@@ -158,6 +158,28 @@ class Poly:
         return [m for m in got if isinstance(m, dict) and m.get('type') in ('user', 'assistant') and m.get('content')] \
             if isinstance(got, list) else []
 
+    def made(self, stored_name, folder):
+        """A picture, video or song the user's computer made for a chat (Poly's Studio): kept in `folder`,
+        once. Returns its path."""
+        name = os.path.basename(stored_name)
+        if not name or name.startswith('.'):
+            raise Trouble('That file has no name.')
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            os.makedirs(folder, exist_ok=True)
+            response = self.request('GET', '/api/uploads/' + urllib.parse.quote(name), timeout=120)
+            try:
+                with open(path + '.part', 'wb') as out:
+                    while True:
+                        part = response.read(1 << 20)
+                        if not part:
+                            break
+                        out.write(part)
+            finally:
+                response.connection.close()
+            os.replace(path + '.part', path)
+        return path
+
     def forget(self, chat):
         self.json('DELETE', '/api/sessions/{}'.format(urllib.parse.quote(chat, safe='')))
 

@@ -75,6 +75,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/sessions':
             return self.reply(200, [{'id': chat, 'last_ts': '2026-12-27T14:05:00', 'preview': said[0]['content'], 'persona_name': 'Poly'}
                                     for chat, said in self.server.chats.items()])
+        if self.path == '/api/uploads/made-abc.flac':      # what a LuxOS computer made for a chat
+            self.send_response(200)
+            self.send_header('Content-Type', 'audio/flac')
+            self.send_header('Content-Length', '9')
+            self.end_headers()
+            return self.wfile.write(b'fLaC-song')
         if self.path.startswith('/api/sessions/') and '/messages' in self.path:
             chat = self.path.split('/')[3]
             return self.reply(200, self.server.chats.get(chat, []) + [{'type': 'tool', 'name': 'x'}])

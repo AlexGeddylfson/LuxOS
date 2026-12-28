@@ -59,6 +59,17 @@ class Server(unittest.TestCase):
         self.assertEqual(person['shown'], 'Sam')
         self.assertEqual(poly.me()['person']['name'], 'sam')
 
+    def test_made_files_are_fetched_once_with_the_key(self):
+        poly, key, _ = self.signed_in()
+        with tempfile.TemporaryDirectory() as folder:
+            path = poly.made('made-abc.flac', folder)
+            self.assertEqual(open(path, 'rb').read(), b'fLaC-song')
+            poly.made('made-abc.flac', folder)
+            asked = [s for s in self.fake.seen if s[1] == '/api/uploads/made-abc.flac']
+            self.assertEqual([s[2] for s in asked], ['Bearer ' + key])
+            with self.assertRaises(client.Trouble):
+                poly.made('', folder)
+
     def test_wrong_password_says_so(self):
         with self.assertRaisesRegex(client.Trouble, "don't match"):
             client.Poly(self.fake.address).sign_in('sam', 'wrong', 'LuxOS on test')
