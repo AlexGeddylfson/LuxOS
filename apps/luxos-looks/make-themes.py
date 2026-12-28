@@ -35,6 +35,12 @@ def theme(key, look):
     put('icon_theme', '"{}"'.format(icon_theme(key)))
     for part in ('system_interface', 'panel', 'applets'):
         put('frosted_' + part, str(look.get('frosted', False)).lower())
+    put('frosted_windows', str(look.get('glass', False)).lower())
+    if look.get('glass'):      # more of what is behind shows through
+        start = text.index('    alpha_map: (')
+        end = text.index('    ),', start)
+        text = text[:start] + re.sub(r'(?m)^(        \w+: )([\d.]+),$', lambda found: found.group(1) + str(round(float(found.group(2)) * .88, 4)) + ',',
+                                     text[start:end]) + text[end:]
     for part, font in (('font', look['font']), ('mono_font', look['mono'])):
         text, count = re.subn(r'(?m)(^    {}: \(\n        family: )"[^"]*"'.format(part), lambda found: found.group(1) + '"' + font + '"', text)
         assert count == 1, part

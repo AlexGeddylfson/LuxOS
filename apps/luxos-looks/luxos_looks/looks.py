@@ -12,6 +12,7 @@ MINIMIZED = 'com.system76.CosmicAppletMinimize'
 ROUND = (4, 8, 16, 32, 160)
 SOFT = (2, 4, 8, 12, 16)
 SQUARE = (0, 0, 0, 0, 0)
+GLASS = (6, 12, 20, 28, 160)
 
 
 def panel(left=(LIBRARY, SPACES), center=(TIME,), right=APPLETS, **more):
@@ -68,9 +69,66 @@ LOOKS = {
         gaps=(4, 10), hint=1, tile=False, font='D-DIN', mono='JetBrains Mono',
         panel=panel(opacity=0.9), dock=dock(), hud=['card']),
 }
+
+
+def glass(base, name, about, panel=None, dock=None, **more):
+    """A glass version of a look: its colors and layout, with see-through, blurred bars, menus and
+    windows and round corners. panel, dock: changes to the look's own."""
+    look = dict(LOOKS[base], name=name, about=about, base=base, glass=True, frosted=True, corners=GLASS, tile=False, **more)
+    look['panel'] = dict(look['panel'], **(panel or {}))
+    look['dock'] = look['dock'] and dict(look['dock'], **(dock or {}))
+    return look
+
+
+LOOKS.update({
+    'mission-control-glass': glass(
+        'mission-control', 'Mission control glass', 'Mission control in frosted glass: a floating side bar, round windows',
+        gaps=(4, 10), panel=dict(opacity=.35), dock=dict(gap=True, expand=False, opacity=.45, size='M')),
+    'webcast-glass': glass(
+        'webcast', 'Webcast glass', 'The broadcast gauges on a pane of glass',
+        gaps=(4, 10), panel=dict(opacity=.35, gap=True)),
+    'starship-glass': glass(
+        'starship', 'Starship glass', 'Big tiles of tinted glass over brushed steel',
+        gaps=(4, 10), panel=dict(opacity=.4, gap=True)),
+    'mars-glass': glass(
+        'mars', 'Mars glass', 'Mars through frosted glass: a clear dock and a glass status card',
+        dock=dict(opacity=.4)),
+})
+for _key, _look in LOOKS.items():
+    _look.setdefault('key', _key)
 DEFAULT = 'mission-control'
 
 
 def icon_theme(key):
     """The icon theme a look uses (luxos-icons): LuxOS, in LuxOS blue, or the look's own colour of it."""
-    return 'LuxOS' if LOOKS[key]['accent'].lower() == '#3fa9f5' else 'LuxOS-' + key
+    look = LOOKS[key]
+    key = look.get('base', key)      # a glass look: the glass icons in the colour of the look it comes from
+    theme = 'LuxOS' if LOOKS[key]['accent'].lower() == '#3fa9f5' else 'LuxOS-' + key
+    return theme + '-glass' if look.get('glass') else theme
+
+
+FILE_VERSION = 1
+
+
+def describe(key):
+    """The look as other apps read it (~/.config/luxos/look.json, written by luxos-look and at each
+    start): its colors, corners, fonts and whether it is glass. key 'none': COSMIC's own look."""
+    look = LOOKS.get(key)
+    if not look:
+        return {'version': FILE_VERSION, 'key': 'none'}
+    return {'version': FILE_VERSION, 'key': key, 'name': look['name'], 'dark': look['dark'], 'glass': bool(look.get('glass')),
+            'colors': {name: look[name] for name in ('back', 'raised', 'text', 'line', 'accent')},
+            'corners': list(look['corners']), 'font': look['font'], 'mono': look['mono']}
+
+
+def write_description(key, config=None):
+    """Writes ~/.config/luxos/look.json for key, at once (a temporary file renamed over it)."""
+    import json
+    import os
+    folder = os.path.join(config or os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'luxos')
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, 'look.json')
+    with open(path + '.new', 'w') as out:
+        json.dump(describe(key), out, indent=1)
+        out.write('\n')
+    os.replace(path + '.new', path)

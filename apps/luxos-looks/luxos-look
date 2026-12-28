@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, '/usr/lib/luxos')
 from luxos_looks import screens  # noqa: E402
-from luxos_looks.looks import DEFAULT, LOOKS, icon_theme  # noqa: E402
+from luxos_looks.looks import DEFAULT, LOOKS, icon_theme, write_description  # noqa: E402
 
 SHARE = '/usr/share/luxos/looks'
 CONFIG = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
@@ -44,6 +44,14 @@ def put(path, text):
     with open(path + '.new', 'w') as file:
         file.write(text)
     os.replace(path + '.new', path)
+
+
+def read(path):
+    try:
+        with open(os.path.join(COSMIC, path)) as file:
+            return file.read()
+    except OSError:
+        return None
 
 
 def names(apps):
@@ -117,12 +125,16 @@ def choose(key):
     if done.returncode:
         print('COSMIC did not take the colors: ' + (done.stderr.strip() or done.stdout.strip()), file=sys.stderr)
         return 1
+    moved = False
     for path, text in plan(key).items():
+        moved |= path.startswith('com.system76.CosmicPanel') and not path.endswith('/opacity') and read(path) != text
         put(os.path.join(COSMIC, path), text)
     put(CURRENT, key + '\n')
+    write_description(key)
     gtk_apps(LOOKS[key]['dark'])
-    if was_dark != LOOKS[key]['dark']:
-        # The bars keep the old color of their text. COSMIC starts them again at once.
+    if moved or was_dark != LOOKS[key]['dark']:
+        # A bar that changes side, size or screen while running can vanish, and the bars keep the old
+        # color of their text: COSMIC starts them again at once.
         subprocess.run(['pkill', '-x', '-u', str(os.getuid()), 'cosmic-panel'])
     systemctl('restart', UNIT)
     print('Now using ' + LOOKS[key]['name'] + '.')
@@ -160,6 +172,7 @@ def reset():
         except FileNotFoundError:
             pass
     put(CURRENT, 'none\n')
+    write_description('none')
     gtk_apps(is_dark())
     systemctl('restart', UNIT)
     print("Now using COSMIC's own look.")

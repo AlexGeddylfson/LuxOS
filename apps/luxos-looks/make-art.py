@@ -229,19 +229,66 @@ def starlink(c):
 
 PAPERS = {'mission-control': mission_control, 'dragon': dragon, 'launch': launch, 'webcast': webcast,
           'starship': starship, 'mars': mars, 'blueprint': blueprint, 'starlink': starlink}
+# The glass looks: their look's wallpaper, with soft glows of color for the glass to blur.
+GLOWS = {
+    'mission-control-glass': [(.22, .30, 1000, '#3fa9f5', .38), (.78, .72, 1200, '#6a5cff', .30), (.55, .12, 700, '#29d3c4', .18), (.92, .18, 600, '#3fa9f5', .16)],
+    'webcast-glass': [(.25, .35, 1100, '#3b7fae', .40), (.80, .30, 900, '#a5dcff', .22), (.50, .80, 1300, '#2a4fd0', .24)],
+    'starship-glass': [(.30, .40, 1200, '#e8edf2', .18), (.75, .65, 1000, '#7fa8c9', .24), (.60, .15, 800, '#ffb873', .12)],
+    'mars-glass': [(.20, .55, 1100, '#ff7a3a', .36), (.70, .45, 1000, '#ffc89a', .24), (.45, .20, 900, '#b23a1c', .26)],
+}
+
+
+def glows(key):
+    base = PAPERS[LOOKS[key]['base']]
+
+    def paint(c):
+        base(c)
+        for x, y, r, color, alpha in GLOWS[key]:
+            fade(c, W * x, H * y, 0, W * x, H * y, r, (0, color, alpha), (.5, color, alpha * .35), (1, color, 0))
+    return paint
+
+
+PAPERS.update({key: glows(key) for key in GLOWS})
+
+
+def resize(surface, w, h, smooth=cairo.FILTER_GOOD):
+    out = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+    c = cairo.Context(out)
+    c.scale(w / surface.get_width(), h / surface.get_height())
+    c.set_source_surface(surface, 0, 0)
+    c.get_source().set_filter(smooth)
+    c.get_source().set_extend(cairo.EXTEND_PAD)
+    c.paint()
+    return out
+
+
+def frost(paper):
+    """The wallpaper as frosted glass shows it: blurred (made small, then smoothly large again), and
+    a little brighter. 480x270: the overlay stretches it to the screen."""
+    small = paper
+    for w in (960, 240, 64, 32):
+        small = resize(small, w, w * 9 // 16)
+    for w in (96, 240, 480):
+        small = resize(small, w, w * 9 // 16, cairo.FILTER_BILINEAR)
+    c = cairo.Context(small)
+    c.set_source_rgba(1, 1, 1, .05)
+    c.paint()
+    return small
 EXAMPLE = dict(mode='ai', model='27B', vram=21.4, vram_total=24, gpu=8, gpu_temp=54, cpu=12, ram=38, ram_total=62)
 
 
-def preview(key, paper):
+def preview(key, paper, frosted=None):
     """The wallpaper with the look's pieces and bars, as on a 1920x1080 screen."""
     look, w, h = LOOKS[key], 1920, 1080
     image = cairo.ImageSurface(cairo.FORMAT_RGB24, w // 2, h // 2)
     c = cairo.Context(image)
     c.scale(.5, .5)
     c.save(); c.scale(.5, .5); c.set_source_surface(paper); c.paint(); c.restore()
-    pen = Pen(c, look)
+    pen = Pen(c, look, frosted and (frosted, (0, 0), (w, h)))
     top = look['panel']
     pen.box(0, 0, w, 40, pen.back, alpha=top['opacity'])
+    if pen.glass:
+        pen.rule((0, 39.5), (w, 39.5), color=pen.quiet, thick=.6)
     if top['center']:
         pen.say(w / 2, 26, 'Dec 22, 20:41', 15, at='center')
     pen.say(w - 20, 26, 'Net   Vol   Power', 14, at='right')
@@ -252,17 +299,27 @@ def preview(key, paper):
         pw, ph = pw or w, ph or h
         x = margin[3] if 'left' in edges else w - pw - margin[1] if 'right' in edges else (w - pw) / 2
         y = margin[0] if 'top' in edges else h - ph - margin[2]
-        c.save(); c.translate(x, y); c.rectangle(0, 0, pw, ph); c.clip(); how(pen, pw, ph, EXAMPLE); c.restore()
+        c.save(); c.translate(x, y); c.rectangle(0, 0, pw, ph); c.clip()
+        how(Pen(c, look, frosted and (frosted, (x, y), (w, h))), pw, ph, EXAMPLE)
+        c.restore()
     low, corner = look['dock'], min(26, look['corners'][3])
     if low:
         size, count = {'S': 48, 'M': 64, 'L': 80}[low['size']], 9
-        if low['anchor'] == 'Left':
+        if low['anchor'] == 'Left' and low['expand']:
             pen.box(0, 40, size, h - 40, pen.back, pen.line)
             spots = [(size / 2, 40 + size * (i + .6)) for i in range(count)]
+        elif low['anchor'] == 'Left':      # floating, in the middle of the side
+            long, x = count * size + 20, 8 if low['gap'] else 0
+            y = 40 + (h - 40 - long) / 2
+            pen.pane(x, y, size, long, corner, alpha=low['opacity']) if pen.glass else pen.box(x, y, size, long, pen.back, pen.line, corner, low['opacity'])
+            spots = [(x + size / 2, h / 2 + 20 + size * (i - (count - 1) / 2)) for i in range(count)]
         else:
             long = w if low['expand'] else count * size + 20
             y = h - size - (8 if low['gap'] else 0)
-            pen.box((w - long) / 2, y, long, size, pen.back, pen.line, corner, low['opacity'])
+            if pen.glass:
+                pen.pane((w - long) / 2, y, long, size, corner)
+            else:
+                pen.box((w - long) / 2, y, long, size, pen.back, pen.line, corner, low['opacity'])
             spots = [(w / 2 + size * (i - (count - 1) / 2), y + size / 2) for i in range(count)]
         for i, (x, y) in enumerate(spots):
             pen.box(x - size * .28, y - size * .28, size * .56, size * .56, pen.accent if i == 2 else pen.line, radius=min(9, corner / 2))
@@ -275,7 +332,10 @@ def main(folder):
         paper = cairo.ImageSurface(cairo.FORMAT_RGB24, W, H)
         paint(cairo.Context(paper))
         paper.write_to_png(os.path.join(folder, key, 'wallpaper.png'))
-        preview(key, paper).write_to_png(os.path.join(folder, key, 'preview.png'))
+        frosted = frost(paper) if LOOKS[key].get('glass') else None
+        if frosted:
+            frosted.write_to_png(os.path.join(folder, key, 'frost.png'))
+        preview(key, paper, frosted).write_to_png(os.path.join(folder, key, 'preview.png'))
 
 
 main(sys.argv[1])

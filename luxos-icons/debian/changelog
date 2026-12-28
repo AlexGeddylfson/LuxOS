@@ -1,3 +1,12 @@
+luxos-icons (1.5) noble; urgency=medium
+
+  * Glass icons for LuxOS's glass looks (LuxOS-glass, LuxOS-mars-glass,
+    LuxOS-webcast-glass, LuxOS-starship-glass): app tiles are sheets of
+    tinted glass with a curved reflection, a bright rim and a glow of the
+    look's color, and folders and files glass bodies with a lit top edge.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 13:40:00 -0500
+
 luxos-icons (1.4) noble; urgency=medium
 
   * Flectar Mail's icon.

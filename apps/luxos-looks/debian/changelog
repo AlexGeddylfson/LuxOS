@@ -1,3 +1,43 @@
+luxos-looks (1.15) noble; urgency=medium
+
+  * In the glass looks, the strip's menus are glass too: see-through, with a
+    sheen, a bright top edge and glass buttons, not black.
+  * The glass looks use glass icons (luxos-icons 1.5).
+  * The look in use is written to ~/.config/luxos/look.json, for apps that
+    follow it (docs/look-file.md): the Crane app does.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 13:20:00 -0500
+
+luxos-looks (1.14) noble; urgency=medium
+
+  * The glass looks' colors load again: 1.13 broke COSMIC's spacing in them.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 12:50:00 -0500
+
+luxos-looks (1.13) noble; urgency=medium
+
+  * The glass looks are frosted glass: the status card, tiles and strip show
+    the wallpaper behind them blurred, with light on their top edge and
+    corner, a dark line for their thickness, a glow of the look's color at
+    the bottom and a soft shadow. Windows show more of what is behind them,
+    Webcast glass and Starship glass have a floating top bar, and the glows
+    behind the glass are brighter.
+  * Changing to a look whose dock or top bar sits elsewhere starts COSMIC's
+    bars again: the dock could vanish (Mission control to Mission control
+    glass, and back).
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 12:30:00 -0500
+
+luxos-looks (1.12) noble; urgency=medium
+
+  * Four glass looks: Mission control, Webcast, Starship and Mars in frosted
+    glass. Bars, menus and windows are see-through and blurred, corners are
+    round, and the status card, strip, gauges and tiles are panes of glass
+    with a sheen and a bright edge. Each has its look's wallpaper with soft
+    glows of color behind the glass.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 17:30:00 -0500
+
 luxos-looks (1.11) noble; urgency=medium
 
   * The model menu opens the window "AI model and graphics card".

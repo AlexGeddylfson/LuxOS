@@ -18,8 +18,10 @@ def rgb(color):
 
 
 class Pen:
-    def __init__(self, context, look):
-        self.c, self.look = context, look
+    def __init__(self, context, look, frost=None):
+        """frost: in a glass look, (the look's blurred wallpaper, where this piece's corner is on its
+        screen (x, y), the screen's (width, height)), for panes that show what is behind them."""
+        self.c, self.look, self.frost = context, look, frost
         self.text, self.accent, self.back, self.line = (rgb(look[k]) for k in ('text', 'accent', 'back', 'line'))
         self.quiet = tuple(a * .6 + b * .4 for a, b in zip(self.text, self.back))
 
@@ -77,6 +79,81 @@ class Pen:
             c.set_source_rgb(*line)
             c.set_line_width(thick)
             c.stroke()
+
+    @property
+    def glass(self):
+        return bool(self.look.get('glass'))
+
+    def pane(self, x, y, w, h, radius=0, tint=None, alpha=.88, lift=0):
+        """A background: plain in most looks. In a glass look, a sheet of frosted glass: the wallpaper
+        behind it blurred, a tint, light on its top edge and corner, a dark line for its thickness, a
+        glow of the look's color where light comes through at the bottom, and, with room (lift), a
+        shadow under it."""
+        if not self.glass:
+            self.box(x, y, w, h, tint or self.back, None if tint else self.line, radius, alpha)
+            return
+        c = self.c
+
+        def shape(inset=0.0):
+            self.box(x + inset, y + inset, w - 2 * inset, h - 2 * inset, None, None, max(0, radius - inset))
+
+        if lift:      # a soft shadow, outside the glass only
+            c.save()
+            c.rectangle(x - 4 * lift, y - 4 * lift, w + 8 * lift, h + 8 * lift)
+            shape()
+            c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+            c.clip()
+            for i in range(1, int(lift) + 1):
+                self.box(x - i, y - i + lift * .5, w + 2 * i, h + 2 * i, (0, 0, 0), None, radius + i, .22 / (i + 1))
+            c.restore()
+        c.save()
+        shape()
+        c.clip()
+        if self.frost:
+            surface, (ox, oy), (sw, sh) = self.frost
+            fw, fh = surface.get_width(), surface.get_height()
+            scale = max(sw / fw, sh / fh)      # as COSMIC zooms the wallpaper: filled, and centered
+            c.save()
+            c.translate(-ox + (sw - fw * scale) / 2, -oy + (sh - fh * scale) / 2)
+            c.scale(scale, scale)
+            c.set_source_surface(surface, 0, 0)
+            c.get_source().set_filter(cairo.FILTER_BILINEAR)
+            c.paint()
+            c.restore()
+            c.set_source_rgba(*(tint or self.back), .30 if tint else .38)
+        else:
+            c.set_source_rgba(*(tint or self.back), .34 if tint else .5)
+        c.paint()
+        glow = cairo.LinearGradient(0, y + h * .55, 0, y + h)      # light coming through, at the bottom
+        glow.add_color_stop_rgba(0, *self.accent, 0)
+        glow.add_color_stop_rgba(1, *self.accent, .10)
+        c.set_source(glow)
+        c.paint()
+        sheen = cairo.LinearGradient(0, y, 0, y + h)
+        sheen.add_color_stop_rgba(0, 1, 1, 1, .14)
+        sheen.add_color_stop_rgba(.35, 1, 1, 1, .04)
+        sheen.add_color_stop_rgba(.36, 1, 1, 1, .0)
+        c.set_source(sheen)
+        c.paint()
+        corner = cairo.RadialGradient(x + w * .18, y, 0, x + w * .18, y, max(w, h) * .6)      # where light falls
+        corner.add_color_stop_rgba(0, 1, 1, 1, .16)
+        corner.add_color_stop_rgba(1, 1, 1, 1, 0)
+        c.set_source(corner)
+        c.paint()
+        c.restore()
+        shape(1.5)     # the glass's thickness: a dark line just inside its edge
+        c.set_source_rgba(0, 0, 0, .28)
+        c.set_line_width(1)
+        c.stroke()
+        edge = cairo.LinearGradient(0, y, 0, y + h)      # its edge: bright at the top, lit again at the bottom
+        edge.add_color_stop_rgba(0, 1, 1, 1, .7)
+        edge.add_color_stop_rgba(.3, 1, 1, 1, .16)
+        edge.add_color_stop_rgba(.8, 1, 1, 1, .10)
+        edge.add_color_stop_rgba(1, 1, 1, 1, .34)
+        shape(.5)
+        c.set_source(edge)
+        c.set_line_width(1)
+        c.stroke()
 
     def bar(self, x, y, w, share, h=3):
         self.box(x, y, w, h, self.line)
@@ -144,7 +221,10 @@ def fit(words, most):
 
 
 def card(pen, w, h, data):
-    pen.box(.5, .5, w - 1, h - 1, pen.back, pen.line, min(16, pen.look['corners'][2] or 0), .88)
+    if pen.glass:      # room around it for its shadow
+        pen.pane(7, 5, w - 14, h - 14, min(22, pen.look['corners'][2] or 0), lift=6)
+    else:
+        pen.pane(.5, .5, w - 1, h - 1, min(16, pen.look['corners'][2] or 0))
     x, y, width = 20, 32, w - 40
     pen.label(x, y, 'Graphics memory')
     used = pen.say(x, y + 32, number(data.get('vram'), '{:.1f}'), 30)
@@ -182,7 +262,10 @@ def strip(pen, w, h, data):
     if live:
         spots.append(now(pen, x, w - 14 - x, h, follow, data.get('hover', '') == 'chat:' + str(follow.chat)))
     shown = pen.c.pop_group()
-    pen.box(0, 0, w if live else min(w, x), h, pen.back)
+    if pen.glass:      # a pill floating on the bar
+        pen.pane(3, 4, (w if live else min(w, x)) - 6, h - 8, (h - 8) / 2)
+    else:
+        pen.box(0, 0, w if live else min(w, x), h, pen.back)
     pen.c.set_source(shown)
     pen.c.paint()
     return spots
@@ -222,10 +305,18 @@ def gauge(pen, x, y, r, part, value, name):
 def telemetry(pen, w, h, data):
     c = pen.c
     fade = cairo.LinearGradient(0, 0, 0, h)
-    fade.add_color_stop_rgba(0, *pen.back, .55)
-    fade.add_color_stop_rgba(.5, *pen.back, .95)
+    fade.add_color_stop_rgba(0, *pen.back, .2 if pen.glass else .55)
+    fade.add_color_stop_rgba(.5, *pen.back, .55 if pen.glass else .95)
     c.set_source(fade)
     c.paint()
+    if pen.glass:      # the top edge of the glass, and its sheen
+        sheen = cairo.LinearGradient(0, 0, 0, h * .6)
+        sheen.add_color_stop_rgba(0, 1, 1, 1, .12)
+        sheen.add_color_stop_rgba(1, 1, 1, 1, 0)
+        c.set_source(sheen)
+        c.rectangle(0, 0, w, h * .6)
+        c.fill()
+        pen.rule((0, .5), (w, .5), color=pen.quiet)
     y, r = h - 34, 46
     gap = min(130, (w / 2 - 170) / 2)
     gauge(pen, 40 + r, y, r, share(data.get('vram'), data.get('vram_total')), number(data.get('vram'), '{:.1f}'), 'VRAM GB')
@@ -272,7 +363,11 @@ def tiles(pen, w, h, data):
             (0, 1, 1, 'Crane', 'app:crane-app', dark, white), (1, 1, 1, 'Terminal', 'app:com.system76.CosmicTerm', light, ink), (2, 1, 2, None, 'mode', rgb('#16181a'), white)]
     for column, row, wide, name, what, fill, color in plan:
         tx, ty, tw = x + column * (unit + gap), y + row * (unit + gap), wide * unit + (wide - 1) * gap
-        pen.box(tx, ty, tw, unit, fill)
+        if pen.glass:      # tinted glass, and white words on all of it
+            pen.pane(tx, ty, tw, unit, 18, fill, lift=4)
+            color = white
+        else:
+            pen.box(tx, ty, tw, unit, fill)
         if name:
             pen.say(tx + 18, ty + 40, name.upper(), 25 if wide == 2 else 20, color, bold=True, spread=1)
         else:

@@ -20,6 +20,11 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 from luxos_crane.client import Crane, NoService, gaming, launch  # noqa: E402
 from luxos_crane.corner import Follow, load_place, save_place  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
+try:
+    from luxos_looks.glass import gtk as glass_css  # noqa: E402
+except ImportError:      # luxos-looks before 1.15: no glass
+    def glass_css(*_):
+        return ''
 
 WIDTH = 360
 LOOK_AGAIN = 4        # seconds between looks at which chat Crane works on
@@ -87,7 +92,7 @@ class Corner(Gtk.Application):
         Gtk.Application.do_startup(self)
         style = Gtk.CssProvider()
         now = look()
-        style.load_from_data(CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}).encode())
+        style.load_from_data((CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}) + glass_css(now, '.corner')).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         window = self.window = Gtk.ApplicationWindow(application=self, decorated=False, resizable=False)

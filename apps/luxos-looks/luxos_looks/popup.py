@@ -10,6 +10,8 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
+from luxos_looks import glass  # noqa: E402
+
 MARKS = {'on': '●', 'off': '○', 'checked': '✓', 'unchecked': '  '}
 OPEN = []      # the menu that is open, and its catcher: one at a time
 
@@ -17,7 +19,7 @@ OPEN = []      # the menu that is open, and its catcher: one at a time
 def css(look):
     radius = min(10, (look.get('corners') or [0, 0, 0])[2] or 0)
     provider = Gtk.CssProvider()
-    provider.load_from_data('''
+    provider.load_from_data(('''
         .luxos-menu {{ background: {back}; border: 1px solid {line}; border-radius: {radius}px; padding: 6px 0; }}
         .luxos-menu label {{ color: {text}; font-family: "{font}"; }}
         .luxos-menu button {{ background: none; border: none; box-shadow: none; border-radius: 0; padding: 5px 16px;
@@ -31,7 +33,10 @@ def css(look):
         .luxos-menu .remove {{ padding: 5px 12px; }}
         .luxos-menu separator {{ background: {line}; margin: 5px 0; min-height: 1px; }}
         .luxos-catcher {{ background: transparent; }}
-    '''.format(radius=radius, **look).encode())
+    '''.format(radius=radius, **look) + glass.gtk(look, '.luxos-menu', '.luxos-menu .remove', '.luxos-menu entry') + ('''
+        .luxos-menu button:hover { background: alpha(white, .10); }
+        .luxos-menu separator { background: alpha(white, .12); }
+    ''' if look.get('glass') else '')).encode())
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 

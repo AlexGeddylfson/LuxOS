@@ -7,7 +7,7 @@ Standards-Version: 4.6.2
 
 Package: luxos-looks
 Architecture: all
-Depends: ${misc:Depends}, python3, adw-gtk3, libnotify-bin, luxos-icons, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0, gir1.2-gtklayershell-0.1, fonts-b612, fonts-jetbrains-mono, cosmic-settings, luxos-mcp, luxos-welcome
+Depends: ${misc:Depends}, python3, adw-gtk3, libnotify-bin, luxos-icons (>= 1.5), python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0, gir1.2-gtklayershell-0.1, fonts-b612, fonts-jetbrains-mono, cosmic-settings, luxos-mcp, luxos-welcome
 Description: how LuxOS looks
  Eight looks for the COSMIC desktop, and "luxos-look" to change between them.
  With the D-DIN font, which is under the SIL Open Font License.

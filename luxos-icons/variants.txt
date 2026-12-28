@@ -1,7 +1,11 @@
 # theme  accent  look: made by make-icons.py from the looks, read by make-variants.py
 LuxOS-blueprint #cfe3f7 Blueprint
+LuxOS-glass #3fa9f5 Mission control glass
 LuxOS-launch #e8edf2 Launch
 LuxOS-mars #e8793f Mars
+LuxOS-mars-glass #e8793f Mars glass
 LuxOS-starlink #1f6fb2 Starlink
 LuxOS-starship #d5dade Starship
+LuxOS-starship-glass #d5dade Starship glass
 LuxOS-webcast #ffffff Webcast
+LuxOS-webcast-glass #ffffff Webcast glass

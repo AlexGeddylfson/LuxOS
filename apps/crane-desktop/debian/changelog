@@ -1,3 +1,10 @@
+crane-desktop (0.1.0+luxos8) noble; urgency=medium
+
+  * Follows the LuxOS look, with frosted glass in the glass looks
+    (Crane-Desktop f9bed59).
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 12:47:46 -0500
+
 crane-desktop (0.1.0+luxos7) noble; urgency=medium
 
   * Sign in to servers with accounts, sign out, and switch (Crane-Desktop 288f0b1).

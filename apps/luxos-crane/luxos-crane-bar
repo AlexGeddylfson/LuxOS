@@ -22,6 +22,11 @@ from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E40
 from luxos_crane import link  # noqa: E402
 from luxos_crane.client import Crane, NoService, gaming, launch  # noqa: E402
 from luxos_looks.looks import DEFAULT, LOOKS  # noqa: E402
+try:
+    from luxos_looks.glass import gtk as glass_css  # noqa: E402
+except ImportError:      # luxos-looks before 1.15: no glass
+    def glass_css(*_):
+        return ''
 
 WIDTH, HEIGHT = 720, 460
 NEW_AFTER = 30 * 60   # seconds of rest after which the next question starts a new chat
@@ -159,7 +164,7 @@ class Bar(Gtk.Application):
 
     def show(self):
         now = look()
-        self.style.load_from_data(CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}).encode())
+        self.style.load_from_data((CSS.format(round=min(16, now['corners'][2]), **{k: now[k] for k in ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}) + glass_css(now, 'window')).encode())
         if self.chat and not self.running and not self.asks and time.monotonic() - self.used > NEW_AFTER:
             self.new()
         self.withdraw_notification('crane')

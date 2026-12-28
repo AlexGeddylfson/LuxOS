@@ -19,10 +19,27 @@ from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 from luxos_looks import menus, popup, screens  # noqa: E402
 from luxos_looks.draw import PIECES, Pen, model as short_name  # noqa: E402
-from luxos_looks.looks import LOOKS  # noqa: E402
+from luxos_looks.looks import LOOKS, write_description  # noqa: E402
 
 LAYERS = {'bottom': GtkLayerShell.Layer.BOTTOM, 'top': GtkLayerShell.Layer.TOP}
 EDGES = {name: getattr(GtkLayerShell.Edge, name.upper()) for name in ('top', 'right', 'bottom', 'left')}
+SHARE = os.environ.get('LUXOS_LOOKS', '/usr/share/luxos/looks')
+FROSTED = {'bottom'}      # pieces under the windows: only the wallpaper is behind them
+FROST = {}
+
+
+def frost(look):
+    """A glass look's wallpaper, blurred (frost.png, made with the look), or None."""
+    key = look.get('key')
+    if not look.get('glass') or not key:
+        return None
+    if key not in FROST:
+        import cairo
+        try:
+            FROST[key] = cairo.ImageSurface.create_from_png(os.path.join(SHARE, key, 'frost.png'))
+        except (OSError, cairo.Error):
+            FROST[key] = None
+    return FROST[key]
 data = {'mode': 'ai'}
 
 
@@ -318,6 +335,8 @@ class Piece(Gtk.Window):
         self.look, self.spots, self.hover = look, [], None
         layer, edges, width, height, margins, room, self.how = PIECES[name]
         self.monitor, self.edges, self.margins = monitor, edges.split(), margins
+        # The strip is on COSMIC's top bar, which shows the wallpaper through it.
+        self.frost = frost(look) if layer in FROSTED or name == 'strip' else None
         self.pressed = None
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'luxos-' + name)
@@ -347,7 +366,9 @@ class Piece(Gtk.Window):
         context.set_operator(1)  # replace what was there
         context.paint()
         context.set_operator(2)
-        self.spots = self.how(Pen(context, self.look), self.get_allocated_width(), self.get_allocated_height(),
+        area = self.monitor.get_geometry()
+        frosted = (self.frost, self.on_screen(0, 0), (area.width, area.height)) if self.frost else None
+        self.spots = self.how(Pen(context, self.look, frosted), self.get_allocated_width(), self.get_allocated_height(),
                               dict(data, hover=self.hover))
         self.only_spots()
         return True
@@ -407,9 +428,16 @@ class Piece(Gtk.Window):
 def main():
     try:
         with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
-            look = LOOKS[file.read().strip()]
-    except (OSError, KeyError):
+            key = file.read().strip()
+    except OSError:
+        key = ''
+    try:      # for apps that follow the look: kept up to date at each start, as it changes with LuxOS
+        write_description(key)
+    except OSError:
+        pass
+    if key not in LOOKS:
         return 0
+    look = LOOKS[key]
     if not GtkLayerShell.is_supported():
         print('This desktop has no layers to draw on.', file=sys.stderr)
         return 1
