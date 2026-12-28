@@ -1,19 +1,19 @@
 #!/usr/bin/python3 -I
-"""luxos-driver: NVIDIA driver updates wait until LuxOS has tested them, and a driver that worked can be
+"""luxos-nvidia: NVIDIA driver updates wait until LuxOS has tested them, and a driver that worked can be
 gone back to.
 
-  luxos-driver                 how it is (--json for programs)
-  luxos-driver wait            new drivers wait until LuxOS has tested them (as LuxOS comes)
-  luxos-driver all             new drivers come as soon as Pop!_OS has them
-  luxos-driver confirm         marks the driver in use as working and keeps a copy of it (a timer runs this
+  luxos-nvidia                 how it is (--json for programs)
+  luxos-nvidia wait            new drivers wait until LuxOS has tested them (as LuxOS comes)
+  luxos-nvidia all             new drivers come as soon as Pop!_OS has them
+  luxos-nvidia confirm         marks the driver in use as working and keeps a copy of it (a timer runs this
                                ten minutes after each start, if the card answers)
-  luxos-driver back            goes back to the last driver that worked before this one (then restart)
-  luxos-driver pin             writes apt's rules again (after every install, by apt itself)
+  luxos-nvidia back            goes back to the last driver that worked before this one (then restart)
+  luxos-nvidia pin             writes apt's rules again (after every install, by apt itself)
 
 How: /etc/apt/preferences.d/luxos-nvidia lets apt choose among only the driver LuxOS tested
 (/usr/share/luxos/nvidia-tested) and the one installed, so a driver is never replaced by one nobody tried
 here. Going back stays on that driver until LuxOS has tested a newer one than the one that went wrong.
-Working drivers' packages are kept in /var/lib/luxos/driver (the last two).
+Working drivers' packages are kept in /var/lib/luxos/nvidia (the last two).
 """
 
 import glob
@@ -25,11 +25,11 @@ import subprocess
 import sys
 import time
 
-ROOT = os.environ.get('LUXOS_DRIVER_ROOT', '')     # for the tests
+ROOT = os.environ.get('LUXOS_NVIDIA_ROOT', '')     # for the tests
 TESTED = ROOT + '/usr/share/luxos/nvidia-tested'
-CONF = ROOT + '/etc/luxos/driver.conf'
+CONF = ROOT + '/etc/luxos/nvidia.conf'
 PIN = ROOT + '/etc/apt/preferences.d/luxos-nvidia'
-STATE = ROOT + '/var/lib/luxos/driver'
+STATE = ROOT + '/var/lib/luxos/nvidia'
 ARCHIVES = ROOT + '/var/cache/apt/archives'
 KEEP = 2
 # The driver's own packages carry its branch in their names (nvidia-utils-620, libnvidia-gl-620,
@@ -100,7 +100,7 @@ def save(**changes):
     found.update(changes)
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     with open(CONF + '.new', 'w') as f:
-        f.write('# NVIDIA driver updates (luxos-driver). UPDATES: tested (wait for LuxOS) or all.\n'
+        f.write('# NVIDIA driver updates (luxos-nvidia). UPDATES: tested (wait for LuxOS) or all.\n'
                 '# STAY: gone back to this driver; BAD: the one that went wrong.\n')
         for key in ('UPDATES', 'STAY', 'BAD'):
             f.write('{}={}\n'.format(key, found[key]))
@@ -133,8 +133,8 @@ def pin():
         if os.path.exists(PIN):
             os.remove(PIN)
         return
-    text = ['# LuxOS: NVIDIA drivers wait until LuxOS has tested them. Written by luxos-driver; '
-            'luxos-driver all turns it off.']
+    text = ['# LuxOS: NVIDIA drivers wait until LuxOS has tested them. Written by luxos-nvidia; '
+            'luxos-nvidia all turns it off.']
     for version in sorted(versions):
         text += ['', 'Package: ' + APT_NAMES, 'Pin: version {}-*'.format(version), 'Pin-Priority: 990']
     text += ['', 'Package: ' + APT_NAMES, 'Pin: version *', 'Pin-Priority: -1', '']
@@ -250,7 +250,7 @@ def say(st):
     else:
         lines.append('New drivers wait until LuxOS has tested them (tested: {}).'.format(st['tested'] or 'none yet'))
     if st['previous']:
-        lines.append('Can go back to: {} (luxos-driver back)'.format(st['previous']))
+        lines.append('Can go back to: {} (luxos-nvidia back)'.format(st['previous']))
     return '\n'.join(lines)
 
 
@@ -264,7 +264,7 @@ def main(argv):
         print(__doc__.strip())
         return 2
     if os.geteuid() != 0 and not ROOT:
-        print('luxos-driver {} changes the system: run it with sudo.'.format(word), file=sys.stderr)
+        print('luxos-nvidia {} changes the system: run it with sudo.'.format(word), file=sys.stderr)
         return 1
     if word == 'pin':
         pin()

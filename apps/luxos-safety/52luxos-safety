@@ -11,4 +11,4 @@ Unattended-Upgrade::Automatic-Reboot "false";
 // A snapshot before programs are installed or updated, once a day at most.
 DPkg::Pre-Invoke { "if [ -x /usr/bin/luxos-snapshot ]; then /usr/bin/luxos-snapshot before-update || true; fi"; };
 // NVIDIA drivers wait until LuxOS has tested them: apt's rules follow what is installed.
-DPkg::Post-Invoke { "if [ -x /usr/bin/luxos-driver ]; then /usr/bin/luxos-driver pin || true; fi"; };
+DPkg::Post-Invoke { "if [ -x /usr/bin/luxos-nvidia ]; then /usr/bin/luxos-nvidia pin || true; fi"; };

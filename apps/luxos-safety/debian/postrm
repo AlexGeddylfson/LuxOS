@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
-if [ "$1" = purge ]; then rm -f /etc/apt/sources.list.d/luxos.sources /etc/luxos/driver.conf; rm -rf /var/lib/luxos/driver; fi
+if [ "$1" = purge ]; then rm -f /etc/apt/sources.list.d/luxos.sources /etc/luxos/nvidia.conf; rm -rf /var/lib/luxos/nvidia; fi
 if [ "$1" = remove ] || [ "$1" = purge ]; then rm -f /etc/apt/preferences.d/luxos-nvidia; fi
 if [ "$1" = remove ] || [ "$1" = purge ]; then
     for esp in /boot/efi /efi /boot; do rm -f "$esp/loader/entries/luxos-rescue.conf"; done

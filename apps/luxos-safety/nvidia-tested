@@ -1,3 +1,3 @@
-# The NVIDIA driver LuxOS has tested (its version before the dash). luxos-driver lets apt
+# The NVIDIA driver LuxOS has tested (its version before the dash). luxos-nvidia lets apt
 # install only this one, or the one installed. Raise it with each driver LuxOS has tried.
 620.85.02

@@ -1,3 +1,10 @@
+luxos-safety (1.6) noble; urgency=medium
+
+  * luxos-driver is now luxos-nvidia: the package luxos-driver (the hardware
+    tool) already has /usr/bin/luxos-driver, and 1.5 could not be installed.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 10:35:21 -0500
+
 luxos-safety (1.5) noble; urgency=medium
 
   * luxos-snapshot list --json (no root needed), restore NAME --yes,

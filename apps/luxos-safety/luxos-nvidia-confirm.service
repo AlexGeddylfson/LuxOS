@@ -4,6 +4,6 @@ ConditionPathExists=/sys/module/nvidia/version
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/luxos-driver confirm
+ExecStart=/usr/bin/luxos-nvidia confirm
 Nice=10
 IOSchedulingClass=idle

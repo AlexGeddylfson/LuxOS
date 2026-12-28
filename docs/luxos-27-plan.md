@@ -10,7 +10,7 @@ All six parts are built and their tests pass; none is committed, installed or pu
 | 1. The card | ollama 0.40.25+luxos14, luxos-mcp 2.8 (luxos-card), luxos-looks 1.11 | Save from the window on this PC (moves model.conf to the new settings) |
 | 2. Backups and getting back | luxos-safety 1.5, luxos-welcome 1.4 | The start menu's "go back to a snapshot", in a VM: BIOS/GRUB and UEFI/systemd-boot |
 | 3. Crane's connection | luxos-crane 1.5, luxos-looks 1.11 | A real stall (a .88 Crane restart, with permission) |
-| 4. NVIDIA drivers | luxos-safety 1.5, luxos-mcp 2.8 | Going back with real driver packages, in a VM with an NVIDIA card |
+| 4. NVIDIA drivers | luxos-safety 1.6, luxos-mcp 2.9 | Going back with real driver packages, in a VM with an NVIDIA card |
 | 5. Hey Poly | luxos-poly 1.8, luxos-extras 1.17 (extra "hey-poly") | A real microphone and real voices (tested only with Kokoro's) |
 | 6. A home server | luxos-studio-server 2.8 (from luxos-mcp), luxos-welcome 1.4 | connect on .46, then .88 account 2 if wanted |
 

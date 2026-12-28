@@ -1,4 +1,4 @@
-"""luxos-driver: which driver versions apt may choose, keeping working ones, going back. A stand-in dpkg-query,
+"""luxos-nvidia: which driver versions apt may choose, keeping working ones, going back. A stand-in dpkg-query,
 apt-get and nvidia-smi, and a root folder of its own."""
 
 import json
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOL = os.path.join(HERE, '..', 'luxos-driver')
+TOOL = os.path.join(HERE, '..', 'luxos-nvidia')
 
 DPKG = '''#!/bin/sh
 case "$*" in
@@ -38,7 +38,7 @@ class Driver(unittest.TestCase):
             os.chmod(os.path.join(bin_, name), 0o755)
         os.makedirs(os.path.join(self.root, 'usr/share/luxos'))
         os.makedirs(os.path.join(self.root, 'var/cache/apt/archives'))
-        self.env = dict(os.environ, LUXOS_DRIVER_ROOT=self.root, ROOT=self.root, PATH=bin_ + ':' + os.environ['PATH'],
+        self.env = dict(os.environ, LUXOS_NVIDIA_ROOT=self.root, ROOT=self.root, PATH=bin_ + ':' + os.environ['PATH'],
                         LUXOS_NVIDIA_VERSION=os.path.join(self.root, 'running'))
         self.have('620.85.02-1pop1')
         self.set_tested('620.85.02')
@@ -92,7 +92,7 @@ class Driver(unittest.TestCase):
     def test_confirm_keeps_a_copy_and_back_goes_to_it(self):
         open(os.path.join(self.root, 'var/cache/apt/archives/nvidia-utils-620_620.85.02-1pop1_amd64.deb'), 'w').close()
         self.assertIn('Kept 620.85.02', self.run_tool('confirm').stdout)
-        kept = json.load(open(os.path.join(self.root, 'var/lib/luxos/driver/kept/620.85.02/working.json')))
+        kept = json.load(open(os.path.join(self.root, 'var/lib/luxos/nvidia/kept/620.85.02/working.json')))
         self.assertIn('nvidia-utils-620_620.85.02-1pop1_amd64.deb', kept['debs'])
         self.assertEqual(kept['missing'], [])            # the rest downloaded
         self.assertEqual(self.status()['previous'], '')  # nothing before this one
@@ -123,7 +123,7 @@ class Driver(unittest.TestCase):
         for v in ('600.1.1', '610.1.1', '620.1.1'):
             self.have(v + '-1')
             self.run_tool('confirm')
-        self.assertEqual(sorted(os.listdir(os.path.join(self.root, 'var/lib/luxos/driver/kept'))), ['610.1.1', '620.1.1'])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.root, 'var/lib/luxos/nvidia/kept'))), ['610.1.1', '620.1.1'])
 
 
 if __name__ == '__main__':
