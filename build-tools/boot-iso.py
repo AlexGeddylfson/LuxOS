@@ -5,7 +5,8 @@
   build-tools/boot-iso.py FOLDER --disk FILE        that, with a disk to install to (made if missing)
   build-tools/boot-iso.py FOLDER --disk FILE --no-iso    what was installed there, through UEFI
   build-tools/boot-iso.py FOLDER --uefi             the ISO through UEFI and its boot menu
-Add --iso FILE for another ISO, such as a release. Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT.
+Add --iso FILE for another ISO, such as a release. Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT,
+and --open PORT to open one of its ports to the home network at this computer's address.
 
 FOLDER gets the pictures, console.log, and sockets: "console" to type into, and
 "qmp2" for QEMU's commands. Works without /dev/kvm, slowly.
@@ -34,6 +35,9 @@ parser.add_argument('--uefi', action='store_true')
 parser.add_argument('--second-disk', help='another disk, as it is: raw')
 parser.add_argument('--minutes', type=float, default=40)
 parser.add_argument('--ssh', type=int, metavar='PORT', help="this computer's port for the test computer's SSH")
+parser.add_argument('--open', type=int, metavar='PORT', action='append', default=[],
+                    help="a port of the test computer, opened at the same port of this computer for the home network "
+                         "(parental controls' phone page: 7380)")
 options = parser.parse_args()
 place = os.path.abspath(options.folder)
 os.makedirs(place, exist_ok=True)
@@ -75,7 +79,8 @@ qemu = subprocess.Popen([
     *(['-accel', 'kvm', '-cpu', 'host'] if fast else ['-accel', 'tcg,thread=multi', '-cpu', 'max']),
     '-device', 'virtio-scsi-pci', *start,
     '-device', 'virtio-vga,xres=1280,yres=800', '-display', 'none',
-    '-device', 'virtio-tablet-pci', '-device', 'virtio-keyboard-pci', '-nic', 'user,model=virtio-net-pci' + (',hostfwd=tcp:127.0.0.1:{}-:22'.format(options.ssh) if options.ssh else ''),
+    '-device', 'virtio-tablet-pci', '-device', 'virtio-keyboard-pci', '-nic', 'user,model=virtio-net-pci' + (',hostfwd=tcp:127.0.0.1:{}-:22'.format(options.ssh) if options.ssh else '')
+    + ''.join(',hostfwd=tcp::{0}-:{0}'.format(port) for port in options.open),
     '-chardev', 'socket,id=con,path={0}/console,server=on,wait=off,logfile={0}/console.log'.format(place),
     '-serial', 'chardev:con', '-qmp', 'unix:{}/qmp,server=on,wait=off'.format(place),
     '-qmp', 'unix:{}/qmp2,server=on,wait=off'.format(place)])

@@ -37,6 +37,12 @@ prepare() {
     [ -z "$(git -C "$LUX" status --porcelain --untracked-files=no)" ] || stop "there are changes not committed"
     [ -f "$BUILT" ] || stop "no ISO: build-tools/env.sh build-tools/build-iso.sh NVIDIA=1"
 
+    # Its name says NVIDIA: an ISO built without NVIDIA=1 has no driver (Beta 2.1 was published so once).
+    echo "== NVIDIA's driver in the ISO"
+    bsdtar -xOf "$BUILT" casper_luxos_24.04_amd64/filesystem.manifest | grep -q '^nvidia-driver-' \
+        || stop "the ISO has no NVIDIA driver: build-tools/env.sh build-tools/build-iso.sh clean, then build-iso.sh NVIDIA=1"
+    echo "   $(bsdtar -xOf "$BUILT" casper_luxos_24.04_amd64/filesystem.manifest | grep -m1 '^nvidia-driver-' | tr '\t' ' ')"
+
     echo "== The ISO's packages against the ones built"
     "$LUX/build-tools/check-iso.sh" "$BUILT" | tail -4 || stop "the ISO is older than the packages: rebuild it"
 
