@@ -31,6 +31,7 @@ LOCKED = os.path.join(RUN, 'locked')
 TICK = 3                 # seconds between looks
 TOKEN_IDLE = 30 * 60     # a parent's token lasts this long without use
 UNLOCK_GRANT = 30        # minutes a parent's password at the PC gives, when time or hours had run out
+HISTORY_DAYS = 62       # days of history kept, for the Activity page
 ADMIN_GROUPS = ('sudo', 'admin', 'wheel')
 
 
@@ -64,6 +65,7 @@ class Core:
         self.mutex = threading.RLock()
         self.config = settings.load()
         self.usage = self.load_usage()
+        self.history = self.load_history()
         self.tokens = {}                 # token -> last used
         self.fails = {}                  # place -> (count, wait until)
         self.locked_now = {}             # user -> reason, as the files say
@@ -93,8 +95,45 @@ class Core:
     def used(self, user, now):
         entry = self.usage.get(user) or {}
         if entry.get('date') != screentime.today(now):
-            entry = self.usage[user] = {'date': screentime.today(now), 'minutes': 0.0, 'apps': {}}
+            if entry.get('date'):
+                self.keep_day(user, entry)
+            entry = self.usage[user] = {'date': screentime.today(now), 'minutes': 0.0, 'apps': {}, 'groups': {}}
         return entry
+
+    # History: each child's minutes, and each app's, on the days before today.
+    def history_path(self):
+        return os.path.join(settings.PLACE, 'history.json')
+
+    def load_history(self):
+        try:
+            with open(self.history_path()) as file:
+                return json.load(file)
+        except (OSError, ValueError):
+            return {}
+
+    def keep_day(self, user, entry):
+        days = self.history.setdefault(user, {})
+        days[entry['date']] = {'minutes': round(entry.get('minutes', 0), 1),
+                               'apps': {app: round(mins, 1) for app, mins in (entry.get('apps') or {}).items() if mins >= 0.5}}
+        for old in sorted(days)[:-HISTORY_DAYS]:
+            del days[old]
+        os.makedirs(settings.PLACE, mode=0o700, exist_ok=True)
+        with open(self.history_path() + '.new', 'w') as file:
+            json.dump(self.history, file)
+        os.replace(self.history_path() + '.new', self.history_path())
+
+    def recent(self, user, now, days=14):
+        """The last days, oldest first, today included: [{"date", "minutes", "apps"}]."""
+        today = self.used(user, now)
+        out = []
+        for back in range(days - 1, -1, -1):
+            date = (now - datetime.timedelta(days=back)).strftime('%Y-%m-%d')
+            if date == today['date']:
+                out.append({'date': date, 'minutes': round(today['minutes'], 1),
+                            'apps': {a: round(m, 1) for a, m in today.get('apps', {}).items() if m >= 0.5}})
+            else:
+                out.append({'date': date, **self.history.get(user, {}).get(date, {'minutes': 0, 'apps': {}})})
+        return out
 
     # Passwords and tokens.
     def wait_left(self, place):
@@ -182,6 +221,21 @@ class Core:
             return {'ok': True, 'child': True, 'state': screentime.state(child, self.used(user, now)['minutes'], now),
                     'message': child['message']}
 
+        if op == 'ask':        # a child: asks a parent for more time
+            user = pwd.getpwuid(who['uid']).pw_name if 'uid' in who else None
+            child = self.config['children'].get(user)
+            if child is None:
+                raise Refused('Only a child\'s account asks for more time.')
+            mins = float(request.get('minutes') or 30)
+            if not 5 <= mins <= 240:
+                raise Refused('Ask for 5 minutes to 4 hours.')
+            if len(child['requests']) >= 3:
+                raise Refused('You asked already. Wait for a parent to answer.')
+            child['requests'].append({'id': secrets.token_hex(6), 'minutes': mins, 'why': str(request.get('why') or '')[:200],
+                                      'at': now.strftime('%Y-%m-%d %H:%M')})
+            settings.save(self.config)
+            return {'ok': True}
+
         if not self.parent(request, who):
             raise Refused('That needs the parent\'s password.')
 
@@ -236,11 +290,30 @@ class Core:
             elif op == 'extra':
                 self.give_extra(child, float(request['minutes']), now)
             else:
-                for key in ('allowed', 'daily', 'apps', 'ai', 'message'):
-                    if key in request:
-                        child[key] = request[key]
+                from .apps import GROUP_NAMES
+                try:
+                    cleaned = {key: settings.clean(key, request[key], GROUP_NAMES) for key in settings.SETTABLE if key in request}
+                except settings.Bad as error:
+                    raise Refused('That can\'t be kept: {}.'.format(error))
+                child.update(cleaned)
             settings.save(self.config)
             self.look(now)
+            return {'ok': True, **self.status(now)}
+
+        if op == 'answer':     # the child asked for more time: yes (minutes) or no
+            user = request['user']
+            child = self.config['children'].get(user)
+            if child is None:
+                raise Refused('{} is not a child\'s account here.'.format(user))
+            asked = next((a for a in child['requests'] if a['id'] == request.get('id')), None)
+            child['requests'] = [a for a in child['requests'] if a is not asked]
+            mins = float(request.get('minutes') or 0)
+            if mins > 0:
+                self.give_extra(child, min(mins, 24 * 60), now)
+            settings.save(self.config)
+            self.look(now)
+            sessions.notify(user, 'Parental controls', 'A parent gave you {}.'.format(screentime.span(mins)) if mins > 0
+                            else 'A parent said no to more time{}.'.format(' for now' if asked else ''))
             return {'ok': True, **self.status(now)}
 
         if op == 'set_pc':
@@ -304,10 +377,14 @@ class Core:
                 'state': screentime.state(child, used['minutes'], now),
                 'words': screentime.describe(child, used['minutes'], now),
                 'used': round(used['minutes']),
+                'used_apps': {a: round(m) for a, m in used.get('apps', {}).items() if m >= 0.5},
+                'used_groups': {g: round(m) for g, m in used.get('groups', {}).items()},
+                'history': self.recent(user, now),
                 'settings': child,
             })
         from . import apps
         return {'children': children, 'accounts': accounts(), 'apps': apps.listed(), 'name': socket.gethostname(),
+                'groups': [{'group': key, 'name': name} for key, name in apps.GROUP_NAMES.items()],
                 'fingerprint': getattr(self, 'fingerprint', ''),
                 'pc': {k: self.config[k] for k in ('blocked_sites', 'web_filter', 'family_model', 'port')}}
 

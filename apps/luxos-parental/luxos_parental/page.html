@@ -5,55 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Parental controls</title>
-<link rel="stylesheet" href="/page.css">
-<script src="/page.js" defer></script>
+<link rel="stylesheet" href="page.css">
+<script src="page.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>Parental controls</h1>
-  <p id="pc"></p>
+<header class="bar">
+  <div>
+    <h1>Parental controls</h1>
+    <p id="pc"></p>
+  </div>
+  <div class="bar-right">
+    <span id="saved" class="saved" aria-live="polite"></span>
+    <button id="logout" class="quiet" hidden>Close</button>
+  </div>
 </header>
 
-<main>
-  <form id="login" hidden>
-    <label for="password">Parent's password</label>
-    <input id="password" type="password" autocomplete="current-password" required>
-    <button type="submit">Open</button>
-    <p class="error" id="login-error" role="alert"></p>
-  </form>
+<form id="login" class="card narrow" hidden>
+  <label for="password">Parent's password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button type="submit" class="primary">Open</button>
+  <p class="error" id="login-error" role="alert"></p>
+</form>
 
-  <p id="not-ready" hidden>Parental controls aren't set up on this PC yet. Set them up at the PC, in the
-  Parental controls app.</p>
+<p id="not-ready" class="card narrow" hidden>Parental controls aren't set up on this PC yet. Set them up at the
+PC, in the Parental controls app.</p>
 
-  <section id="children" hidden aria-live="polite"></section>
+<div id="app" hidden>
+  <nav id="people" aria-label="Children"></nav>
+  <main id="view" aria-live="polite"></main>
+</div>
 
-  <template id="child">
-    <article class="child">
-      <div class="top">
-        <h2 class="name"></h2>
-        <span class="badge"></span>
-      </div>
-      <p class="words"></p>
-      <p class="used"></p>
-      <div class="lock-row">
-        <input class="message" type="text" maxlength="200" placeholder="Message on the lock screen (optional)"
-               aria-label="Message on the lock screen">
-        <button class="lock danger">Lock now</button>
-      </div>
-      <div class="unlock-row">
-        <button class="unlock">Unlock</button>
-        <button class="extra" data-minutes="30">+30 min</button>
-        <button class="extra" data-minutes="60">+1 hour</button>
-      </div>
-    </article>
-  </template>
-
-  <p class="error" id="error" role="alert"></p>
-</main>
-
-<footer>
-  <button id="refresh" hidden>Refresh</button>
-  <button id="logout" hidden>Close</button>
-</footer>
+<p class="error floating" id="error" role="alert"></p>
 </body>
 </html>

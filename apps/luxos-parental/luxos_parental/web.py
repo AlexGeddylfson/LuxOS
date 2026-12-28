@@ -21,7 +21,7 @@ from . import config as settings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROM_PHONES = {'hello', 'login', 'status', 'lock', 'unlock', 'extra', 'set', 'set_pc', 'add_child', 'remove_child',
-               'password'}
+               'password', 'answer'}
 AVAHI = '/etc/avahi/services/luxos-parental.service'
 
 

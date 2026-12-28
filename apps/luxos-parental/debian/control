@@ -7,7 +7,7 @@ Standards-Version: 4.6.2
 
 Package: luxos-parental
 Architecture: amd64
-Depends: ${misc:Depends}, ${shlibs:Depends}, python3, python3-gi, gir1.2-gtk-3.0, libpam-runtime, acl, nftables,
+Depends: ${misc:Depends}, ${shlibs:Depends}, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, libpam-runtime, acl, nftables,
  openssl, wireplumber, libnotify-bin, systemd, adduser
 Recommends: avahi-daemon
 Description: parental controls: a parent's lock, screen time, apps, websites and the AI

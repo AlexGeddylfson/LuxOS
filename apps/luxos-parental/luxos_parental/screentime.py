@@ -1,7 +1,9 @@
 """Screen time: whether a child may use the PC now, and how long for.
 
 A child's settings (config.py): allowed hours each day, minutes each day, and extra time a parent
-gave ("extra": {"until": EPOCH}), during which neither applies. Time counts while the child's desktop
+gave ("extra": {"until": EPOCH}), during which neither applies. A date may have rules of its own
+("days"), or be in a period ("periods", as school holidays) that has; "limit_time" off means neither
+hours nor minutes apply. Time counts while the child's desktop
 is the one in front and not locked by a parent.
 """
 import datetime
@@ -18,13 +20,49 @@ def minutes(text):
     return int(hours) * 60 + int(mins)
 
 
+def special(child, date):
+    """The rules of its own a date has (from "days", else the latest period holding it), or None."""
+    own = (child.get('days') or {}).get(date)
+    if own:
+        return own
+    holding = [p for p in child.get('periods') or [] if p.get('from', '') <= date <= p.get('to', '')]
+    return max(holding, key=lambda p: p['from']) if holding else None
+
+
+def day_rules(child, now):
+    """(that day's allowed ranges as written, or None for any time; its minutes or None; its label).
+    Hours a day: [] for not at all."""
+    if not child.get('limit_time', True):
+        return None, None, ''
+    own = special(child, now.date().isoformat())
+    weekday = day_of(now)
+    if own and not own.get('like'):
+        return own.get('allowed'), own.get('daily'), own.get('label', '')
+    if own:
+        weekday = own['like']
+    allowed = child.get('allowed')
+    limit = (child.get('daily') or {}).get(weekday)
+    return (None if allowed is None else allowed.get(weekday) or []), limit, (own or {}).get('label', '')
+
+
+def to_minutes(written):
+    """[[from, to], ...] as sorted (start, end) minutes after midnight; "00:00" as an end is midnight."""
+    ranges = []
+    for start, end in written:
+        start, end = minutes(start), minutes(end)
+        if end <= start:            # until midnight, as "21:00"-"00:00"
+            end = 24 * 60
+        ranges.append((start, end))
+    return sorted(ranges)
+
+
 def ranges_today(child, now):
     """Today's allowed ranges in minutes after midnight, or None for any time."""
-    allowed = child.get('allowed')
+    allowed = day_rules(child, now)[0]
     if allowed is None:
         return None
     ranges = []
-    for start, end in allowed.get(day_of(now)) or []:
+    for start, end in allowed:
         start, end = minutes(start), minutes(end)
         if end <= start:            # until midnight, as "21:00"-"00:00"
             end = 24 * 60
@@ -46,10 +84,7 @@ def in_hours(child, now):
 
 
 def daily_limit(child, now):
-    daily = child.get('daily')
-    if not daily:
-        return None
-    limit = daily.get(day_of(now))
+    limit = day_rules(child, now)[1]
     return None if limit is None else float(limit)
 
 
@@ -106,9 +141,9 @@ def describe(child, used_minutes, now):
         return 'Not allowed at this time'
     if lock == 'time':
         return 'No screen time left today'
-    if left is None:
-        return 'No limit today'
-    return '{} left'.format(span(left))
+    label = day_rules(child, now)[2]
+    words = 'No limit today' if left is None else '{} left'.format(span(left))
+    return '{}: {}'.format(label, words[0].lower() + words[1:]) if label else words
 
 
 def span(mins):

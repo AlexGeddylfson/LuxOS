@@ -9,6 +9,10 @@ shows it. Blocked, or out of minutes today:
 
 Time counts while one of its programs runs as the child and the child's desktop is in front. A
 warning comes at 5 minutes and at 1.
+
+A rule may also say when the app may be used ("hours"), and a group's rule (all games, all chat)
+covers each app of the group that has none of its own; the group's minutes are shared by its apps.
+The minutes each app was used are counted for every app, for the parent's Activity page.
 """
 import configparser
 import datetime
@@ -34,6 +38,20 @@ MORE = {
     'discord.desktop': ['Discord', 'discord'],
     'org.luxos.Comfyui.desktop': ['comfyui'],
 }
+# Groups of apps, from their desktop files' Categories: the first that fits.
+GROUPS = [
+    ('games', 'Games', {'Game'}),
+    ('chat', 'Chat and calls', {'Chat', 'InstantMessaging', 'IRCClient', 'VideoConference', 'Telephony', 'Email'}),
+    ('web', 'Web browsers', {'WebBrowser'}),
+    ('video', 'Video and music', {'AudioVideo', 'Video', 'Audio', 'Player', 'TV', 'Music'}),
+    ('creative', 'Drawing and making', {'Graphics', '2DGraphics', '3DGraphics', 'Art', 'RasterGraphics', 'VectorGraphics'}),
+    ('learning', 'Learning', {'Education', 'Science', 'Math', 'Languages', 'Geography', 'History'}),
+    ('school', 'Writing and office', {'Office', 'WordProcessor', 'Spreadsheet', 'Presentation'}),
+]
+OTHER = ('other', 'Everything else')
+GROUP_NAMES = dict([(key, name) for key, name, _ in GROUPS] + [OTHER])
+TARGETS_FOR = 60            # seconds an app's programs are remembered
+
 # Off for children unless a parent allows them: makes pictures with no limits on what.
 BLOCKED_AT_FIRST = ['org.luxos.Comfyui.desktop']
 WARN = (5, 1)
@@ -57,15 +75,20 @@ def read_entry(path):
         return {}
 
 
+def group_of(entry):
+    categories = {c for c in entry.get('categories', '').split(';') if c}
+    return next((key for key, _, fits in GROUPS if categories & fits), OTHER[0])
+
+
 def listed():
-    """The apps a parent can choose from: [{"app", "name"}], sorted by name."""
+    """The apps a parent can choose from: [{"app", "name", "group", "icon"}], sorted by name."""
     apps = []
     for name, path in desktop_files().items():
         entry = read_entry(path)
         if not entry.get('exec') or entry.get('nodisplay', '').lower() == 'true' or \
                 entry.get('type', 'Application') != 'Application' or entry.get('hidden', '').lower() == 'true':
             continue
-        apps.append({'app': name, 'name': entry.get('name', name)})
+        apps.append({'app': name, 'name': entry.get('name', name), 'group': group_of(entry), 'icon': entry.get('icon', '')})
     return sorted(apps, key=lambda a: a['name'].lower())
 
 
@@ -156,6 +179,8 @@ class Apps:
             self.denied = {}
         self.last = {}
         self.warned = {}
+        self.known = {}
+        self.apps = None
 
     def save(self):
         with open(self.denied_path + '.new', 'w') as file:
@@ -171,10 +196,26 @@ class Apps:
             subprocess.run(['setfacl', '-x', 'u:{}'.format(user), path], capture_output=True)
             del self.denied[key]
 
+    def targets(self, app):
+        """targets(app), remembered for a minute: each look asks for every app."""
+        here = time.monotonic()
+        known = self.known.get(app)
+        if not known or here - known[0] > TARGETS_FOR:
+            known = self.known[app] = (here, targets(app))
+        return known[1]
+
+    def listed(self):
+        here = time.monotonic()
+        if not self.apps or here - self.apps[0] > TARGETS_FOR:
+            self.apps = (here, listed())
+        return self.apps[1]
+
     def apply(self, core, found, now):
+        from . import screentime
         wanted = set()
         changed = dict(self.denied)
         here = time.monotonic()
+        everything = self.listed()
         for user, child in core.config['children'].items():
             try:
                 uid = pwd.getpwnam(user).pw_uid
@@ -183,33 +224,56 @@ class Apps:
             elapsed = min(here - self.last.get(user, here), 30)
             self.last[user] = here
             in_front = any(s['user'] == user and s['desktop'] and s['active'] for s in found)
-            used = core.used(user, now).setdefault('apps', {})
+            today = core.used(user, now)
+            used, shared = today.setdefault('apps', {}), today.setdefault('groups', {})
             running = processes(uid) if any(s['user'] == user for s in found) else []
-            for app, rule in (child.get('apps') or {}).items():
-                paths, names = targets(app)
-                mine = [p for p in running if matches(p, names)]
-                stop = bool(rule.get('blocked'))
+            own = screentime.special(child, now.date().isoformat()) or {}
+            weekday = own.get('like') or screentime.day_of(now)
+            limits = child.get('limit_apps', True)
+            apps = {entry['app']: entry['group'] for entry in everything}
+            for app in child.get('apps') or {}:
+                apps.setdefault(app, OTHER[0])
+            groups_running = set()
+            for app, group in sorted(apps.items()):
+                paths, names = self.targets(app)
+                mine = [p for p in running if matches(p, names)] if running else []
+                if mine and in_front:
+                    used[app] = used.get(app, 0) + elapsed / 60
+                rule, by_group = (child.get('apps') or {}).get(app), False
+                if rule is None:
+                    rule, by_group = (child.get('groups') or {}).get(group), True
+                if not limits or not rule or rule.get('allow'):
+                    continue
+                if by_group and mine and in_front and group not in groups_running:
+                    groups_running.add(group)
+                    shared[group] = shared.get(group, 0) + elapsed / 60
+                why = None
+                if rule.get('blocked'):
+                    why = 'not allowed'
+                elif rule.get('hours') is not None:
+                    here_now = now.hour * 60 + now.minute
+                    if not any(start <= here_now < end for start, end in screentime.to_minutes(rule['hours'].get(weekday) or [])):
+                        why = 'not allowed at this time'
                 limit = rule.get('minutes')
-                if not stop and limit is not None:
-                    if mine and in_front:
-                        used[app] = used.get(app, 0) + elapsed / 60
-                    left = float(limit) - used.get(app, 0)
-                    stop = left <= 0
-                    key = (user, app)
+                if not why and limit is not None:
+                    spent = shared.get(group, 0) if by_group else used.get(app, 0)
+                    left = float(limit) - spent
+                    if left <= 0:
+                        why = 'out of time for today'
+                    key = (user, group if by_group else app)
                     for mark in WARN:
                         if mine and 0 < left <= mark and mark not in self.warned.setdefault(key, set()):
                             self.warned[key] |= {m for m in WARN if m >= mark}
                             sessions.notify(user, 'Parental controls', '{}: {} minute{} left today.'.format(
-                                app_name(app), mark, '' if mark == 1 else 's'), urgent=mark == 1)
+                                GROUP_NAMES[group] if by_group else app_name(app), mark, '' if mark == 1 else 's'), urgent=mark == 1)
                     if left > max(WARN):
                         self.warned.pop(key, None)
-                for path in paths if stop else []:
+                for path in paths if why else []:
                     wanted.add((user, path))
                     self.deny(user, path, True)
-                if stop and mine:
+                if why and mine:
                     close([p[0] for p in mine])
-                    sessions.notify(user, 'Parental controls', '{} is {}.'.format(
-                        app_name(app), 'not allowed' if rule.get('blocked') else 'out of time for today'))
+                    sessions.notify(user, 'Parental controls', '{} is {}.'.format(app_name(app), why))
         for key in [k for k in self.denied if k not in wanted]:
             self.deny(*key, False)
         if changed != self.denied:
