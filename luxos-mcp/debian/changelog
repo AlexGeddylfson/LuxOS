@@ -1,3 +1,13 @@
+luxos-mcp (2.7) noble; urgency=medium
+
+  * luxos-studio-mcp: pictures, game art, videos and songs for a Crane on
+    another computer (a server), made here through Studio. Installed in
+    /usr/share/luxos-mcp/studio-mcp/ to copy to that server; its jobs are
+    Crane's (kept in Pictures/Crane), and this computer's own Crane jobs stay
+    out of Studio's sight
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:39:22 -0500
+
 luxos-mcp (2.6) noble; urgency=medium
 
   * Modes are written down: each one says exactly what it does (the AI models

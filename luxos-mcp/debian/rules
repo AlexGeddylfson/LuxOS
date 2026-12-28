@@ -46,6 +46,8 @@ fi
 install -D -m 0755 files/luxos-helper "$ROOT/usr/lib/luxos/luxos-helper"
 install -m 0755 files/luxos-mode "$ROOT/usr/bin/luxos-mode"
 install -m 0755 files/luxos-modes "$ROOT/usr/bin/luxos-modes"
+install -D -m 0755 files/luxos-studio-mcp "$ROOT/usr/share/luxos-mcp/studio-mcp/luxos-studio-mcp"
+install -m 0644 luxos_mcp/assets.py "$ROOT/usr/share/luxos-mcp/studio-mcp/assets.py"
 install -D -m 0644 files/luxos-modes.desktop "$ROOT/usr/share/applications/luxos-modes.desktop"
 install -D -m 0644 files/com.luxos.agent.policy "$ROOT/usr/share/polkit-1/actions/com.luxos.agent.policy"
 install -D -m 0644 files/luxos-gaming-mode.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/luxos-gaming-mode.svg"

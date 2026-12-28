@@ -67,8 +67,21 @@ def can():
     return {'picture': comfy, 'video': comfy and bool(pictures.chosen('videos')), 'song': os.path.exists(pictures.ACE_HERE)}
 
 
+CLIENTS = ('Poly', 'Crane')       # who may ask: Poly's server, and a Crane server elsewhere (luxos-studio-mcp)
+
+
+def ours(told):
+    """A job asked for through this door (Poly's from before they were marked have only their 'from')."""
+    return bool(told) and (told.get('via') == 'studio' or told.get('from') == 'Poly')
+
+
 def polys():
-    return [one for one in pictures.live_jobs() if one.get('from') == 'Poly']
+    return [one for one in pictures.live_jobs() if ours(one)]
+
+
+def asker(asked):
+    """Who asked: 'Crane' when the request says so, else Poly (which never says)."""
+    return 'Crane' if isinstance(asked, dict) and asked.get('from') == 'Crane' else 'Poly'
 
 
 def shown(told):
@@ -81,7 +94,7 @@ def shown(told):
 
 
 def start(asked):
-    """A new job from what Poly asked for. Returns its id, or raises ToolError with why not."""
+    """A new job from what Poly (or a Crane elsewhere) asked for. Returns its id, or raises ToolError with why not."""
     if not isinstance(asked, dict):
         raise ToolError('Send a JSON object.')
     kind, prompt = asked.get('kind'), str(asked.get('prompt') or '').strip()
@@ -97,7 +110,7 @@ def start(asked):
         raise ToolError('The computer is in {} mode, which keeps its graphics card for games.'.format(pictures.mode()))
     if len(polys()) >= WAITING_MOST:
         raise ToolError('{} things are already waiting to be made. Wait for them.'.format(WAITING_MOST))
-    fields = {'prompt': prompt[:2000]}
+    fields = {'prompt': prompt[:2000], 'via': 'studio'}
     if kind == 'song':
         seconds = asked.get('seconds')
         if seconds is not None:
@@ -109,7 +122,7 @@ def start(asked):
         fields['avoid'] = str(asked.get('avoid') or '').strip()[:1000]
         if kind == 'picture':
             fields['shape'] = asked.get('shape') if asked.get('shape') in SHAPES else 'square'
-    return pictures.start_job(kind, who='Poly', **fields)
+    return pictures.start_job(kind, who=asker(asked), **fields)
 
 
 def workflow_list():
@@ -186,7 +199,7 @@ class Door(BaseHTTPRequestHandler):
 
     def job(self, ident):
         told = pictures.read_job(ident) if re.match(r'^[0-9a-f]{12}$', ident) else None
-        return told if told and told.get('from') == 'Poly' else None
+        return told if ours(told) else None
 
     def do_GET(self):
         if not self.allowed():

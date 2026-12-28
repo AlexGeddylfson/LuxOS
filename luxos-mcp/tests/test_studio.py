@@ -97,6 +97,15 @@ class Studio(unittest.TestCase):
         job = pictures.start_job('video', prompt='a cat')
         self.assertEqual(self.ask('GET', '/api/jobs/' + job)[0], 404)
 
+    def test_a_crane_elsewhere_asks_too(self):
+        code, told = self.ask('POST', '/api/jobs', {'kind': 'picture', 'prompt': 'a fox', 'from': 'Crane'})
+        job = pictures.read_job(told['id'])
+        self.assertEqual((job['from'], job['via']), ('Crane', 'studio'))        # kept in Pictures/Crane
+        self.assertEqual(self.ask('GET', '/api/jobs/' + told['id'])[0], 200)
+        self.assertIn('for Crane', ' '.join(self.started[-1]))
+        local = pictures.start_job('picture', prompt='this computer\'s own Crane')
+        self.assertEqual(self.ask('GET', '/api/jobs/' + local)[0], 404)
+
     def test_refused(self):
         for asked, words in (({'kind': 'nope', 'prompt': 'x'}, 'picture, video or song'), ({'kind': 'picture'}, 'Describe'),
                              ({'kind': 'song', 'prompt': 'x', 'seconds': 5}, '10 to 600')):

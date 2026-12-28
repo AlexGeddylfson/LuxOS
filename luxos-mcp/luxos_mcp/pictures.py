@@ -639,7 +639,7 @@ def start_job(kind, who='Crane', **fields):
     """A job of its own (a user unit), that waits its turn behind the others. Returns its id."""
     job = '{:012x}'.format(random.randrange(16 ** 12))
     write_job(job, kind=kind, state='waiting', asked=time.strftime('%Y-%m-%d %H:%M:%S'), asked_at=time.time(),
-              **({'from': who} if who != 'Crane' else {}), **fields)
+              **({'from': who} if who != 'Crane' or fields.get('via') else {}), **fields)
     try:
         run(['systemd-run', '--user', '--unit=' + unit_of(job), '--collect', '--no-block', '--quiet',
              '-p', 'Description={} makes a {} for {}'.format(MADE[kind][2], kind, who), '-p', 'TimeoutStopSec=120',

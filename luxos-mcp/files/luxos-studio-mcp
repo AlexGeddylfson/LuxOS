@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""luxos-studio-mcp: pictures, game art, videos and songs for a Crane that runs on another computer (a
+server), made on a LuxOS computer on the same network through its Studio (luxos-mcp studio on).
+
+An MCP server on standard input and output, for Crane's MCP servers (Settings → MCP), needing only Python
+3.8+ (and Pillow, for game art). Its settings:
+
+  STUDIO_CONFIG   a JSON file {"url": "http://my-pc.local:7391", "key": "..."}, the address and key that
+                  "luxos-mcp studio on" shows on the LuxOS computer; or STUDIO_URL and STUDIO_KEY
+  SAVE_DIR        where what is made is kept (default ~/made)
+  WORKSPACE       game art may be saved anywhere inside this folder (default: SAVE_DIR)
+
+Pictures and game art wait until they are made (a minute or two, longer when others are in line) and come
+back as the picture. Videos and songs take longer: make_video and make_song start them, check_made fetches
+them when they are done. Everything is made by the LuxOS computer's graphics card: its own model leaves the
+card meanwhile and comes back after.
+"""
+
+import base64
+import io
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # assets.py beside it, for game art
+
+VERSION = '1.0'
+SHAPES = ('square', 'wide', 'tall')
+LONGEST = 16 * 60          # seconds a picture may take, in line included: under Crane's 18 minutes
+EVERY = float(os.environ.get('STUDIO_EVERY') or 3)   # seconds between looks
+OUT = threading.Lock()
+STOPS = {}                 # request id -> threading.Event, for notifications/cancelled
+WORKERS = []
+
+
+class Problem(Exception):
+    pass
+
+
+def settings():
+    found = {}
+    path = os.environ.get('STUDIO_CONFIG')
+    if path:
+        try:
+            with open(os.path.expanduser(path)) as file:
+                found = json.load(file)
+        except (OSError, ValueError) as error:
+            raise Problem('The settings file {} can\'t be read: {}'.format(path, error))
+    url = (os.environ.get('STUDIO_URL') or found.get('url') or '').rstrip('/')
+    key = os.environ.get('STUDIO_KEY') or found.get('key') or ''
+    if not url or not key:
+        raise Problem('Not set up: the LuxOS computer\'s Studio address and key are missing (STUDIO_CONFIG).')
+    return url, key
+
+
+def ask(method, path, body=None, timeout=30, raw=False):
+    url, key = settings()
+    request = urllib.request.Request(url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                     headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=timeout) as answer:
+            data = answer.read()
+            return (data, answer.headers.get('Content-Type', '')) if raw else json.loads(data or b'{}')
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read() or b'{}').get('error')
+        except ValueError:
+            said = None
+        raise Problem(said or 'The LuxOS computer answered {}.'.format(error.code))
+    except (OSError, ValueError) as error:
+        raise Problem('The LuxOS computer ({}) does not answer: {}. Is it on, and Studio switched on there '
+                      '(luxos-mcp studio on)?'.format(url, getattr(error, 'reason', error)))
+
+
+def save_dir():
+    folder = os.path.expanduser(os.environ.get('SAVE_DIR') or '~/made')
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def name_from(prompt):
+    return (re.sub(r'[^a-z0-9]+', '-', prompt.lower()).strip('-')[:40].strip('-') or 'made')
+
+
+def endings(kind):
+    return {'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'video/mp4': '.mp4', 'video/webm': '.webm',
+            'image/gif': '.gif', 'audio/flac': '.flac', 'audio/x-flac': '.flac', 'audio/mpeg': '.mp3', 'audio/wav': '.wav',
+            'audio/x-wav': '.wav', 'audio/ogg': '.ogg'}.get(kind.split(';')[0].strip(), '')
+
+
+def wait(job, stop, longest=LONGEST):
+    """Until the job is done (its told state), failed, stopped, or too long."""
+    end = time.monotonic() + longest
+    while True:
+        told = ask('GET', '/api/jobs/' + job)
+        if told.get('state') == 'done':
+            return told
+        if told.get('state') in ('failed', 'stopped', 'gone'):
+            raise Problem('It was not made: {}'.format(told.get('problem') or told.get('state')))
+        if stop.is_set():
+            ask('POST', '/api/jobs/{}/stop'.format(job))
+            raise Problem('Stopped.')
+        if time.monotonic() > end:
+            raise Problem('It is still {} after {} minutes (job {}). Ask check_made later; don\'t ask again.'.format(
+                told.get('state'), longest // 60, job))
+        time.sleep(EVERY)
+
+
+def fetch(job, prompt):
+    data, kind = ask('GET', '/api/jobs/{}/file'.format(job), timeout=300, raw=True)
+    path = os.path.join(save_dir(), '{}-{}{}'.format(time.strftime('%Y%m%d-%H%M%S'), name_from(prompt), endings(kind)))
+    with open(path, 'wb') as out:
+        out.write(data)
+    return data, kind, path
+
+
+def shown(data, kind):
+    """The picture as it is shown in the chat: a JPEG no wider than 1280 when Pillow is here."""
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(data))
+        image.thumbnail((1280, 1280))
+        out = io.BytesIO()
+        image.convert('RGB').save(out, 'JPEG', quality=88)
+        return out.getvalue(), 'image/jpeg'
+    except Exception:          # no Pillow, or not a picture it reads: as it came
+        return data, kind
+
+
+def start(kind, prompt, **more):
+    if not str(prompt or '').strip():
+        raise Problem('Describe it.')
+    return ask('POST', '/api/jobs', dict(more, kind=kind, prompt=prompt.strip(), **{'from': 'Crane'}))
+
+
+def generate_image(stop, prompt, avoid='', shape='square'):
+    told = start('picture', prompt, avoid=avoid or '', shape=shape if shape in SHAPES else 'square')
+    wait(told['id'], stop)
+    data, kind, path = fetch(told['id'], prompt)
+    picture, picture_kind = shown(data, kind)
+    return [{'type': 'image', 'data': base64.b64encode(picture).decode(), 'mimeType': picture_kind},
+            {'type': 'text', 'text': 'Saved as {} (made on the LuxOS computer, also kept there in Pictures/Crane).'.format(path)}]
+
+
+def generate_asset(stop, prompt, kind, folder='', name='', pixel_art=False, columns=4, rows=1, frame_size=64,
+                   width=None, height=None, transparent=None, avoid=''):
+    try:
+        import assets
+    except ImportError as error:
+        raise Problem('Game art needs Pillow and assets.py beside this server: {}'.format(error))
+    if kind not in assets.KINDS:
+        raise Problem('kind is one of: ' + ', '.join(assets.KINDS))
+    root = os.path.realpath(os.path.expanduser(os.environ.get('WORKSPACE') or save_dir()))
+    folder = os.path.realpath(os.path.join(root, os.path.expanduser(folder or 'assets')))
+    if folder != root and not folder.startswith(root + os.sep):
+        raise Problem('Save it inside {}, such as a project\'s assets folder.'.format(root))
+    columns, rows = max(1, min(8, int(columns or 4))), max(1, min(4, int(rows or 1)))
+    frame_size = max(16, min(512, int(frame_size or 64)))
+    size = (max(16, min(4096, int(width))), max(16, min(4096, int(height)))) if width and height else None
+    transparent = kind != 'texture' if transparent is None else bool(transparent)
+    shape = 'square' if kind != 'sprite_sheet' or columns == rows else ('wide' if columns > rows else 'tall')
+    words = assets.wording(kind, prompt, columns, rows, pixel_art)
+    if not transparent and kind != 'texture':
+        words = words.replace(assets.BACKGROUND, 'plain background')
+    told = start('picture', words, avoid=assets.avoiding(kind, avoid), shape=shape)
+    wait(told['id'], stop)
+    data, _, raw = fetch(told['id'], prompt)
+    base = assets.name_from(prompt, name)
+    written, picture = assets.make(data, kind, folder, base, columns, rows, frame_size, size, transparent, pixel_art)
+    note = ''
+    if kind == 'sprite_sheet':
+        with open(os.path.join(folder, base + '.json')) as told_file:
+            if not json.load(told_file)['meta']['found_figures']:
+                note = (' The figures were not cleanly apart, so the picture was cut into equal cells: look at the '
+                        'frames, and ask again (maybe fewer frames) if they are cut wrong.')
+    return [{'type': 'image', 'data': base64.b64encode(picture).decode(), 'mimeType': 'image/png'},
+            {'type': 'text', 'text': 'Saved: {}.{} The picture it was made from: {}'.format(', '.join(written), note, raw)}]
+
+
+def make_video(stop, prompt, avoid=''):
+    told = start('video', prompt, avoid=avoid or '')
+    return 'Started: video job {} ({}{}). It takes several minutes; fetch it with check_made.'.format(
+        told['id'], told.get('state'), ', {} ahead'.format(told['ahead']) if told.get('ahead') else '')
+
+
+def make_song(stop, prompt, lyrics='', seconds=None):
+    more = {'lyrics': lyrics or ''}
+    if seconds:
+        more['seconds'] = int(seconds)
+    told = start('song', prompt, **more)
+    return 'Started: song job {} ({}). It takes a few minutes; fetch it with check_made.'.format(told['id'], told.get('state'))
+
+
+def check_made(stop, job):
+    if not re.fullmatch(r'[0-9a-f]{12}', str(job)):
+        raise Problem('That is not a job id.')
+    told = ask('GET', '/api/jobs/' + job)
+    if told.get('state') != 'done':
+        return 'Job {}: {}{}{}.'.format(job, told.get('state'), ', {} ahead'.format(told['ahead']) if told.get('ahead') else '',
+                                        ': ' + told['problem'] if told.get('problem') else '')
+    existing = [name for name in os.listdir(save_dir()) if name.startswith(job + '-')]
+    if existing:
+        return 'Job {} is done: {}'.format(job, os.path.join(save_dir(), existing[0]))
+    data, kind = ask('GET', '/api/jobs/{}/file'.format(job), timeout=600, raw=True)
+    path = os.path.join(save_dir(), '{}-{}{}'.format(job, told.get('name', 'made').rsplit('.', 1)[0][:50], endings(kind)))
+    with open(path, 'wb') as out:
+        out.write(data)
+    return 'Job {} is done: saved as {}.'.format(job, path)
+
+
+def studio_status(stop):
+    told = ask('GET', '/api/info', timeout=15)
+    return 'The LuxOS computer {}: can make {}; {}{}.'.format(
+        told.get('name'), ', '.join(kind for kind, yes in told.get('can', {}).items() if yes) or 'nothing now',
+        'busy making something' if told.get('busy') else 'not busy',
+        '; its graphics card is kept for games now' if told.get('gaming') else '')
+
+
+TOOLS = {
+    'generate_image': (generate_image, False,
+                       'Makes a picture from a description, on the LuxOS computer\'s graphics card, and shows it. It takes a '
+                       'minute or two (longer when others are in line). One call for each request; never repeat one without '
+                       'being asked.',
+                       {'prompt': {'type': 'string', 'description': 'What the picture shows, in English, in detail.'},
+                        'avoid': {'type': 'string', 'description': 'What should not be in it. Optional.'},
+                        'shape': {'type': 'string', 'enum': list(SHAPES)}}, ['prompt']),
+    'generate_asset': (generate_asset, False,
+                       'Makes game and app art and saves it in a folder of the workspace: a logo, an app icon (every size and an '
+                       '.ico), a sprite sheet (frames on an exact grid, a JSON frame map, each frame as a file), a UI element, or a '
+                       'tileable texture; logos, icons, sprites and UI come with a transparent background. One call for each request.',
+                       {'prompt': {'type': 'string', 'description': 'What it shows and its style. For a sprite sheet: the character and the animation.'},
+                        'kind': {'type': 'string', 'enum': ['logo', 'icon', 'sprite_sheet', 'ui', 'texture']},
+                        'folder': {'type': 'string', 'description': 'Inside the workspace, such as "mygame/assets".'},
+                        'name': {'type': 'string', 'description': 'The file name, without an ending. Optional.'},
+                        'pixel_art': {'type': 'boolean'}, 'columns': {'type': 'integer', 'description': 'Sprite sheet: 1-8 (default 4).'},
+                        'rows': {'type': 'integer', 'description': 'Sprite sheet: 1-4 (default 1).'},
+                        'frame_size': {'type': 'integer', 'description': 'Sprite sheet: pixels, 16-512 (default 64).'},
+                        'width': {'type': 'integer'}, 'height': {'type': 'integer'},
+                        'transparent': {'type': 'boolean', 'description': 'Default yes, except textures.'},
+                        'avoid': {'type': 'string'}}, ['prompt', 'kind']),
+    'make_video': (make_video, False,
+                   'Starts making a short video from a description on the LuxOS computer (several minutes). Returns a job id: '
+                   'fetch the video later with check_made. Never start the same one twice.',
+                   {'prompt': {'type': 'string'}, 'avoid': {'type': 'string'}}, ['prompt']),
+    'make_song': (make_song, False,
+                  'Starts making a song on the LuxOS computer (a few minutes). Returns a job id: fetch it with check_made.',
+                  {'prompt': {'type': 'string', 'description': 'The style: genre, instruments, mood, voice.'},
+                   'lyrics': {'type': 'string', 'description': 'With [verse], [chorus] lines. Empty for instrumental.'},
+                   'seconds': {'type': 'integer', 'description': '10 to 600.'}}, ['prompt']),
+    'check_made': (check_made, True, 'Whether a video or song job is done, and when it is, saves it and gives its path.',
+                   {'job': {'type': 'string', 'description': 'The id make_video or make_song gave.'}}, ['job']),
+    'studio_status': (studio_status, True, 'Whether the LuxOS computer answers, and what it can make now.', {}, []),
+}
+
+
+def send(message):
+    with OUT:
+        sys.stdout.write(json.dumps(message) + '\n')
+        sys.stdout.flush()
+
+
+def call(ident, name, arguments):
+    stop = STOPS[ident] = threading.Event()
+    try:
+        function = TOOLS[name][0]
+        result = function(stop, **(arguments or {}))
+        content = result if isinstance(result, list) else [{'type': 'text', 'text': result}]
+        send({'jsonrpc': '2.0', 'id': ident, 'result': {'content': content, 'isError': False}})
+    except (Problem, TypeError, ValueError, OSError) as problem:
+        send({'jsonrpc': '2.0', 'id': ident, 'result': {'content': [{'type': 'text', 'text': str(problem)}], 'isError': True}})
+    finally:
+        STOPS.pop(ident, None)
+
+
+def handle(message):
+    method, ident = message.get('method'), message.get('id')
+    if method == 'initialize':
+        asked = (message.get('params') or {}).get('protocolVersion') or '2025-06-18'
+        return send({'jsonrpc': '2.0', 'id': ident, 'result': {
+            'protocolVersion': asked, 'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'luxos-studio', 'version': VERSION},
+            'instructions': 'Pictures, game art, videos and songs, made on a LuxOS computer on this network.'}})
+    if method == 'notifications/cancelled':
+        stop = STOPS.get((message.get('params') or {}).get('requestId'))
+        if stop:
+            stop.set()
+        return None
+    if method == 'tools/list':
+        return send({'jsonrpc': '2.0', 'id': ident, 'result': {'tools': [
+            {'name': name, 'description': description,
+             'inputSchema': {'type': 'object', 'properties': properties, 'required': required},
+             'annotations': {'readOnlyHint': reads, 'destructiveHint': False, 'idempotentHint': reads}}
+            for name, (_, reads, description, properties, required) in TOOLS.items()]}})
+    if method == 'tools/call':
+        params = message.get('params') or {}
+        if params.get('name') not in TOOLS:
+            return send({'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32602, 'message': 'Unknown tool.'}})
+        worker = threading.Thread(target=call, args=(ident, params['name'], params.get('arguments')), daemon=True)
+        WORKERS.append(worker)
+        worker.start()
+        return None
+    if method == 'ping':
+        return send({'jsonrpc': '2.0', 'id': ident, 'result': {}})
+    if ident is not None:
+        send({'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32601, 'message': 'Unknown method.'}})
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            send({'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Not JSON.'}})
+            continue
+        handle(message)
+    for worker in WORKERS:      # input ended: answer what was asked before going
+        worker.join()
+
+
+if __name__ == '__main__':
+    main()
