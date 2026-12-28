@@ -1,3 +1,15 @@
+luxos-looks (1.16) noble; urgency=medium
+
+  * The glass follows the wallpaper: pick another one in COSMIC's settings and
+    the overlay's glass, and apps that follow the look, show that one,
+    frosted, within a few seconds (made once, kept in ~/.cache/luxos). A
+    plain colour works too; a folder of wallpapers keeps the look's own.
+  * look.json says which frosted wallpaper to show ("frost").
+  * Whoever is signed in gets the new overlay, and look.json, when this is
+    installed, not at their next sign-in.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 13:19:00 -0500
+
 luxos-looks (1.15) noble; urgency=medium
 
   * In the glass looks, the strip's menus are glass too: see-through, with a

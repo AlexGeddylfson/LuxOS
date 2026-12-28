@@ -16,9 +16,11 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+import cairo  # noqa: E402
 
 from luxos_looks import menus, popup, screens  # noqa: E402
 from luxos_looks.draw import PIECES, Pen, model as short_name  # noqa: E402
+from luxos_looks.frost import frost_for, watched  # noqa: E402
 from luxos_looks.looks import LOOKS, write_description  # noqa: E402
 
 LAYERS = {'bottom': GtkLayerShell.Layer.BOTTOM, 'top': GtkLayerShell.Layer.TOP}
@@ -26,20 +28,22 @@ EDGES = {name: getattr(GtkLayerShell.Edge, name.upper()) for name in ('top', 'ri
 SHARE = os.environ.get('LUXOS_LOOKS', '/usr/share/luxos/looks')
 FROSTED = {'bottom'}      # pieces under the windows: only the wallpaper is behind them
 FROST = {}
+SHOWN = {'frost': None}   # the frost file of the wallpaper shown now (glass looks)
 
 
-def frost(look):
-    """A glass look's wallpaper, blurred (frost.png, made with the look), or None."""
-    key = look.get('key')
-    if not look.get('glass') or not key:
+def frost(path):
+    """A frosted wallpaper (luxos_looks.frost), loaded once, or None."""
+    if not path:
         return None
-    if key not in FROST:
+    if path not in FROST:
         import cairo
         try:
-            FROST[key] = cairo.ImageSurface.create_from_png(os.path.join(SHARE, key, 'frost.png'))
+            FROST[path] = cairo.ImageSurface.create_from_png(path)
         except (OSError, cairo.Error):
-            FROST[key] = None
-    return FROST[key]
+            FROST[path] = None
+    return FROST[path]
+
+
 data = {'mode': 'ai'}
 
 
@@ -336,7 +340,8 @@ class Piece(Gtk.Window):
         layer, edges, width, height, margins, room, self.how = PIECES[name]
         self.monitor, self.edges, self.margins = monitor, edges.split(), margins
         # The strip is on COSMIC's top bar, which shows the wallpaper through it.
-        self.frost = frost(look) if layer in FROSTED or name == 'strip' else None
+        self.frosted = layer in FROSTED or name == 'strip'
+        self.frost = frost(SHOWN['frost']) if self.frosted else None
         self.pressed = None
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'luxos-' + name)
@@ -425,19 +430,59 @@ class Piece(Gtk.Window):
             self.queue_draw()
 
 
+def follow_wallpaper(key, windows):
+    """Someone picked another wallpaper in COSMIC's settings: the glass shows that one, here and in
+    the apps that follow the look. Looked at every 3 seconds; a new frost is made away from drawing."""
+    seen = [watched()]
+
+    def made(path):
+        if path != SHOWN['frost']:
+            SHOWN['frost'] = path
+            try:
+                write_description(key, frost=path)
+            except OSError:
+                pass
+            for window in windows:
+                if window.frosted:
+                    window.frost = frost(path)
+                    window.queue_draw()
+        return False
+
+    def make():
+        try:
+            path = frost_for(key)
+        except (OSError, cairo.Error):
+            return
+        GLib.idle_add(made, path)
+
+    def look():
+        now = watched()
+        if now != seen[0]:
+            seen[0] = now
+            threading.Thread(target=make, daemon=True).start()
+        return True
+
+    GLib.timeout_add_seconds(3, look)
+
+
 def main():
     try:
         with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
             key = file.read().strip()
     except OSError:
         key = ''
+    look = LOOKS.get(key, {})
+    if look.get('glass'):     # the frost of the wallpaper COSMIC shows, which may be someone's own
+        try:
+            SHOWN['frost'] = frost_for(key)
+        except (OSError, cairo.Error):
+            SHOWN['frost'] = None
     try:      # for apps that follow the look: kept up to date at each start, as it changes with LuxOS
-        write_description(key)
+        write_description(key, frost=SHOWN['frost'])
     except OSError:
         pass
     if key not in LOOKS:
         return 0
-    look = LOOKS[key]
     if not GtkLayerShell.is_supported():
         print('This desktop has no layers to draw on.', file=sys.stderr)
         return 1
@@ -470,6 +515,9 @@ def main():
         for window in windows:
             window.queue_draw()
         return True
+
+    if look.get('glass'):
+        follow_wallpaper(key, windows)
 
     # Each second: the clock, and what Crane does as it does it.
     GLib.timeout_add(1000 if {'telemetry', 'strip'} & set(look['hud']) else 2000, tick)

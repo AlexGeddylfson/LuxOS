@@ -1,3 +1,11 @@
+luxos-parental (1.2) noble; urgency=medium
+
+  * The app wears the desktop's look: its colours and font, and in the glass
+    looks the frosted wallpaper behind panes of glass. Phones get the page as
+    it was.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 13:19:00 -0500
+
 luxos-parental (1.1) noble; urgency=medium
 
   * A new Parental controls page, the same in the app and on a phone: Today (lock,

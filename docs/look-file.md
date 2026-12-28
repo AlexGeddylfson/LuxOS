@@ -16,7 +16,8 @@ own look.
  "colors": {"back": "#1c0d09", "raised": "#28130d", "text": "#f7e6d8", "line": "#7a321a", "accent": "#e8793f"},
  "corners": [6, 12, 20, 28, 160],
  "font": "D-DIN",
- "mono": "JetBrains Mono"
+ "mono": "JetBrains Mono",
+ "frost": "/home/NAME/.cache/luxos/frost-0123456789ab.png"
 }
 ```
 
@@ -28,8 +29,10 @@ own look.
 
 ## Glass
 
-When `glass` is true, `/usr/share/luxos/looks/KEY/frost.png` is the look's wallpaper, blurred (480x270,
-stretch it to cover, centered). What the glass looks do, and what an app can do too:
+When `glass` is true, `frost` is the wallpaper COSMIC shows, blurred (480x270, stretch it to cover,
+centered): the look's own `/usr/share/luxos/looks/KEY/frost.png`, or one made for a wallpaper someone
+picked. It gets a new name for each wallpaper, so a new name means a new picture. Without `frost`
+(LuxOS before luxos-looks 1.16), use the look's own. What the glass looks do, and what an app can do too:
 
 - the window's background: `frost.png`, covering it, with `back` over it at about 35–60%;
 - panels: `back` at about 45–50% over that, a sheen (white 9% at the top fading to nothing by 40%),
@@ -40,7 +43,8 @@ stretch it to cover, centered). What the glass looks do, and what an app can do 
 If the toolkit can blur what is behind an element (CSS `backdrop-filter: blur(22px) saturate(160%)`),
 panels blur the frosted background again; if not, the frost alone looks right.
 
-Who follows it so far: LuxOS's own menus, Crane's bar and corner (luxos-crane), the Crane app
+Who follows it so far: LuxOS's own menus, Crane's bar and corner (luxos-crane), Poly (luxos-poly),
+Parental controls on the PC (luxos-parental), the Crane app
 (Crane-Desktop, `crane_app/look.py` and the `look` event in `ui/app.js`), and Oracle
 (`Services/LuxosLook.cs`, `MainWindow.Glass.cs`).
 

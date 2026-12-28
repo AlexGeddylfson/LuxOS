@@ -1,3 +1,10 @@
+crane-desktop (0.1.0+luxos9) noble; urgency=medium
+
+  * The glass shows the wallpaper shown, also one someone picked
+    (Crane-Desktop 9a80752).
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 13:25:13 -0500
+
 crane-desktop (0.1.0+luxos8) noble; urgency=medium
 
   * Follows the LuxOS look, with frosted glass in the glass looks

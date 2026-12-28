@@ -10,6 +10,7 @@ import sys
 
 import cairo
 
+from luxos_looks.frost import blur
 from luxos_looks.draw import PIECES, Pen, rgb
 from luxos_looks.looks import LOOKS
 
@@ -263,17 +264,11 @@ def resize(surface, w, h, smooth=cairo.FILTER_GOOD):
 
 
 def frost(paper):
-    """The wallpaper as frosted glass shows it: blurred (made small, then smoothly large again), and
-    a little brighter. 480x270: the overlay stretches it to the screen."""
-    small = paper
-    for w in (960, 240, 64, 32):
-        small = resize(small, w, w * 9 // 16)
-    for w in (96, 240, 480):
-        small = resize(small, w, w * 9 // 16, cairo.FILTER_BILINEAR)
-    c = cairo.Context(small)
-    c.set_source_rgba(1, 1, 1, .05)
-    c.paint()
-    return small
+    """The wallpaper as frosted glass shows it (luxos_looks.frost: the same as when someone picks
+    another wallpaper)."""
+    return blur(paper)
+
+
 EXAMPLE = dict(mode='ai', model='27B', vram=21.4, vram_total=24, gpu=8, gpu_temp=54, cpu=12, ram=38, ram_total=62)
 
 

@@ -12,4 +12,13 @@ if [ "$1" = configure ]; then
     done
 fi
 
+# Whoever is signed in gets the new overlay now, not at their next sign-in, and with it
+# ~/.config/luxos/look.json, which apps that follow the look read. Nothing to do in an image
+# being built, where nobody is signed in.
+if [ "$1" = configure ] && command -v loginctl >/dev/null 2>&1; then
+    for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+        systemctl --user --machine="$user@" try-restart luxos-overlay.service >/dev/null 2>&1 || true
+    done
+fi
+
 #DEBHELPER#

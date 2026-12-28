@@ -110,18 +110,23 @@ def icon_theme(key):
 FILE_VERSION = 1
 
 
-def describe(key):
+def describe(key, frost=None):
     """The look as other apps read it (~/.config/luxos/look.json, written by luxos-look and at each
-    start): its colors, corners, fonts and whether it is glass. key 'none': COSMIC's own look."""
+    start): its colors, corners, fonts and whether it is glass. key 'none': COSMIC's own look.
+    frost: the frosted wallpaper a glass look shows (luxos_looks.frost), which is the look's own
+    frost.png unless someone chose another wallpaper."""
     look = LOOKS.get(key)
     if not look:
         return {'version': FILE_VERSION, 'key': 'none'}
-    return {'version': FILE_VERSION, 'key': key, 'name': look['name'], 'dark': look['dark'], 'glass': bool(look.get('glass')),
+    told = {'version': FILE_VERSION, 'key': key, 'name': look['name'], 'dark': look['dark'], 'glass': bool(look.get('glass')),
             'colors': {name: look[name] for name in ('back', 'raised', 'text', 'line', 'accent')},
             'corners': list(look['corners']), 'font': look['font'], 'mono': look['mono']}
+    if told['glass'] and frost:
+        told['frost'] = frost
+    return told
 
 
-def write_description(key, config=None):
+def write_description(key, config=None, frost=None):
     """Writes ~/.config/luxos/look.json for key, at once (a temporary file renamed over it)."""
     import json
     import os
@@ -129,6 +134,6 @@ def write_description(key, config=None):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, 'look.json')
     with open(path + '.new', 'w') as out:
-        json.dump(describe(key), out, indent=1)
+        json.dump(describe(key, frost), out, indent=1)
         out.write('\n')
     os.replace(path + '.new', path)
