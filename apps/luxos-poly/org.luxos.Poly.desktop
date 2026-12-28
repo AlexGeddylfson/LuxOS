@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Poly
+Comment=Ask your home server's Poly by voice or typing (Super+P)
+Exec=gapplication action org.luxos.Poly show
+Icon=luxos-poly
+Categories=Utility;
+Keywords=assistant;voice;polyrhythm;
+StartupNotify=false
+Actions=call;
+
+[Desktop Action call]
+Name=Call Poly
+Exec=gapplication action org.luxos.Poly call

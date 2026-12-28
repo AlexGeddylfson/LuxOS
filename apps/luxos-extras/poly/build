@@ -1,0 +1,36 @@
+#!/bin/sh
+# Poly's voices and hearing, for luxos-extras (as root), once the downloads are in:
+#   build DOWNLOADS   unpacks them into $PLACE/models, laid out as luxos-poly looks for them
+#   build --off       when it is removed: the models go
+# Each download's checksum was checked by luxos-extras before this runs.
+set -eu
+PLACE=${LUXOS_POLY_PLACE:-/var/lib/luxos/extras/poly}   # another place: for the tests
+if [ "${1:-}" = --off ]; then
+    rm -rf "$PLACE/models" "$PLACE/models.new"
+    exit 0
+fi
+from=$1
+new=$PLACE/models.new
+rm -rf "$new"
+mkdir -p "$new/unpacked"
+for archive in "$from"/*.tar.bz2; do
+    tar -xjf "$archive" -C "$new/unpacked" --no-same-owner
+done
+u=$new/unpacked
+cp "$from/silero_vad.onnx" "$new/silero_vad.onnx"
+mv "$u"/sherpa-onnx-moonshine-base-en-quantized-* "$new/moonshine"
+mv "$u"/kokoro-multi-lang-v1_0 "$new/kokoro"
+voice() { # name folder file
+    mkdir -p "$new/$1"
+    mv "$u/$2/$3.onnx" "$new/$1/model.onnx"
+    mv "$u/$2/tokens.txt" "$u/$2/espeak-ng-data" "$new/$1/"
+    for license in LICENSE MODEL_CARD README.md; do
+        [ -e "$u/$2/$license" ] && mv "$u/$2/$license" "$new/$1/" || true
+    done
+}
+voice glados vits-piper-en_US-glados en_US-glados
+voice marvin vits-piper-en_GB-semaine-medium en_GB-semaine-medium
+rm -rf "$u"
+chmod -R a+rX "$new"
+rm -rf "$PLACE/models"
+mv "$new" "$PLACE/models"

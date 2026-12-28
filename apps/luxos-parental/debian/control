@@ -1,0 +1,22 @@
+Source: luxos-parental
+Section: admin
+Priority: optional
+Maintainer: LuxOS Team <lux@obsrh.life>
+Build-Depends: debhelper-compat (= 13), python3:any, libpam0g-dev
+Standards-Version: 4.6.2
+
+Package: luxos-parental
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, python3, python3-gi, gir1.2-gtk-3.0, libpam-runtime, acl, nftables,
+ openssl, wireplumber, libnotify-bin, systemd, adduser
+Recommends: avahi-daemon
+Description: parental controls: a parent's lock, screen time, apps, websites and the AI
+ For a child's own account on a LuxOS PC:
+ .
+  - a parent's lock, from a phone on the home network or another LuxOS PC: the
+    lock screen opens with the parent's password only, and nothing running is lost;
+  - screen time: the hours it may be used each day and minutes a day, with
+    warnings, and extra time from the phone;
+  - apps and games blocked, or a number of minutes a day;
+  - a website filter (a family DNS service and the parent's own list);
+  - a family AI model in place of the usual one, or no AI.

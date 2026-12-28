@@ -1,0 +1,200 @@
+#!/usr/bin/python3
+"""luxos-parental: parental controls on this PC.
+
+  luxos-parental                       the Parental controls app
+  luxos-parental status                each child's account: locked or not, time left, used today
+  luxos-parental first-start           at login: opens the app to set it up, for an administrator,
+                                       until it is set up
+  luxos-parental setup                 sets the parent's password (an administrator, the first time)
+  luxos-parental password              changes it
+  luxos-parental lock USER [MESSAGE]   locks a child's account now: only the parent's password opens it
+  luxos-parental unlock USER [MIN]     unlocks it (MIN: with that much extra time)
+  luxos-parental extra USER MIN        gives extra time today
+  luxos-parental child add USER        makes an account a child's (a standard account, not an administrator)
+  luxos-parental child new USER [NAME] makes a new child's account, asking its password
+  luxos-parental child remove USER     no longer a child's account (the account stays)
+  luxos-parental hours USER DAYS HH:MM-HH:MM[,HH:MM-HH:MM]|any|none
+                                       when it may be used: DAYS is mon,tue,... or all, weekdays, weekend
+  luxos-parental limit USER DAYS MIN|none
+                                       minutes a day
+  luxos-parental app USER APP block|allow|MIN
+                                       an app (its desktop file's name, see "apps") blocked or MIN a day
+  luxos-parental apps                  the apps that can be chosen
+  luxos-parental ai USER off|family    the AI for this child
+  luxos-parental family-model NAME     the model children get (luxos-model list)
+  luxos-parental sites add|remove SITE / sites list
+  luxos-parental filter on|off         the website filter (family DNS) for this PC
+
+As root nothing more is asked; otherwise the parent's password is.
+"""
+import getpass
+import json
+import os
+import sys
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_parental.client import ask, Unreachable          # noqa: E402
+from luxos_parental.config import DAYS                       # noqa: E402
+
+GROUPS = {'all': DAYS, 'weekdays': DAYS[:5], 'weekend': DAYS[5:]}
+
+
+def days(text):
+    if text in GROUPS:
+        return list(GROUPS[text])
+    chosen = [d.strip()[:3].lower() for d in text.split(',')]
+    for day in chosen:
+        if day not in DAYS:
+            sys.exit('Not a day: {} (mon, tue, ... or all, weekdays, weekend)'.format(day))
+    return chosen
+
+
+class Parent:
+    def __init__(self):
+        self.token = None
+
+    def __call__(self, op, **request):
+        if os.geteuid() != 0 and op != 'setup':
+            if not self.token:
+                reply = ask('login', password=getpass.getpass("Parent's password: "))
+                if not reply.get('ok'):
+                    sys.exit(reply.get('error') or "That isn't the parent's password.")
+                self.token = reply['token']
+            request['token'] = self.token
+        reply = ask(op, **request)
+        if not reply.get('ok'):
+            sys.exit(reply.get('error') or 'It didn\'t work.')
+        return reply
+
+
+def child_settings(parent, user):
+    for child in parent('status')['children']:
+        if child['user'] == user:
+            return child['settings']
+    sys.exit('{} is not a child\'s account here. See: luxos-parental status'.format(user))
+
+
+def show(status):
+    if not status['children']:
+        print('No child accounts. Add one: luxos-parental child add USER')
+    for child in status['children']:
+        print('{:<20} {:<32} used today {} min{}'.format(
+            child['name'] + ' (' + child['user'] + ')', child['words'], child['used'],
+            '' if child['logged_in'] else ', not logged in'))
+    print('\nWebsite filter: {}. Phones on this network: https://{}.local:{}'.format(
+        'on' if status['pc']['web_filter'] else 'off', status['name'], status['pc']['port']))
+
+
+def new_password(prompt):
+    first = getpass.getpass(prompt)
+    if getpass.getpass('Again: ') != first:
+        sys.exit('They are not the same.')
+    return first
+
+
+def main(args):
+    if not args:
+        os.execv('/usr/lib/luxos/luxos-parental-app', ['luxos-parental-app'])
+    if args == ['first-start']:
+        import grp
+        import pwd
+        me = pwd.getpwuid(os.getuid()).pw_name
+        admin = any(g.gr_name in ('sudo', 'admin') and me in g.gr_mem for g in grp.getgrall())
+        if admin and not ask('hello').get('ready'):
+            os.execv('/usr/lib/luxos/luxos-parental-app', ['luxos-parental-app'])
+        return
+    parent = Parent()
+    command = args[0]
+    if command == 'status':
+        show(parent('status'))
+    elif command == 'setup':
+        parent('setup', new=new_password("A parent's password (at least 6 characters): "))
+        print('Set. Now add a child\'s account: luxos-parental child add USER')
+    elif command == 'password':
+        parent('password', new=new_password("The new parent's password: "))
+        print('Changed.')
+    elif command == 'lock' and len(args) >= 2:
+        parent('lock', user=args[1], message=' '.join(args[2:]))
+        print('Locked.')
+    elif command == 'unlock' and len(args) in (2, 3):
+        parent('unlock', user=args[1], minutes=float(args[2]) if len(args) == 3 else 0)
+        print('Unlocked.')
+    elif command == 'extra' and len(args) == 3:
+        parent('extra', user=args[1], minutes=float(args[2]))
+        print('Given.')
+    elif command == 'child' and len(args) >= 3:
+        if args[1] == 'add':
+            parent('add_child', user=args[2])
+        elif args[1] == 'new':
+            parent('new_child', user=args[2], name=' '.join(args[3:]) or args[2],
+                   password=new_password('Their password: '))
+        elif args[1] == 'remove':
+            parent('remove_child', user=args[2])
+        else:
+            sys.exit(__doc__)
+        print('Done.')
+    elif command == 'hours' and len(args) == 4:
+        user, chosen, spec = args[1], days(args[2]), args[3]
+        allowed = child_settings(parent, user)['allowed']
+        if spec == 'any':
+            allowed = None if set(chosen) == set(DAYS) else {**{d: [['00:00', '00:00']] for d in DAYS}, **(allowed or {})}
+            if allowed is not None:
+                for day in chosen:
+                    allowed[day] = [['00:00', '00:00']]
+        else:
+            allowed = dict(allowed) if allowed else {d: [['00:00', '00:00']] for d in DAYS}
+            for day in chosen:
+                allowed[day] = [] if spec == 'none' else [r.split('-') for r in spec.split(',')]
+        parent('set', user=user, allowed=allowed)
+        print('Set.')
+    elif command == 'limit' and len(args) == 4:
+        user, chosen = args[1], days(args[2])
+        daily = dict(child_settings(parent, user)['daily'] or {})
+        for day in chosen:
+            daily[day] = None if args[3] == 'none' else int(args[3])
+        parent('set', user=user, daily=daily)
+        print('Set.')
+    elif command == 'app' and len(args) == 4:
+        user, app, rule = args[1], args[2], args[3]
+        rules = dict(child_settings(parent, user)['apps'] or {})
+        if rule == 'allow':
+            rules.pop(app, None)
+        else:
+            rules[app] = {'blocked': True} if rule == 'block' else {'minutes': int(rule)}
+        parent('set', user=user, apps=rules)
+        print('Set.')
+    elif command == 'apps':
+        for app in parent('status')['apps']:
+            print('{:<45} {}'.format(app['app'], app['name']))
+    elif command == 'ai' and len(args) == 3 and args[2] in ('off', 'family'):
+        parent('set', user=args[1], ai=args[2])
+        print('Set.')
+    elif command == 'family-model' and len(args) == 2:
+        parent('set_pc', family_model=args[1])
+        print('Set.')
+    elif command == 'sites' and len(args) >= 2:
+        sites = parent('status')['pc']['blocked_sites']
+        if args[1] == 'list':
+            print('\n'.join(sites) or 'None of your own (the family DNS still blocks adult sites).')
+            return
+        if len(args) != 3 or args[1] not in ('add', 'remove'):
+            sys.exit(__doc__)
+        sites = sorted(set(sites) | {args[2]}) if args[1] == 'add' else [s for s in sites if s != args[2]]
+        parent('set_pc', blocked_sites=sites)
+        print('Set.')
+    elif command == 'filter' and len(args) == 2 and args[1] in ('on', 'off'):
+        parent('set_pc', web_filter=args[1] == 'on')
+        print('Set.')
+    elif command in ('-h', '--help', 'help'):
+        print(__doc__)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1:])
+    except Unreachable as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(1)

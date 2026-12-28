@@ -1,0 +1,6 @@
+#!/usr/bin/python3
+"""Parental controls, as root: see /usr/lib/luxos/luxos_parental/daemon.py."""
+import sys
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_parental.daemon import main  # noqa: E402
+main()

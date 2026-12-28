@@ -4,7 +4,10 @@ Description=Starts Crane's own server when it's needed
 ConditionUser=!@system
 
 [Socket]
+# The first account's port; another account's is 8888 + (uid - 1000), from crane-server-port (a
+# user generator), and its Crane apps are pointed there first.
 ListenStream=127.0.0.1:8888
+ExecStartPre=/usr/bin/crane-server --point-apps
 
 [Install]
 WantedBy=sockets.target

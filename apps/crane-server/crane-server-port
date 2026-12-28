@@ -1,0 +1,10 @@
+#!/bin/sh
+# A systemd user generator: each person's Crane server on a port of their own, so that a second
+# account on the computer (a child's, say) has its Crane too. The first account (uid 1000) keeps
+# 8888; the others 8888 + (uid - 1000). crane-server works it out the same way.
+set -eu
+uid=$(id -u)
+[ "$uid" -gt 1000 ] && [ "$uid" -lt 56000 ] || exit 0
+port=$((8888 + uid - 1000))
+mkdir -p "$1/crane-server.socket.d"
+printf '[Socket]\nListenStream=\nListenStream=127.0.0.1:%s\n' "$port" > "$1/crane-server.socket.d/port.conf"

@@ -1,3 +1,17 @@
+luxos-extras (1.13) noble; urgency=medium
+
+  * Poly: says what it is now, a window of its own with chats, agents and voices
+    of your own (it said "a panel").
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 21:53:53 -0500
+
+luxos-extras (1.12) noble; urgency=medium
+
+  * Parental controls, in Extras (not ticked).
+  * Poly, like the phone app: its voices and hearing (sherpa-onnx models).
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 15:29:28 -0500
+
 luxos-extras (1.11) noble; urgency=medium
 
   * Android apps: a double click on an .apk installs it, with a notice;

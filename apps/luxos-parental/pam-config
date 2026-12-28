@@ -1,0 +1,11 @@
+Name: LuxOS parental controls: a locked child's account opens with the parent's password only
+Default: yes
+Priority: 1024
+Auth-Type: Primary
+Auth:
+	[success=end ignore=ignore default=die] pam_luxos_parental.so
+Auth-Initial:
+	[success=end ignore=ignore default=die] pam_luxos_parental.so
+Account-Type: Additional
+Account:
+	required	pam_luxos_parental.so

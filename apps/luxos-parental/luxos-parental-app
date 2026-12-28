@@ -1,0 +1,675 @@
+#!/usr/bin/python3
+"""Parental controls: the app. Children's accounts on this PC, and on other LuxOS PCs here.
+
+Everything goes through luxos-parental-daemon, with the parent's password; children, apps and models
+are chosen from lists.
+"""
+import socket
+import sys
+import threading
+
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
+
+sys.path.insert(0, '/usr/lib/luxos')
+from luxos_parental import client, remote          # noqa: E402
+from luxos_parental.config import DAYS              # noqa: E402
+
+DAY_NAMES = dict(zip(DAYS, ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')))
+TIMES = ['{:02d}:{:02d}'.format(m // 60, m % 60) for m in range(0, 24 * 60, 30)] + ['24:00']
+LIMITS = [(None, 'No limit')] + [(m, '{} min'.format(m) if m < 60 else '{:g} h'.format(m / 60))
+                                 for m in (30, 60, 90, 120, 150, 180, 240, 300, 360)]
+APP_RULES = [('allow', 'Allowed'), ('block', 'Blocked'), ('30', '30 min a day'), ('60', '1 h a day'),
+             ('120', '2 h a day')]
+
+
+class Local:
+    """This PC, through the daemon's socket."""
+    name = socket.gethostname()
+    remote = False
+
+    def __init__(self):
+        self.token = None
+
+    def ask(self, op, **request):
+        if self.token:
+            request['token'] = self.token
+        reply = client.ask(op, **request)
+        if op in ('login', 'setup', 'password') and reply.get('ok'):
+            self.token = reply.get('token')
+        return reply
+
+
+class Remote:
+    """Another LuxOS PC, over HTTPS."""
+    remote = True
+
+    def __init__(self, found):
+        self.pc = remote.PC(found)
+        self.name = found['name']
+
+    def ask(self, op, **request):
+        return self.pc.ask(op, **request)
+
+
+def label(text, *, bold=False, dim=False, wrap=True, xalign=0.0, size=None):
+    widget = Gtk.Label(xalign=xalign)
+    markup = GLib.markup_escape_text(text)
+    if bold:
+        markup = '<b>{}</b>'.format(markup)
+    if dim:
+        markup = '<span alpha="65%">{}</span>'.format(markup)
+    if size:
+        markup = '<span size="{}">{}</span>'.format(size, markup)
+    widget.set_markup(markup)
+    if wrap:
+        widget.set_line_wrap(True)
+        widget.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    return widget
+
+
+def combo(choices, active=None):
+    """A drop-down of (id, text)."""
+    box = Gtk.ComboBoxText()
+    for key, text in choices:
+        box.append(str(key), text)
+    if active is not None:
+        box.set_active_id(str(active))
+    elif choices:
+        box.set_active(0)
+    return box
+
+
+def frame(title, child):
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    outer.pack_start(label(title, bold=True), False, False, 0)
+    outer.pack_start(child, False, False, 0)
+    return outer
+
+
+class App(Gtk.Window):
+    def __init__(self):
+        super().__init__(title='Parental controls')
+        self.set_default_size(980, 700)
+        self.set_icon_name('preferences-system-parental-controls')
+        self.target = Local()
+        self.status = None
+        self.selected = None
+        self.message = Gtk.InfoBar(show_close_button=True)
+        self.message.connect('response', lambda bar, _: bar.hide())
+        self.message_label = label('')
+        self.message.get_content_area().add(self.message_label)
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.pack_start(self.message, False, False, 0)
+        outer.pack_start(self.body, True, True, 0)
+        self.add(outer)
+        self.show_all()
+        self.message.hide()
+        GLib.timeout_add_seconds(15, self.tick)
+        self.start()
+
+    # Messages and requests.
+    def say(self, text, error=False):
+        self.message.set_message_type(Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO)
+        self.message_label.set_text(text)
+        self.message.show()
+
+    def ask(self, op, **request):
+        try:
+            reply = self.target.ask(op, **request)
+        except (client.Unreachable, remote.Untrusted) as problem:
+            self.say(str(problem), error=True)
+            return None
+        except OSError as problem:
+            self.say('{} didn\'t answer: {}'.format(self.target.name, problem), error=True)
+            return None
+        if not reply.get('ok'):
+            self.say(reply.get('error') or 'That didn\'t work.', error=True)
+            if 'password' in (reply.get('error') or '') and op not in ('login', 'setup', 'password'):
+                self.show_login()
+            return None
+        return reply
+
+    def replace(self, widget):
+        for old in self.body.get_children():
+            self.body.remove(old)
+        self.body.pack_start(widget, True, True, 0)
+        self.body.show_all()
+
+    # The first pages: setting up, and the parent's password.
+    def start(self):
+        try:
+            hello = self.target.ask('hello')
+        except (client.Unreachable, remote.Untrusted, OSError) as problem:
+            self.replace(self.centred(label(str(problem))))
+            return
+        if not hello.get('ready'):
+            self.show_setup()
+        else:
+            self.show_login()
+
+    def centred(self, *widgets, width=420):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER,
+                      valign=Gtk.Align.CENTER)
+        box.set_size_request(width, -1)
+        for widget in widgets:
+            box.pack_start(widget, False, False, 0)
+        return box
+
+    def password_entry(self, hint):
+        entry = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD, placeholder_text=hint)
+        return entry
+
+    def show_setup(self):
+        first, again = self.password_entry("A parent's password"), self.password_entry('Again')
+        button = Gtk.Button(label='Set up parental controls')
+        button.get_style_context().add_class('suggested-action')
+
+        def go(*_):
+            if first.get_text() != again.get_text():
+                return self.say('The two passwords are not the same.', error=True)
+            if self.ask('setup', new=first.get_text()):
+                self.message.hide()
+                self.show_main()
+        button.connect('clicked', go)
+        again.connect('activate', go)
+        self.replace(self.centred(
+            label('Parental controls', bold=True, size='x-large'),
+            label("A parent's password locks and unlocks children's accounts, here, from a phone on this "
+                  "network, and from other LuxOS PCs. It's its own password, not your login: keep it from "
+                  "the children. At least 6 characters."),
+            first, again, button))
+
+    def show_login(self):
+        entry = self.password_entry("Parent's password")
+        button = Gtk.Button(label='Open')
+        button.get_style_context().add_class('suggested-action')
+
+        def go(*_):
+            if self.ask('login', password=entry.get_text()):
+                self.message.hide()
+                self.show_main()
+        button.connect('clicked', go)
+        entry.connect('activate', go)
+        widgets = [label('Parental controls', bold=True, size='x-large'),
+                   label(self.target.name, dim=True), entry, button]
+        if self.target.remote:
+            back = Gtk.Button(label='Back to this PC')
+            back.connect('clicked', lambda *_: self.back_home())
+            widgets.append(back)
+        self.replace(self.centred(*widgets))
+        entry.grab_focus()
+
+    def back_home(self):
+        self.target = Local()
+        self.start()
+
+    # The main page: a list on the left, the chosen part on the right.
+    def show_main(self):
+        self.status = self.ask('status')
+        if not self.status:
+            return
+        paned = Gtk.Paned()
+        self.sidebar = Gtk.ListBox()
+        self.sidebar.set_size_request(240, -1)
+        self.sidebar.connect('row-selected', self.on_row)
+        side = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        side.add(self.sidebar)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        paned.pack1(side, False, False)
+        paned.pack2(self.content, True, False)
+        self.replace(paned)
+        self.fill_sidebar()
+
+    def fill_sidebar(self):
+        for row in self.sidebar.get_children():
+            self.sidebar.remove(row)
+        heading = Gtk.ListBoxRow(selectable=False, activatable=False)
+        heading.add(label(self.target.name, bold=True))
+        self.sidebar.add(heading)
+        choices = [('child:' + c['user'], c['name'], c['words']) for c in self.status['children']]
+        choices.append(('add', 'Add a child', ''))
+        if not self.target.remote:
+            choices += [('pc', 'This PC', 'Websites, the family AI, phones'), ('others', 'Other PCs', '')]
+        else:
+            choices.append(('home', 'Back to this PC', ''))
+        for key, title, words in choices:
+            row = Gtk.ListBoxRow()
+            row.key = key
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=8)
+            box.pack_start(label(title, wrap=False), False, False, 0)
+            if words:
+                box.pack_start(label(words, dim=True), False, False, 0)
+            row.add(box)
+            self.sidebar.add(row)
+        self.sidebar.show_all()
+        wanted = self.selected or (choices[0][0] if choices else None)
+        for row in self.sidebar.get_children():
+            if getattr(row, 'key', None) == wanted:
+                self.sidebar.select_row(row)
+                break
+
+    def on_row(self, _, row):
+        if row is None:
+            return
+        self.selected = row.key
+        for old in self.content.get_children():
+            self.content.remove(old)
+        if row.key.startswith('child:'):
+            child = next((c for c in self.status['children'] if c['user'] == row.key[6:]), None)
+            page = self.child_page(child) if child else Gtk.Box()
+        elif row.key == 'add':
+            page = self.add_page()
+        elif row.key == 'pc':
+            page = self.pc_page()
+        elif row.key == 'others':
+            page = self.others_page()
+        else:
+            self.selected = None
+            return GLib.idle_add(self.back_home)
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+        page.set_margin_top(18)
+        page.set_margin_bottom(18)
+        scroller.add(page)
+        self.content.pack_start(scroller, True, True, 0)
+        self.content.show_all()
+
+    def refresh(self, reply=None):
+        reply = reply if reply and 'children' in reply else self.ask('status')
+        if reply:
+            self.status = reply
+            self.fill_sidebar()
+
+    def tick(self):
+        if self.status is not None and self.get_visible():
+            reply = None
+            try:
+                reply = self.target.ask('status')
+            except Exception:
+                pass
+            if reply and reply.get('ok'):
+                self.status = reply
+                # Only the words in the list, so nothing being edited is lost.
+                for row in self.sidebar.get_children():
+                    key = getattr(row, 'key', '')
+                    child = next((c for c in reply['children'] if 'child:' + c['user'] == key), None)
+                    if child:
+                        texts = row.get_child().get_children()
+                        if len(texts) > 1:
+                            texts[1].set_markup('<span alpha="65%">{}</span>'.format(
+                                GLib.markup_escape_text(child['words'])))
+        return True
+
+    # A child's page.
+    def child_page(self, child):
+        user, rules = child['user'], child['settings']
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        page.pack_start(label(child['name'], bold=True, size='x-large'), False, False, 0)
+        page.pack_start(label('{} · used today: {} min{}'.format(child['words'], child['used'],
+                              '' if child['logged_in'] else ' · not logged in'), dim=True), False, False, 0)
+        if child.get('admin'):
+            page.pack_start(label('This account is an administrator: it can switch parental controls off. '
+                                  'Make it a standard account in Settings → Users.'), False, False, 0)
+
+        # Lock.
+        row = Gtk.Box(spacing=8)
+        if child['state']['lock']:
+            unlock = Gtk.Button(label='Unlock')
+            unlock.connect('clicked', lambda *_: self.refresh(self.ask('unlock', user=user)))
+            row.pack_start(unlock, False, False, 0)
+        if child['state']['lock'] != 'parent':
+            message = Gtk.Entry(placeholder_text='Message on the lock screen (optional)', max_length=200)
+            lock = Gtk.Button(label='Lock now')
+            lock.get_style_context().add_class('destructive-action')
+            lock.connect('clicked', lambda *_: self.refresh(self.ask('lock', user=user, message=message.get_text())))
+            row.pack_start(message, True, True, 0)
+            row.pack_start(lock, False, False, 0)
+        for minutes, text in ((30, '+30 min'), (60, '+1 hour')):
+            button = Gtk.Button(label=text)
+            op = 'unlock' if child['state']['lock'] == 'parent' else 'extra'
+            button.connect('clicked', lambda _b, m=minutes, o=op: self.refresh(self.ask(o, user=user, minutes=m)))
+            row.pack_start(button, False, False, 0)
+        page.pack_start(frame('Lock', row), False, False, 0)
+
+        # Screen time.
+        grid = Gtk.Grid(column_spacing=10, row_spacing=6)
+        allowed, daily = rules.get('allowed'), rules.get('daily') or {}
+        rows = {}
+        for i, title in enumerate(('', 'When', 'From', 'Until', 'Most a day')):
+            grid.attach(label(title, dim=True), i, 0, 1, 1)
+        for n, day in enumerate(DAYS, start=1):
+            ranges = None if allowed is None else (allowed.get(day) or [])
+            if ranges is None or ranges == [['00:00', '00:00']]:
+                mode, start, end = 'any', '07:00', '21:00'
+            elif not ranges:
+                mode, start, end = 'none', '07:00', '21:00'
+            else:
+                mode, start, end = 'hours', ranges[0][0], '24:00' if ranges[0][1] == '00:00' else ranges[0][1]
+            when = combo([('any', 'Any time'), ('hours', 'From – until'), ('none', 'Not at all')], mode)
+            frm, until = combo([(t, t) for t in TIMES[:-1]], start), combo([(t, t) for t in TIMES[1:]], end)
+            saved = daily.get(day)
+            limits = [('none' if m is None else m, t) for m, t in LIMITS]
+            if saved is not None and saved not in dict(LIMITS):
+                limits.append((saved, '{} min'.format(saved)))       # set elsewhere, as from the CLI
+            limit = combo(limits, 'none' if saved is None else saved)
+
+            def sensitive(*_, w=when, f=frm, u=until):
+                f.set_sensitive(w.get_active_id() == 'hours')
+                u.set_sensitive(w.get_active_id() == 'hours')
+            when.connect('changed', sensitive)
+            sensitive()
+            for i, widget in enumerate((label(DAY_NAMES[day], wrap=False), when, frm, until, limit)):
+                grid.attach(widget, i, n, 1, 1)
+            rows[day] = (when, frm, until, limit)
+
+        def save_time(*_):
+            new_allowed, new_daily = {}, {}
+            for day, (when, frm, until, limit) in rows.items():
+                mode = when.get_active_id()
+                if mode == 'any':
+                    new_allowed[day] = [['00:00', '00:00']]
+                elif mode == 'none':
+                    new_allowed[day] = []
+                else:
+                    end = until.get_active_id()
+                    if end <= frm.get_active_id() and end != '24:00':
+                        return self.say('{}: "until" has to be after "from".'.format(DAY_NAMES[day]), error=True)
+                    new_allowed[day] = [[frm.get_active_id(), '00:00' if end == '24:00' else end]]
+                new_daily[day] = None if limit.get_active_id() == 'none' else int(limit.get_active_id())
+            if all(v == [['00:00', '00:00']] for v in new_allowed.values()):
+                new_allowed = None
+            if self.ask('set', user=user, allowed=new_allowed, daily=new_daily):
+                self.say('Screen time saved.')
+                self.refresh()
+        save = Gtk.Button(label='Save screen time', halign=Gtk.Align.START)
+        save.connect('clicked', save_time)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.pack_start(grid, False, False, 0)
+        box.pack_start(label('Warnings come 10, 5 and 1 minutes before. Extra time from here or a phone '
+                             'goes past both.', dim=True), False, False, 0)
+        box.pack_start(save, False, False, 0)
+        page.pack_start(frame('Screen time', box), False, False, 0)
+
+        # Apps and games.
+        apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        search = Gtk.SearchEntry(placeholder_text='Find an app')
+        listing = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        chosen = dict(rules.get('apps') or {})
+
+        def rule_of(app):
+            rule = chosen.get(app)
+            if not rule:
+                return 'allow'
+            return 'block' if rule.get('blocked') else str(rule.get('minutes'))
+
+        def changed(box_, app):
+            key = box_.get_active_id()
+            if key == 'allow':
+                chosen.pop(app, None)
+            elif key == 'block':
+                chosen[app] = {'blocked': True}
+            else:
+                chosen[app] = {'minutes': int(key)}
+            self.ask('set', user=user, apps=chosen)
+        for app in self.status.get('apps', []):
+            line = Gtk.Box(spacing=8, margin=4)
+            line.pack_start(label(app['name'], wrap=False), True, True, 0)
+            choices = APP_RULES if rule_of(app['app']) in dict(APP_RULES) else \
+                APP_RULES + [(rule_of(app['app']), '{} min a day'.format(rule_of(app['app'])))]
+            picker = combo(choices, rule_of(app['app']))
+            picker.connect('changed', changed, app['app'])
+            line.pack_start(picker, False, False, 0)
+            entry = Gtk.ListBoxRow()
+            entry.add(line)
+            entry.name = app['name'].lower()
+            listing.add(entry)
+        listing.set_filter_func(lambda r: search.get_text().lower() in r.name)
+        search.connect('search-changed', lambda *_: listing.invalidate_filter())
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.set_size_request(-1, 260)
+        scroll.add(listing)
+        apps_box.pack_start(search, False, False, 0)
+        apps_box.pack_start(scroll, False, False, 0)
+        apps_box.pack_start(label('Saved as you choose. A blocked app closes within seconds, and so does one out '
+                                  'of time.', dim=True), False, False, 0)
+        page.pack_start(frame('Apps and games', apps_box), False, False, 0)
+
+        # AI.
+        family = self.status['pc'].get('family_model')
+        ai = combo([('off', 'No AI'), ('family', 'The family model' + (' ({})'.format(family) if family else ''))],
+                   rules.get('ai', 'off'))
+        ai.connect('changed', lambda b: self.ask('set', user=user, ai=b.get_active_id()))
+        ai_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        ai_box.pack_start(ai, False, False, 0)
+        ai_box.pack_start(label('With the family model, this PC runs it instead of the usual one while this child '
+                                'is using it, and the usual one comes back after.' +
+                                ('' if family else ' Choose the family model under This PC first; until then, '
+                                 'no AI.'), dim=True), False, False, 0)
+        page.pack_start(frame('AI', ai_box), False, False, 0)
+
+        remove = Gtk.Button(label='No longer a child\'s account', halign=Gtk.Align.START)
+
+        def drop(*_):
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                       buttons=Gtk.ButtonsType.YES_NO,
+                                       text='Take parental controls off {}?'.format(child['name']))
+            dialog.format_secondary_text('The account and its files stay.')
+            if dialog.run() == Gtk.ResponseType.YES and self.ask('remove_child', user=user):
+                self.selected = None
+                self.refresh()
+            dialog.destroy()
+        remove.connect('clicked', drop)
+        page.pack_start(remove, False, False, 0)
+        return page
+
+    # Adding a child.
+    def add_page(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        page.pack_start(label('Add a child', bold=True, size='x-large'), False, False, 0)
+        children = {c['user'] for c in self.status['children']}
+        existing = [a for a in self.status['accounts'] if a['user'] not in children and not a['admin']]
+        admins = [a for a in self.status['accounts'] if a['user'] not in children and a['admin']]
+
+        if existing:
+            pick = combo([(a['user'], '{} ({})'.format(a['name'], a['user'])) for a in existing])
+            use = Gtk.Button(label='Make it a child\'s account', halign=Gtk.Align.START)
+            use.connect('clicked', lambda *_: self.added(pick.get_active_id(),
+                                                         self.ask('add_child', user=pick.get_active_id())))
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            box.pack_start(pick, False, False, 0)
+            box.pack_start(use, False, False, 0)
+            page.pack_start(frame('An account already on this PC', box), False, False, 0)
+        if admins:
+            page.pack_start(label('Not listed, as they are administrators (who could switch this off): ' +
+                                  ', '.join(a['name'] for a in admins) + '. To make one a child\'s account, make it '
+                                  'a standard account first, in Settings → Users.', dim=True), False, False, 0)
+
+        if not self.target.remote:
+            name = Gtk.Entry(placeholder_text='Their name, as the login screen shows it')
+            user = Gtk.Entry(placeholder_text='User name (small letters)')
+            first, again = self.password_entry('Their password'), self.password_entry('Again')
+
+            def suggest(*_):
+                text = ''.join(c for c in name.get_text().lower() if c.isascii() and c.isalnum())
+                if not getattr(user, 'edited', False):
+                    user.set_text(text)
+            name.connect('changed', suggest)
+            user.connect('key-press-event', lambda *_: setattr(user, 'edited', True))
+
+            def make(*_):
+                if first.get_text() != again.get_text():
+                    return self.say('The two passwords are not the same.', error=True)
+                self.added(user.get_text(), self.ask('new_child', user=user.get_text(), name=name.get_text(),
+                                                     password=first.get_text()))
+            button = Gtk.Button(label='Make the account', halign=Gtk.Align.START)
+            button.connect('clicked', make)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            for widget in (name, user, first, again, button):
+                box.pack_start(widget, False, False, 0)
+            page.pack_start(frame('A new account', box), False, False, 0)
+        return page
+
+    def added(self, user, reply):
+        if reply:
+            self.selected = 'child:' + user
+            self.say('Added. It starts with no limits except ComfyUI, and no AI: choose them here.')
+            self.refresh()
+
+    # This PC.
+    def pc_page(self):
+        pc = self.status['pc']
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        page.pack_start(label('This PC', bold=True, size='x-large'), False, False, 0)
+
+        switch = Gtk.Switch(active=pc['web_filter'], halign=Gtk.Align.START)
+        switch.connect('state-set', lambda _s, on: not self.ask('set_pc', web_filter=on))
+        sites = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        current = list(pc['blocked_sites'])
+
+        def fill():
+            for row in sites.get_children():
+                sites.remove(row)
+            for site in current:
+                line = Gtk.Box(spacing=8, margin=4)
+                line.pack_start(label(site, wrap=False), True, True, 0)
+                gone = Gtk.Button.new_from_icon_name('list-remove-symbolic', Gtk.IconSize.BUTTON)
+                gone.set_tooltip_text('Unblock')
+                gone.connect('clicked', lambda _b, s=site: (current.remove(s), save()))
+                line.pack_start(gone, False, False, 0)
+                sites.add(line)
+            sites.show_all()
+
+        def save():
+            if self.ask('set_pc', blocked_sites=current):
+                fill()
+        entry = Gtk.Entry(placeholder_text='A site to block, like example.com')
+
+        def add(*_):
+            site = entry.get_text().strip()
+            if site and site not in current:
+                current.append(site)
+                entry.set_text('')
+                save()
+        entry.connect('activate', add)
+        adding = Gtk.Box(spacing=8)
+        adding.pack_start(entry, True, True, 0)
+        button = Gtk.Button(label='Block')
+        button.connect('clicked', add)
+        adding.pack_start(button, False, False, 0)
+        fill()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(switch, False, False, 0)
+        box.pack_start(label('A family DNS service (Cloudflare\'s) blocks adult sites for this whole PC, and safe '
+                             'search is on in Chrome. Add your own sites below.', dim=True), False, False, 0)
+        box.pack_start(sites, False, False, 0)
+        box.pack_start(adding, False, False, 0)
+        page.pack_start(frame('Website filter', box), False, False, 0)
+
+        models = self.models()
+        family = pc.get('family_model')
+        choices = [('', 'None: children get no AI')] + [(m, m) for m in models]
+        if family and family not in models:
+            choices.append((family, family + ' (not on this PC now)'))
+        model = combo(choices, family or '')
+        model.connect('changed', lambda b: self.ask('set_pc', family_model=b.get_active_id() or None) and self.refresh())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(model, False, False, 0)
+        box.pack_start(label('Choose a normal model here, not an "abliterated" or uncensored one: those answer '
+                             'anything. Get more in the Models app.', dim=True), False, False, 0)
+        page.pack_start(frame('The family AI model', box), False, False, 0)
+
+        address = 'https://{}.local:{}'.format(self.status['name'], pc['port'])
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        link = Gtk.LinkButton(uri=address, label=address, halign=Gtk.Align.START)
+        box.pack_start(link, False, False, 0)
+        box.pack_start(label('Open it on a phone on this network and log in with the parent\'s password. The phone '
+                             'warns about the certificate the first time: it is this PC\'s own. Its fingerprint '
+                             '(SHA-256) is ' + ':'.join(self.status.get('fingerprint', '')[i:i + 2].upper()
+                                                       for i in range(0, 16, 2)) + '…', dim=True), False, False, 0)
+        page.pack_start(frame('From a phone', box), False, False, 0)
+
+        change = Gtk.Button(label='Change the parent\'s password', halign=Gtk.Align.START)
+        change.connect('clicked', lambda *_: self.change_password())
+        page.pack_start(change, False, False, 0)
+        page.pack_start(label('A child who can start the PC from a USB stick can get past all of this. A password '
+                              'for the PC\'s firmware (BIOS or UEFI setup) and its boot menu stops that.', dim=True),
+                        False, False, 0)
+        return page
+
+    def models(self):
+        import subprocess
+        try:
+            out = subprocess.run(['luxos-model', 'list'], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return [line.split('\t')[0].lstrip('* ').strip() for line in out.splitlines() if line.strip()]
+
+    def change_password(self):
+        dialog = Gtk.Dialog(title='The parent\'s password', transient_for=self, modal=True)
+        dialog.add_buttons('Cancel', Gtk.ResponseType.CANCEL, 'Change', Gtk.ResponseType.OK)
+        first, again = self.password_entry('New password'), self.password_entry('Again')
+        area = dialog.get_content_area()
+        area.set_spacing(8)
+        area.set_border_width(12)
+        area.add(first)
+        area.add(again)
+        dialog.show_all()
+        if dialog.run() == Gtk.ResponseType.OK:
+            if first.get_text() != again.get_text():
+                self.say('The two passwords are not the same.', error=True)
+            elif self.ask('password', new=first.get_text()):
+                self.say('Changed. Phones and other PCs need the new password.')
+        dialog.destroy()
+
+    # Other PCs.
+    def others_page(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        page.pack_start(label('Other PCs', bold=True, size='x-large'), False, False, 0)
+        page.pack_start(label('LuxOS PCs on this network with parental controls. Open one with its parent\'s '
+                              'password to lock it, unlock it or give time.', dim=True), False, False, 0)
+        listing = Gtk.ListBox()
+        find = Gtk.Button(label='Look again', halign=Gtk.Align.START)
+        page.pack_start(listing, False, False, 0)
+        page.pack_start(find, False, False, 0)
+
+        def show(found):
+            for row in listing.get_children():
+                listing.remove(row)
+            if not found:
+                listing.add(label('None found. They need parental controls on, and to be on this network.', dim=True))
+            for pc in found:
+                line = Gtk.Box(spacing=8, margin=6)
+                line.pack_start(label(pc['name'], wrap=False), True, True, 0)
+                open_ = Gtk.Button(label='Open')
+                open_.connect('clicked', lambda _b, p=pc: self.open_remote(p))
+                line.pack_start(open_, False, False, 0)
+                listing.add(line)
+            listing.show_all()
+            find.set_sensitive(True)
+
+        def look(*_):
+            find.set_sensitive(False)
+            threading.Thread(target=lambda: GLib.idle_add(show, remote.find()), daemon=True).start()
+        find.connect('clicked', look)
+        look()
+        return page
+
+    def open_remote(self, found):
+        self.target = Remote(found)
+        self.status = None
+        self.selected = None
+        self.show_login()
+
+
+def main():
+    app = App()
+    app.connect('destroy', Gtk.main_quit)
+    Gtk.main()
+
+
+if __name__ == '__main__':
+    main()

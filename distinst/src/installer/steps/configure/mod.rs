@@ -105,6 +105,12 @@ pub fn configure<D: InstallerDiskOps, P: AsRef<Path>, S: AsRef<str>, F: FnMut(i3
         install_pkgs.push("openssh-server");
     }
 
+    // "This PC is also for a child", on the same page: parental controls, from the ISO's pool too.
+    // The parent sets them up at their first login (the Parental controls app opens by itself).
+    if Path::new("/run/luxos/parental-wanted").exists() {
+        install_pkgs.push("luxos-parental");
+    }
+
     let lvm_autodetection = || {
         // Ubuntu's LVM auto-detection doesn't seem to work for activating root volumes.
         info!("applying LVM initramfs autodetect workaround");

@@ -16,6 +16,7 @@ override_dh_auto_install:
 	cp -r checkout.d/app checkout.d/static $(PLACE)/
 	install -Dm755 crane-server $(P)/usr/bin/crane-server
 	install -Dm644 -t $(P)/usr/lib/systemd/user crane-server.socket crane-server.service
+	install -Dm755 crane-server-port $(P)/usr/lib/systemd/user-generators/crane-server-port
 	mkdir -p $(P)/usr/lib/systemd/user/sockets.target.wants
 	ln -s ../crane-server.socket $(P)/usr/lib/systemd/user/sockets.target.wants/
 

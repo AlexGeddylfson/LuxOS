@@ -1,0 +1,59 @@
+luxos-poly (1.6) noble; urgency=medium
+
+  * Depends on pulseaudio-utils, for pactl: the list of microphones and
+    speakers in Settings → Sound.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 21:53:53 -0500
+
+luxos-poly (1.5) noble; urgency=medium
+
+  * Agents: every agent on the Poly server is listed, not only the phone's,
+    and any of them can answer here. Settings → Agents changes their name,
+    instructions and voice, adds new ones and deletes your own.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 21:23:28 -0500
+
+luxos-poly (1.4) noble; urgency=medium
+
+  * Thinking is on unless it is switched off: without it the model left
+    out its tools, like sending a job to Crane.
+  * Your own voices: Settings → Voices can clone a voice from a recording
+    (read the passage, or choose a file). The Poly server makes and speaks
+    it, so it sounds the same on the phone and the web page.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 21:04:22 -0500
+
+luxos-poly (1.3) noble; urgency=medium
+
+  * Poly's voice is heard: pw-play and pw-record are told the sound is raw
+    (without it pw-play played nothing, and recordings began with noise).
+  * Sounds the speech recogniser has no word for (<unk>) aren't sent.
+  * A Think button (Ctrl+T): the model thinks before answering, a little
+    slower and better with tools and hard questions.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 20:19:08 -0500
+
+luxos-poly (1.2) noble; urgency=medium
+
+  * A window of its own instead of a panel over the screen: past chats on
+    the side, the conversation in bubbles, and what Poly is doing (listening,
+    thinking, speaking) shown as it happens.
+  * Settings: which microphone and speakers to use, the microphone's level,
+    Poly's loudness, and the voices, each with a sample to hear.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 19:56:18 -0500
+
+luxos-poly (1.1) noble; urgency=medium
+
+  * Poly opens from the menu and with Super+P right after it is installed,
+    without logging out first: the system starts it when it is asked for.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 19:33:01 -0500
+
+luxos-poly (1.0) noble; urgency=medium
+
+  * Poly on LuxOS: a panel like the phone app's (Super+P), asking by voice or
+    typing, calls, and the screen for questions about it. Speech on this
+    computer with sherpa-onnx, the phone's voices.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 17:29:12 -0500

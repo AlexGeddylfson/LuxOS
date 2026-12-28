@@ -1,0 +1,16 @@
+[Unit]
+Description=Parental controls: a parent's lock, screen time, apps, the website filter and the AI for children
+After=network.target systemd-logind.service
+Wants=network.target
+
+[Service]
+ExecStart=/usr/lib/luxos/luxos-parental-daemon
+RuntimeDirectory=luxos-parental
+RuntimeDirectoryPreserve=yes
+StateDirectory=luxos-parental
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

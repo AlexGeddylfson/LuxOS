@@ -1,13 +1,63 @@
 #!/usr/bin/python3 -I
 """The Crane server of this computer, for one person. crane-server.socket starts it when something
-connects to http://localhost:8888, and keeps it from everybody else: see CRANE_* in Crane's README."""
+connects to http://localhost:8888 (another account: a port of its own, see own_port), and keeps it
+from everybody else: see CRANE_* in Crane's README.
+
+  crane-server --point-apps   points this person's Crane apps at their own server (before listening)
+"""
 
 import json
 import os
 import sys
 
 PLACE = os.environ.get('CRANE_SERVER_PLACE', '/usr/lib/crane-server')
-PORT = 8888
+
+
+def own_port(uid=None):
+    """This person's port: 8888 for the first account, 8888 + (uid - 1000) for the others, as
+    crane-server-port (the systemd user generator) gives crane-server.socket."""
+    uid = os.getuid() if uid is None else uid
+    return 8888 + uid - 1000 if 1000 < uid < 56000 else 8888
+
+
+PORT = own_port()
+FAMILY_RULES = '/usr/share/luxos-parental/crane-family-rules.md'
+
+
+def child_account():
+    """Whether parental controls count this account as a child's."""
+    import pwd
+    try:
+        with open('/run/luxos-parental/children') as file:
+            return pwd.getpwuid(os.getuid()).pw_name in file.read().split()
+    except (OSError, KeyError):
+        return False
+USUAL_ADDRESS = 'http://localhost:8888'
+
+
+def point_apps_here():
+    """Crane's apps (the terminal app, the desktop app, the bar) ask the server at "server_url" in
+    ~/.config/crane/config.json, http://localhost:8888 if it's not there. On a port of its own, this
+    person's is written there; an address they chose themselves (another computer's) stays."""
+    if PORT == 8888:
+        return
+    path = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'crane', 'config.json')
+    try:
+        with open(path) as file:
+            config = json.load(file)
+        if not isinstance(config, dict):
+            return
+    except FileNotFoundError:
+        config = {}
+    except (OSError, ValueError):
+        return
+    if config.get('server_url', USUAL_ADDRESS).rstrip('/') not in (USUAL_ADDRESS, 'http://127.0.0.1:8888'):
+        return
+    config['server_url'] = 'http://localhost:%d' % PORT
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.new', 'w') as file:
+        json.dump(config, file, indent=2)
+    os.replace(path + '.new', path)
 
 
 def folder(name, usual, last):
@@ -27,6 +77,9 @@ def pictures(data):
 
 
 def main():
+    if sys.argv[1:] == ['--point-apps']:
+        point_apps_here()
+        return 0
     if os.environ.get('LISTEN_FDS') != '1':
         print('Start it with: systemctl --user start crane-server.socket', file=sys.stderr)
         return 1
@@ -35,6 +88,9 @@ def main():
     # LuxOS's main model if there is one (luxos-model), else what Ollama has.
     main_model = os.path.exists('/var/lib/luxos/models/.ready')
     model = 'http://127.0.0.1:1234/v1' if main_model else 'http://127.0.0.1:11434/v1'
+    # A child's account (LuxOS's parental controls): the family rules in every chat.
+    if child_account() and os.path.exists(FAMILY_RULES):
+        os.environ['CRANE_EXTRA_RULES'] = FAMILY_RULES
     for name, value in (('LLM_URL', model), ('CRANE_DATA_DIR', data), ('CRANE_WORKSPACE', os.path.join(data, 'workspace')),
                         ('CRANE_CACHE_DIR', folder('XDG_CACHE_HOME', '~/.cache', 'server')), ('LOCALCODE_LOG_DIR', folder('XDG_STATE_HOME', '~/.local/state', 'logs')),
                         ('CRANE_KEY_FILE', folder('XDG_STATE_HOME', '~/.local/state', 'key')), ('CRANE_HOSTS', 'localhost,127.0.0.1')):

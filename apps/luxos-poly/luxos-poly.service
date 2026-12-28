@@ -1,0 +1,15 @@
+[Unit]
+Description=Poly's panel, ready for its key
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/luxos-poly
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

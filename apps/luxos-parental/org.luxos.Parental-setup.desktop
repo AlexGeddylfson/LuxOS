@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Set up parental controls
+Comment=Opens Parental controls at login until a parent has set it up
+Exec=luxos-parental first-start
+Icon=preferences-system-parental-controls
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

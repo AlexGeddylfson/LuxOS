@@ -185,6 +185,7 @@ MAIN_POOL=\
 	ncurses-term \
 	openssh-server \
 	openssh-sftp-server \
+	luxos-parental \
 	system76-firmware-daemon \
 	system76-wallpapers \
 	xbacklight

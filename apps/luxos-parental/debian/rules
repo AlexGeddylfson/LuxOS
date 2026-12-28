@@ -1,0 +1,34 @@
+#!/usr/bin/make -f
+P = debian/luxos-parental
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/buildflags.mk
+MULTIARCH := $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -Wall -Wextra -Werror -shared $(LDFLAGS) -o pam_luxos_parental.so \
+		pam/pam_luxos_parental.c -lpam
+
+override_dh_auto_install:
+	install -Dm755 luxos-parental $(P)/usr/bin/luxos-parental
+	install -Dm755 luxos-parental-daemon $(P)/usr/lib/luxos/luxos-parental-daemon
+	install -Dm755 luxos-parental-app $(P)/usr/lib/luxos/luxos-parental-app
+	install -Dm644 -t $(P)/usr/lib/luxos/luxos_parental luxos_parental/*.py luxos_parental/page.*
+	install -Dm644 pam_luxos_parental.so $(P)/usr/lib/$(MULTIARCH)/security/pam_luxos_parental.so
+	install -Dm644 pam-config $(P)/usr/share/pam-configs/luxos-parental
+	install -Dm644 luxos-parental.service $(P)/usr/lib/systemd/system/luxos-parental.service
+	install -Dm644 org.luxos.Parental.desktop $(P)/usr/share/applications/org.luxos.Parental.desktop
+	install -Dm644 crane-family-rules.md $(P)/usr/share/luxos-parental/crane-family-rules.md
+	install -Dm644 org.luxos.Parental-setup.desktop $(P)/etc/xdg/autostart/org.luxos.Parental-setup.desktop
+
+override_dh_installsystemd:
+	dh_installsystemd --name=luxos-parental
+
+override_dh_auto_test:
+	cd $(CURDIR) && python3 -m unittest discover -s tests
+
+override_dh_auto_clean:
+	rm -f pam_luxos_parental.so
+	find . -name __pycache__ -prune -exec rm -rf {} +

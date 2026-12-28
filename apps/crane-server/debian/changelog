@@ -1,3 +1,19 @@
+crane-server (0.1.0+luxos8) noble; urgency=medium
+
+  * Crane with accounts (54633a9); the local server for each LuxOS account stays without sign-in.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 18:00:28 -0500
+
+crane-server (0.1.0+luxos7) noble; urgency=medium
+
+  * Each account has its own Crane server: the first keeps port 8888, the others
+    8888 + (uid - 1000), and their Crane apps are pointed there. A second account
+    (a child's) showed Crane as offline.
+  * Crane bdc393a: CRANE_EXTRA_RULES; a child's account (parental controls)
+    gets the family rules in every chat.
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 15:09:30 -0500
+
 crane-server (0.1.0+luxos6) noble; urgency=medium
 
   * Crane 6a7657f: a run ends with its last word; memories are saved beside

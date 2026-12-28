@@ -1,0 +1,1697 @@
+#!/usr/bin/python3 -I
+"""Poly on LuxOS: a window of its own for the home server's Poly, like the phone app. Ask by voice or
+typing; a call goes on by voice until it is hung up. Past chats are on the left; Settings has the sound
+(which microphone and speakers) and the voices. It talks to the home server's Poly and to nothing else:
+it reads no files and runs nothing on the computer. The screen is looked at only for a question about
+it, and the microphone is open only while it listens (or while Settings → Sound shows its level).
+
+luxos-poly.service keeps it ready out of sight; Super+P brings it up or puts it away:
+gapplication action org.luxos.Poly toggle
+"""
+
+import html
+import math
+import os
+import re
+import sys
+import threading
+import time
+
+sys.path[:0] = ['/usr/lib/luxos-poly', '/usr/lib/luxos-poly/libraries', '/usr/lib/luxos']
+if os.environ.get('LUXOS_POLY_LIB'):  # for the tests
+    sys.path[:0] = os.environ['LUXOS_POLY_LIB'].split(':')
+import gi  # noqa: E402
+
+gi.require_version('Gdk', '3.0')
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+from luxos_poly import audio, client, config, hearing, screen, speech, words  # noqa: E402
+
+try:
+    from luxos_looks.looks import DEFAULT, LOOKS
+except ImportError:  # without LuxOS's looks: its usual colours
+    DEFAULT, LOOKS = 'plain', {'plain': {'back': '#080c11', 'raised': '#0f151c', 'text': '#c9d3dc', 'line': '#26313c',
+                                         'accent': '#3fa9f5', 'font': 'Sans', 'mono': 'Monospace', 'corners': (0, 0, 8, 0, 0)}}
+
+SAME_CHAT = 600         # seconds: a question after longer starts a new chat (the phone's SAME_CHAT)
+QUIET_TURNS = 2         # a call hangs up after this many turns with nothing said
+COLUMN = 720            # the conversation's widest, so lines stay readable in a big window
+SAMPLE = "Hi, I'm {}. This is how I sound."
+
+CSS = '''
+window, .poly {{ background: {back}; color: {text}; font-family: "{font}"; }}
+headerbar {{ background: {back}; border-bottom: 1px solid {line}; box-shadow: none; min-height: 42px; padding: 0 6px; }}
+headerbar button, headerbar menubutton button {{ background: transparent; border: none; box-shadow: none; color: {text}; }}
+headerbar button:hover {{ background: {raised}; }}
+.title {{ font-weight: bold; font-size: 14px; letter-spacing: 1px; color: {text}; }}
+.title-agent {{ color: {accent}; }}
+.side {{ background: {raised}; border-right: 1px solid {line}; }}
+.side list, .side row {{ background: transparent; }}
+.side row {{ padding: 8px 12px; border-radius: {round}px; margin: 1px 6px; transition: background 150ms ease; }}
+.side row:hover {{ background: alpha({line}, .6); }}
+.side row:selected {{ background: alpha({accent}, .18); color: {text}; }}
+.side-head {{ font-size: 11px; font-weight: bold; letter-spacing: 1px; color: mix({text}, {back}, .45); margin: 12px 18px 4px; }}
+.preview {{ font-size: 13px; }}
+.when {{ font-size: 11px; color: mix({text}, {back}, .5); }}
+.bubble {{ padding: 10px 14px; font-size: 15px; }}
+.bubble.mine {{ background: alpha({accent}, .16); border: 1px solid alpha({accent}, .35); border-radius: 18px 18px 4px 18px; }}
+.bubble.theirs {{ background: {raised}; border: 1px solid {line}; border-radius: 18px 18px 18px 4px; }}
+.bubble.wrong {{ border-color: #ff8a7a; color: #ffb3a8; }}
+.note {{ font-size: 12px; color: mix({text}, {back}, .45); }}
+.seen {{ font-size: 12px; color: {accent}; }}
+.hello {{ font-size: 30px; font-weight: bold; }}
+.hello-agent {{ color: {accent}; }}
+.chip {{ background: {raised}; border: 1px solid {line}; border-radius: 18px; padding: 7px 14px; color: {text}; box-shadow: none; transition: all 150ms ease; }}
+.chip:hover {{ border-color: {accent}; background: alpha({accent}, .10); }}
+.composer {{ background: {raised}; border: 1px solid {line}; border-radius: 28px; padding: 5px 6px 5px 18px; transition: border-color 200ms ease; }}
+.composer.focused {{ border-color: alpha({accent}, .8); }}
+.composer entry {{ background: transparent; border: none; box-shadow: none; color: {text}; font-size: 16px; padding: 8px 0; caret-color: {accent}; }}
+button.round {{ border-radius: 999px; min-width: 40px; min-height: 40px; padding: 0; background: transparent; border: none; box-shadow: none; color: {text}; transition: all 200ms ease; }}
+button.round:hover {{ background: alpha({line}, .8); }}
+button.round.go {{ background: {accent}; color: {back}; }}
+button.round.on {{ background: {accent}; color: {back}; animation: pulse 1.6s ease-out infinite; }}
+button.round.red {{ background: #e5534b; color: white; }}
+.think {{ background: transparent; border: 1px solid {line}; border-radius: 16px; padding: 3px 12px; color: mix({text}, {back}, .35); box-shadow: none; font-size: 13px; transition: all 200ms ease; }}
+.think:hover {{ border-color: {accent}; }}
+.think:checked {{ background: alpha({accent}, .18); border-color: {accent}; color: {accent}; }}
+@keyframes pulse {{ 0% {{ box-shadow: 0 0 0 0 alpha({accent}, .55); }} 100% {{ box-shadow: 0 0 0 14px alpha({accent}, 0); }} }}
+.status {{ font-size: 13px; color: mix({text}, {back}, .25); }}
+.pill {{ background: {raised}; border: 1px solid {line}; border-radius: 18px; padding: 4px 6px 4px 12px; }}
+.pill button {{ background: transparent; border: none; box-shadow: none; color: {text}; padding: 2px 10px; border-radius: 14px; }}
+.pill button:hover {{ background: alpha({line}, .8); }}
+.page {{ padding: 28px 34px; }}
+.page-title {{ font-size: 22px; font-weight: bold; margin-bottom: 6px; }}
+.group {{ background: {raised}; border: 1px solid {line}; border-radius: {round}px; }}
+.group row {{ padding: 12px 16px; border-bottom: 1px solid alpha({line}, .6); background: transparent; }}
+.group row:last-child {{ border-bottom: none; }}
+.wrong {{ color: #ff8a7a; }}
+button.plain {{ background: {raised}; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; text-shadow: none; padding: 6px 14px; transition: all 150ms ease; }}
+button.plain:hover {{ border-color: {accent}; }}
+button.plain.go {{ background: {accent}; color: {back}; border-color: {accent}; }}
+entry.field {{ background: {raised}; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; padding: 10px 12px; caret-color: {accent}; }}
+entry.field:focus {{ border-color: {accent}; }}
+scrolledwindow.field {{ background: {raised}; border: 1px solid {line}; border-radius: {round}px; }}
+scrolledwindow.field textview, scrolledwindow.field textview text {{ background: {raised}; color: {text}; caret-color: {accent}; font-size: 14px; }}
+stacksidebar, stacksidebar list {{ background: {raised}; border-right: 1px solid {line}; }}
+stacksidebar row {{ padding: 10px 18px; background: transparent; }}
+stacksidebar row:selected {{ background: alpha({accent}, .18); color: {text}; }}
+levelbar trough {{ background: {back}; border: 1px solid {line}; border-radius: 6px; min-height: 8px; padding: 0; }}
+levelbar block.filled {{ background: {accent}; border-radius: 6px; }}
+scale trough {{ background: {back}; border: 1px solid {line}; }}
+scale highlight, scale trough highlight {{ background: {accent}; background-image: none; border: none; min-height: 4px; }}
+scale trough {{ min-height: 4px; }}
+scrolledwindow, viewport {{ background: transparent; border: none; }}
+label, list label, row label, stacksidebar label {{ color: {text}; }}
+.note, .note label, .when {{ color: mix({text}, {back}, .5); }}
+.side-head {{ color: mix({text}, {back}, .45); }}
+.seen {{ color: {accent}; }}
+.wrong, .bubble.wrong {{ color: #ffb3a8; }}
+combobox button {{ background: {back}; background-image: none; color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; text-shadow: none; padding: 6px 10px; }}
+combobox button:hover {{ border-color: {accent}; }}
+combobox arrow {{ color: {text}; -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }}
+menu, .menu, .context-menu {{ background: {raised}; color: {text}; border: 1px solid {line}; }}
+menu menuitem {{ padding: 6px 12px; }} menu menuitem:hover {{ background: alpha({accent}, .2); }}
+popover, popover.background {{ background: {raised}; color: {text}; border: 1px solid {line}; }}
+switch {{ background: {back}; background-image: none; border: 1px solid {line}; border-radius: 999px; min-width: 44px; transition: all 200ms ease; }}
+switch:checked {{ background: {accent}; border-color: {accent}; }}
+switch slider {{ background: {text}; background-image: none; border: none; border-radius: 999px; box-shadow: none; min-width: 20px; min-height: 20px; margin: 2px; }}
+scale slider {{ background: {text}; background-image: none; border: none; box-shadow: none; min-width: 16px; min-height: 16px; }}
+scale value {{ color: mix({text}, {back}, .35); }}
+radiobutton radio, radio {{ background: {back}; background-image: none; border: 1px solid {line}; color: {back}; }}
+radiobutton radio:checked, radio:checked {{ background: {accent}; border-color: {accent}; color: {back}; }}
+'''
+
+
+def look():
+    try:
+        with open((os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/luxos/look') as file:
+            return LOOKS[file.read().strip()]
+    except (OSError, KeyError):
+        return LOOKS[DEFAULT]
+
+
+def markup(text):
+    """The Markdown that models write, as far as a label can show it."""
+    out = []
+    for number, part in enumerate(re.split(r'^```.*$\n?', text, flags=re.M)):
+        part = html.escape(part, quote=False)
+        if number % 2:
+            out.append('<tt>{}</tt>'.format(part.rstrip('\n') + '\n'))
+            continue
+        pieces = re.split(r'`([^`\n]+)`', part)
+        for i in range(0, len(pieces), 2):
+            pieces[i] = re.sub(r'^#{1,6} +(.+)$', r'<b>\1</b>', pieces[i], flags=re.M)
+            pieces[i] = re.sub(r'\*\*([^*<>\n]+)\*\*', r'<b>\1</b>', pieces[i])
+            pieces[i] = re.sub(r'(?<![*\w])\*([^*<>\n]+)\*(?![*\w])', r'<i>\1</i>', pieces[i])
+            pieces[i] = re.sub(r'^( *)[*-] +', '\\1• ', pieces[i], flags=re.M)
+        for i in range(1, len(pieces), 2):
+            pieces[i] = '<tt>{}</tt>'.format(pieces[i])
+        out.append(''.join(pieces))
+    return ''.join(out).strip('\n')
+
+
+def styled(widget, *classes):
+    for name in classes:
+        widget.get_style_context().add_class(name)
+    return widget
+
+
+def label(text='', *classes, wrap=True, width=60, center=False):
+    # Without a widest, a wrapped label is as wide as its longest line and takes the window with it.
+    made = Gtk.Label(label=text, xalign=0.5 if center else 0, wrap=wrap, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                     can_focus=False, max_width_chars=width if wrap else -1, justify=Gtk.Justification.CENTER if center else Gtk.Justification.LEFT)
+    return styled(made, *classes)
+
+
+def icon_button(icon, act, *classes, tip=None):
+    made = Gtk.Button(tooltip_text=tip, relief=Gtk.ReliefStyle.NONE, valign=Gtk.Align.CENTER)
+    made.add(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+    made.connect('clicked', lambda *_: act())
+    return styled(made, *classes)
+
+
+def button(text, act, *classes, tip=None):
+    made = Gtk.Button(label=text, tooltip_text=tip, valign=Gtk.Align.CENTER)
+    made.connect('clicked', lambda *_: act())
+    return styled(made, *classes)
+
+
+def later(act, *args):
+    """On GTK's thread."""
+    GLib.idle_add(lambda: act(*args) and False)
+
+
+def when(stamp):
+    """'14:05', 'Yesterday', 'Mon', '3 Dec' from a server time (ISO or seconds)."""
+    try:
+        seconds = float(stamp) if not isinstance(stamp, str) or stamp.replace('.', '', 1).isdigit() else \
+            time.mktime(time.strptime(stamp[:19], '%Y-%m-%dT%H:%M:%S' if 'T' in stamp else '%Y-%m-%d %H:%M:%S'))
+    except (TypeError, ValueError, OverflowError):
+        return ''
+    then, now = time.localtime(seconds), time.localtime()
+    days = (time.mktime(now[:3] + (0, 0, 0) + now[6:]) - time.mktime(then[:3] + (0, 0, 0) + then[6:])) / 86400
+    if days < 1:
+        return time.strftime('%H:%M', then)
+    if days < 2:
+        return 'Yesterday'
+    if days < 7:
+        return time.strftime('%a', then)
+    return time.strftime('%-d %b', then)
+
+
+def wav_bytes(samples, rate):
+    """16-bit mono WAV of float samples."""
+    import io
+    import wave
+
+    import numpy
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(rate)
+        sound.writeframes((numpy.clip(samples, -1, 1) * 32767).astype('<i2').tobytes())
+    return out.getvalue()
+
+
+class Orb(Gtk.DrawingArea):
+    """The little round thing by what Poly is doing: it breathes with the microphone while listening,
+    turns while thinking, and ripples while speaking."""
+
+    def __init__(self):
+        super().__init__()
+        self.set_size_request(26, 26)
+        self.mode, self.level, self.colour, self.ticking = '', 0.0, (0.25, 0.66, 0.96), 0
+        self.connect('draw', self.draw)
+
+    def set(self, mode):
+        self.mode = mode
+        if mode and not self.ticking:
+            self.ticking = self.add_tick_callback(lambda *_: self.queue_draw() or True)
+        elif not mode and self.ticking:
+            self.remove_tick_callback(self.ticking)
+            self.ticking = 0
+        self.queue_draw()
+
+    def draw(self, _, cr):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        x, y, t = width / 2, height / 2, time.monotonic()
+        r, g, b = self.colour
+        if self.mode == 'listening':
+            size = 5 + 7 * min(1.0, self.level * 1.4)
+            cr.set_source_rgba(r, g, b, 0.25)
+            cr.arc(x, y, size + 3, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgba(r, g, b, 1)
+            cr.arc(x, y, size, 0, 2 * math.pi)
+            cr.fill()
+        elif self.mode == 'thinking':
+            for i in range(3):
+                angle = t * 4 + i * 2 * math.pi / 3
+                cr.set_source_rgba(r, g, b, 0.45 + 0.55 * (i == 0))
+                cr.arc(x + 7 * math.cos(angle), y + 7 * math.sin(angle), 2.6, 0, 2 * math.pi)
+                cr.fill()
+        elif self.mode == 'speaking':
+            for i in range(3):
+                phase = (t * 1.2 + i / 3) % 1
+                cr.set_source_rgba(r, g, b, 1 - phase)
+                cr.set_line_width(1.6)
+                cr.arc(x, y, 3 + 9 * phase, 0, 2 * math.pi)
+                cr.stroke()
+            cr.set_source_rgba(r, g, b, 1)
+            cr.arc(x, y, 3.5, 0, 2 * math.pi)
+            cr.fill()
+        return False
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id='org.luxos.Poly', flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.config = config.load()
+        self.voice = self.ears = None
+        self.agents, self.agent_name, self.agent_voice = [], 'Poly', ''
+        self.session, self.used = '', 0.0
+        self.turn = 0                 # each question, and each call turn: what belongs to an older one is dropped
+        self.asked = None             # the question on its way
+        self.listening = None         # threading.Event that stops the microphone
+        self.calling = False
+        self.quiet_turns = 0
+        self.hang_up_after = False
+        self.reply, self.reply_label = '', None
+        self.metering = None          # Settings → Sound's microphone level, while it shows
+        self.chat_rows = {}
+        self.own_enabled = False
+        speech.REMOTE = lambda voice_id, text, speed: self.poly().say_own(voice_id, text, speed)
+        self.apply_sound()
+        for name, act in (('toggle', self.toggle), ('show', self.show), ('call', self.call_from_key)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect('activate', lambda *_, act=act: act())
+            self.add_action(action)
+
+    # ── the window ──
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()
+        self.style = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        window = self.window = Gtk.ApplicationWindow(application=self, title='Poly', icon_name='luxos-poly')
+        styled(window, 'poly')
+        window.set_default_size(self.config['width'], self.config['height'])
+        window.set_size_request(520, 460)
+        window.connect('key-press-event', self.key)
+        window.connect('delete-event', lambda *_: self.hide() or True)
+        window.set_titlebar(self.make_header())
+
+        body = Gtk.Box()
+        self.side = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT, transition_duration=220)
+        self.side.add(self.make_chats())
+        body.pack_start(self.side, False, False, 0)
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
+        self.pages.add_named(self.make_talk(), 'talk')
+        self.pages.add_named(self.make_sign_in(), 'sign-in')
+        self.pages.add_named(self.make_settings(), 'settings')
+        self.pages.connect('notify::visible-child-name', lambda *_: self.page_changed())
+        body.pack_start(self.pages, True, True, 0)
+        window.add(body)
+        window.show_all()
+        window.hide()
+        self.restyle()
+        self.status_bar.set_reveal_child(False)
+        self.hang_up.hide()
+        self.send_button.hide()
+        self.go_back.hide()
+        self.open_key.hide()
+        self.show_page('talk' if self.config['server'] else 'sign-in')
+        if self.config['server']:
+            threading.Thread(target=self.load_agents, daemon=True).start()
+
+    def do_activate(self):
+        pass  # the service starts it: it stays out of sight until asked for
+
+    def restyle(self):
+        now = look()
+        self.style.load_from_data(CSS.format(round=min(14, max(6, now['corners'][2])), **{k: now[k] for k in
+                                  ('back', 'text', 'line', 'accent', 'raised', 'font', 'mono')}).encode())
+        colour = Gdk.RGBA()
+        if colour.parse(now['accent']):
+            self.orb.colour = (colour.red, colour.green, colour.blue)
+
+    def make_header(self):
+        header = Gtk.HeaderBar(show_close_button=True)
+        self.side_button = icon_button('sidebar-show-symbolic', self.toggle_chats, tip='Chats')
+        header.pack_start(self.side_button)
+        self.go_back = icon_button('go-previous-symbolic', lambda: self.show_page('talk'), tip='Back')
+        header.pack_start(self.go_back)
+        title = Gtk.Box(spacing=6)
+        self.title_agent = label('POLY', 'title', 'title-agent', wrap=False)
+        title.pack_start(self.title_agent, False, False, 0)
+        title.pack_start(Gtk.Image.new_from_icon_name('pan-down-symbolic', Gtk.IconSize.MENU), False, False, 0)
+        self.agent_button = Gtk.MenuButton(relief=Gtk.ReliefStyle.NONE, tooltip_text='Who to talk to')
+        self.agent_button.add(title)
+        self.agent_menu = Gtk.Popover()
+        self.agent_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=6, spacing=2)
+        self.agent_menu.add(self.agent_list)
+        self.agent_button.set_popover(self.agent_menu)
+        header.set_custom_title(self.agent_button)
+        self.settings_button = icon_button('emblem-system-symbolic', lambda: self.show_page('settings'), tip='Settings (Ctrl+,)')
+        self.new_button = icon_button('document-new-symbolic', self.new_chat, tip='New chat (Ctrl+N)')
+        header.pack_end(self.settings_button)
+        header.pack_end(self.new_button)
+        self.header_title = label('SETTINGS', 'title', wrap=False)
+        self.header = header
+        return header
+
+    def make_chats(self):
+        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), 'side')
+        box.set_size_request(270, -1)
+        box.pack_start(label('CHATS', 'side-head', wrap=False), False, False, 0)
+        self.chat_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=True)
+        self.chat_list.connect('row-activated', lambda _, row: self.open_chat(row.chat))
+        self.chat_list.connect('button-press-event', self.chat_menu)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(self.chat_list)
+        box.pack_start(scroll, True, True, 0)
+        self.side.set_reveal_child(self.config['chats_shown'])
+        return box
+
+    def make_talk(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.talk = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250)
+
+        hello = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        self.hello = label('', 'hello', center=True, width=30)
+        hello.pack_start(self.hello, False, False, 0)
+        hello.pack_start(label('Ask by typing, press the microphone to say it, or call and just talk.', 'note', center=True, width=50), False, False, 0)
+        chips = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        for text, act in (("What's on my screen?", lambda: self.ask("What's on my screen?", spoken=False)),
+                          ("What's on today?", lambda: self.ask("What's on my calendar today?", spoken=False)),
+                          ('Call', self.call)):
+            chips.pack_start(button(text, act, 'chip'), False, False, 0)
+        hello.pack_start(chips, False, False, 6)
+        self.talk.add_named(hello, 'hello')
+
+        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=20, margin_bottom=12,
+                              halign=Gtk.Align.CENTER)
+        self.column.set_size_request(min(COLUMN, 480), -1)
+        self.scroll.add(self.column)
+        self.follow = True
+        adjustment = self.scroll.get_vadjustment()
+        adjustment.connect('changed', lambda at: self.follow and at.set_value(at.get_upper()))
+        adjustment.connect('value-changed', lambda at: setattr(self, 'follow', at.get_value() + at.get_page_size() >= at.get_upper() - 40))
+        self.scroll.connect('size-allocate', lambda _, room: self.column.set_size_request(max(300, min(COLUMN, room.width - 48)), -1))
+        self.talk.add_named(self.scroll, 'chat')
+        page.pack_start(self.talk, True, True, 0)
+
+        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=14, margin_top=4, halign=Gtk.Align.CENTER)
+        self.bottom = bottom
+        self.status_bar = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=200)
+        pill = styled(Gtk.Box(spacing=8, halign=Gtk.Align.CENTER), 'pill')
+        self.orb = Orb()
+        self.status = label('', 'status', wrap=False)
+        self.stop_button = button('Stop', self.stop_all)
+        self.hang_up = button('Hang up', self.end_call)
+        for one in (self.orb, self.status):
+            pill.pack_start(one, False, False, 0)
+        pill.pack_start(self.stop_button, False, False, 0)
+        pill.pack_start(self.hang_up, False, False, 0)
+        self.status_bar.add(pill)
+        bottom.pack_start(self.status_bar, False, False, 0)
+
+        self.composer = styled(Gtk.Box(spacing=4), 'composer')
+        self.entry = Gtk.Entry(placeholder_text='Ask Poly')
+        self.entry.connect('activate', lambda *_: self.typed())
+        self.entry.connect('changed', lambda *_: self.send_button.set_visible(bool(self.entry.get_text().strip())))
+        self.entry.connect('focus-in-event', lambda *_: styled(self.composer, 'focused') and False)
+        self.entry.connect('focus-out-event', lambda *_: self.composer.get_style_context().remove_class('focused') or False)
+        self.call_button = icon_button('call-start-symbolic', self.call_or_hang_up, 'round', tip='Call: talk back and forth until you hang up')
+        self.mic = icon_button('audio-input-microphone-symbolic', self.mic_pressed, 'round', tip='Say it (the microphone is on only while it listens)')
+        self.send_button = icon_button('go-up-symbolic', self.typed, 'round', 'go', tip='Ask')
+        self.think = styled(Gtk.ToggleButton(label='Think', active=self.config['think'], valign=Gtk.Align.CENTER,
+                                             tooltip_text='Think first (Ctrl+T): a little slower, better at using tools and hard questions'), 'think')
+        self.think.connect('toggled', lambda b: self.save_setting(think=b.get_active()))
+        self.composer.pack_start(self.entry, True, True, 0)
+        self.composer.pack_start(self.think, False, False, 4)
+        for one in (self.call_button, self.mic, self.send_button):
+            self.composer.pack_start(one, False, False, 0)
+        bottom.pack_start(self.composer, False, False, 0)
+        page.connect('size-allocate', lambda _, room: self.composer.set_size_request(max(300, min(COLUMN, room.width - 48)), -1))
+        page.pack_start(bottom, False, False, 0)
+        return page
+
+    def make_sign_in(self):
+        outer = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=30)
+        box.set_size_request(380, -1)
+        box.pack_start(label('Sign in to Poly', 'page-title'), False, False, 0)
+        box.pack_start(label("Your home server's Poly, as yourself. Your password is used once, for a key that stays "
+                             "in this account. The key is all that's kept.", 'note', width=48), False, False, 6)
+        self.where = styled(Gtk.Entry(placeholder_text='Server, like homeserver:8899', text=self.config['server']), 'field')
+        self.who = styled(Gtk.Entry(placeholder_text='Your name on the server'), 'field')
+        self.password = styled(Gtk.Entry(placeholder_text='Password', visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD), 'field')
+        self.password.connect('activate', lambda *_: self.sign_in())
+        self.open_key = styled(Gtk.Entry(placeholder_text="This Poly's key, if it has one", visibility=False), 'field')
+        self.sign_in_note = label('', 'wrong', width=48)
+        for one in (self.where, self.who, self.password, self.open_key, self.sign_in_note):
+            box.pack_start(one, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.sign_in_button = button('Sign in', self.sign_in, 'plain', 'go')
+        row.pack_end(self.sign_in_button, False, False, 0)
+        box.pack_start(row, False, False, 4)
+        outer.pack_start(box, False, False, 0)
+        return outer
+
+    # ── settings ──
+
+    def group(self, rows):
+        """A rounded list of (title, note, widget) rows."""
+        listed = styled(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), 'group')
+        for title, note, widget in rows:
+            row = Gtk.Box(spacing=16)
+            words_ = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+            words_.pack_start(label(title, width=40), False, False, 0)
+            if note:
+                words_.pack_start(label(note, 'note', width=48), False, False, 0)
+            row.pack_start(words_, True, True, 0)
+            if widget is not None:
+                widget.set_valign(Gtk.Align.CENTER)
+                row.pack_end(widget, False, False, 0)
+            listed.add(row)
+        return listed
+
+    def settings_page(self, title, *parts):
+        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), 'page')
+        box.set_size_request(460, -1)
+        box.pack_start(label(title, 'page-title'), False, False, 0)
+        for part in parts:
+            box.pack_start(part, False, False, 0)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(box)
+        return scroll
+
+    def make_settings(self):
+        self.settings = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150)
+        self.settings.connect('notify::visible-child-name', lambda *_: self.page_changed())
+
+        # Sound
+        self.mic_choice = Gtk.ComboBoxText()
+        self.mic_choice.connect('changed', lambda *_: self.sound_changed())
+        self.mic_level = Gtk.LevelBar(min_value=0, max_value=1)
+        self.mic_level.set_size_request(220, -1)
+        self.speaker_choice = Gtk.ComboBoxText()
+        self.speaker_choice.connect('changed', lambda *_: self.sound_changed())
+        self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.2, 1.5, 0.05)
+        self.volume.set_value(self.config['volume'])
+        self.volume.set_draw_value(False)
+        self.volume.set_size_request(220, -1)
+        self.volume.connect('value-changed', lambda *_: self.sound_changed())
+        self.pause = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.5, 2.5, 0.1)
+        self.pause.set_value(self.config['pause'])
+        self.pause.set_size_request(220, -1)
+        self.pause.connect('format-value', lambda _, v: '{:.1f} s'.format(v))
+        self.pause.connect('value-changed', lambda *_: self.save_setting(pause=round(self.pause.get_value(), 1)))
+        self.interrupt = Gtk.Switch(active=self.config['interrupt'])
+        self.interrupt.connect('notify::active', lambda *_: self.save_setting(interrupt=self.interrupt.get_active()))
+        self.speak_typed = Gtk.Switch(active=self.config['speak_typed'])
+        self.speak_typed.connect('notify::active', lambda *_: self.save_setting(speak_typed=self.speak_typed.get_active()))
+        sound = self.settings_page(
+            'Sound',
+            label('MICROPHONE', 'side-head'),
+            self.group([('Microphone', None, self.mic_choice),
+                        ('Level', 'Say something: the bar moves when it hears you.', self.mic_level),
+                        ('Quiet that ends what you say', 'Longer gives you time to think mid-sentence.', self.pause)]),
+            label('SPEAKERS', 'side-head'),
+            self.group([('Speakers', None, self.speaker_choice),
+                        ('Loudness of Poly', None, self.volume),
+                        ('Try it', None, button('Play a sample', self.sample, 'plain'))]),
+            label('TALKING', 'side-head'),
+            self.group([('Talking over Poly stops it', "Best with a headset: speakers would be heard as talking.", self.interrupt),
+                        ('Say answers to typed questions too', None, self.speak_typed)]))
+        self.settings.add_titled(sound, 'sound', 'Sound')
+
+        # Voices
+        self.voice_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.speed = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.7, 1.4, 0.05)
+        self.speed.set_value(self.config['speed'])
+        self.speed.set_size_request(220, -1)
+        self.speed.add_mark(1.0, Gtk.PositionType.BOTTOM, None)
+        self.speed.set_draw_value(False)
+        self.speed.connect('value-changed', lambda *_: self.save_setting(speed=round(self.speed.get_value(), 2)))
+        self.voices_note = label('', 'note', width=60)
+        self.own_note = 'Read a few sentences aloud, or use a recording: 10 to 20 seconds of one person talking.'
+        self.make_clone_panel()
+        voices = self.settings_page('Voices', self.voices_note, self.group([('How fast Poly talks', None, self.speed)]),
+                                    self.voice_rows)
+        self.settings.add_titled(voices, 'voices', 'Voices')
+
+        # Agents
+        self.agent_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.make_agent_editor()
+        agents = self.settings_page(
+            'Agents',
+            label("Everybody on your Poly server: talk to any of them here. Who the phone listens for is set on Poly's page, "
+                  "under Settings → Phone; only those have the phone's tools, like texts and calls.", 'note', width=60),
+            self.agent_rows)
+        self.settings.add_titled(agents, 'agents', 'Agents')
+
+        # Account
+        self.signed = label('', 'note', wrap=False)
+        account = self.settings_page('Account', self.group([
+            ('Signed in', None, self.signed),
+            ('Sign out', "Ends this computer's key. Your chats stay on the server.", button('Sign out', self.sign_out, 'plain'))]))
+        self.settings.add_titled(account, 'account', 'Account')
+
+        whole = Gtk.Box()
+        side = Gtk.StackSidebar(stack=self.settings)
+        side.set_size_request(180, -1)
+        whole.pack_start(side, False, False, 0)
+        whole.pack_start(self.settings, True, True, 0)
+        return whole
+
+    def fill_settings(self):
+        self.signed.set_text('{} on {}'.format(self.config['person'] or 'You', self.config['server']) if self.config['server'] else 'Not signed in.')
+        self.filling = True
+        for choice, found, usual, chosen in ((self.mic_choice, audio.microphones(), audio.usual_microphone(), self.config['microphone']),
+                                             (self.speaker_choice, audio.speakers(), audio.usual_speakers(), self.config['speakers'])):
+            choice.remove_all()
+            shown = dict(found)
+            choice.append('', 'Usual ({})'.format(shown.get(usual, 'the system\'s choice')))
+            for name, text in found:
+                choice.append(name, text)
+            if chosen and chosen not in shown:
+                choice.append(chosen, chosen + ' (not plugged in)')
+            choice.set_active_id(chosen)
+        self.filling = False
+        self.fill_voices()
+        self.fill_agents()
+        threading.Thread(target=self.load_agents, daemon=True).start()
+
+    def fill_voices(self):
+        if self.clone_panel.get_parent():                 # kept: it may be half filled in
+            self.clone_panel.get_parent().remove(self.clone_panel)
+        for old in self.voice_rows.get_children():
+            old.destroy()
+        here = speech.here()
+        self.voices_note.set_text('' if here else 'The voices aren\'t on this computer yet: get "Poly" in Extras (580 MB). '
+                                  'Typing works without them.')
+        own = speech.voice_name(self.agent_voice) if speech.known(self.agent_voice) else speech.voice_name(speech.USUAL)
+        chosen = self.config['voice'] if speech.known(self.config['voice']) else ''
+        first = None
+
+        def row(voice, title, note=None):
+            nonlocal first
+            pick = Gtk.RadioButton.new_from_widget(first)
+            first = first or pick
+            pick.set_active(voice == chosen)
+            pick.connect('toggled', lambda b: b.get_active() and self.save_setting(voice=voice))
+            play = icon_button('media-playback-start-symbolic', lambda: self.sample(voice or self.agent_voice), 'round',
+                               tip='Hear it')
+            play.set_sensitive(here)
+            end = Gtk.Box(spacing=6)
+            end.pack_start(play, False, False, 0)
+            end.pack_start(pick, False, False, 0)
+            return title, note, end
+
+        self.clone_button = button('Clone a voice…', self.open_clone, 'plain')     # the last list's went with it
+        self.clone_button.set_sensitive(self.own_enabled)
+        mine = [row(v, speech.OWN[v], 'Made from your recording, on the server') for v in speech.OWN]
+        for (_, _, end), voice in zip(mine, speech.OWN):
+            end.get_children()[0].set_sensitive(True)       # these don't need the voices on this computer
+            end.pack_start(icon_button('user-trash-symbolic', lambda v=voice: self.remove_voice(v), 'round', tip='Delete this voice'), False, False, 0)
+        groups = [('', [row('', "{}'s own voice".format(self.agent_name), own)]),
+                  ('YOUR VOICES', mine + [('Clone a voice', self.own_note, self.clone_button)]),
+                  ('CHARACTERS', [row(v, speech.voice_name(v)) for v in speech.BUILT_IN]),
+                  ('KOKORO', [row('kokoro:' + v, speech.voice_name('kokoro:' + v)) for v in speech.KOKORO])]
+        for heading, rows in groups:
+            if heading:
+                self.voice_rows.pack_start(label(heading, 'side-head'), False, False, 0)
+            self.voice_rows.pack_start(self.group(rows), False, False, 0)
+            if heading == 'YOUR VOICES':
+                if self.clone_panel.get_parent():
+                    self.clone_panel.get_parent().remove(self.clone_panel)
+                self.voice_rows.pack_start(self.clone_panel, False, False, 0)
+        self.voice_rows.show_all()
+        self.clone_file_row.set_visible(bool(self.clone_file))
+
+    # ── agents ──
+
+    def voice_choices(self):
+        """(id, name) of every voice an agent can have, the usual first."""
+        return ([('', 'The usual voice')] + [(v, n + ' (your voice)') for v, n in speech.OWN.items()]
+                + [(v, speech.voice_name(v)) for v in speech.BUILT_IN]
+                + [('kokoro:' + v, speech.voice_name('kokoro:' + v)) for v in speech.KOKORO])
+
+    def fill_agents(self):
+        if self.agent_editor.get_parent():
+            self.agent_editor.get_parent().remove(self.agent_editor)
+        for old in self.agent_rows.get_children():
+            old.destroy()
+        rows, first = [], None
+        for agent in self.agents:
+            pick = Gtk.RadioButton.new_from_widget(first)
+            first = first or pick
+            pick.set_tooltip_text('Talk to {}'.format(agent.get('name') or 'this one'))
+            pick.set_active(agent['id'] == (self.config['agent'] or self.agents[0]['id']))
+            pick.connect('toggled', lambda b, a=agent['id']: b.get_active() and self.choose_agent(a))
+            end = Gtk.Box(spacing=6)
+            end.pack_start(icon_button('document-edit-symbolic', lambda a=agent: self.edit_agent(a), 'round', tip='Change it'), False, False, 0)
+            end.pack_start(pick, False, False, 0)
+            voice = agent.get('voice') or ''
+            notes = ['on the phone' if agent.get('on_phone') else '', 'built in' if agent.get('built_in') else '',
+                     speech.voice_name(voice) if voice and speech.known(voice) else '']
+            rows.append((str(agent.get('name') or agent['id']), ' · '.join(n for n in notes if n) or None, end))
+        if rows:
+            self.agent_rows.pack_start(self.group(rows), False, False, 0)
+        else:
+            self.agent_rows.pack_start(label("No agents yet, or Poly can't be reached.", 'note'), False, False, 0)
+        self.agent_rows.pack_start(self.group([('Add an agent', 'Somebody new, with their own instructions and voice.',
+                                                button('Add an agent…', lambda: self.edit_agent(None), 'plain'))]), False, False, 0)
+        self.agent_rows.pack_start(self.agent_editor, False, False, 0)
+        self.agent_rows.show_all()
+
+    def make_agent_editor(self):
+        self.editing = None
+        self.agent_editor = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=220)
+        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16), 'group')
+        self.agent_editor_title = label('', 'side-head', wrap=False)
+        box.pack_start(self.agent_editor_title, False, False, 0)
+        self.agent_name_entry = styled(Gtk.Entry(placeholder_text='Name, like Marvin'), 'field')
+        box.pack_start(self.agent_name_entry, False, False, 0)
+        box.pack_start(label('Who they are and how they talk (empty: the usual instructions):', 'note', width=70), False, False, 0)
+        self.agent_prompt = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=10, right_margin=10, top_margin=8, bottom_margin=8)
+        self.agent_prompt.get_accessible().set_name('Instructions')
+        held = styled(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER), 'field')
+        held.set_size_request(-1, 150)
+        held.add(self.agent_prompt)
+        box.pack_start(held, False, False, 0)
+        voice_row = Gtk.Box(spacing=10)
+        voice_row.pack_start(label('Voice', wrap=False), False, False, 0)
+        self.agent_voice_choice = Gtk.ComboBoxText()
+        self.agent_voice_choice.get_accessible().set_name('Voice')
+        voice_row.pack_start(self.agent_voice_choice, True, True, 0)
+        voice_row.pack_start(button('Hear it', self.hear_agent_voice, 'plain'), False, False, 0)
+        box.pack_start(voice_row, False, False, 0)
+        end = Gtk.Box(spacing=8)
+        self.agent_state = label('', 'note', width=40)
+        self.agent_delete = button('Delete', self.delete_agent, 'plain')
+        end.pack_start(self.agent_delete, False, False, 0)
+        end.pack_start(self.agent_state, True, True, 0)
+        self.agent_save = button('Save', self.save_agent, 'plain', 'go')
+        end.pack_end(self.agent_save, False, False, 0)
+        end.pack_end(button('Cancel', lambda: self.agent_editor.set_reveal_child(False), 'plain'), False, False, 0)
+        box.pack_start(end, False, False, 0)
+        self.agent_editor.add(box)
+
+    def edit_agent(self, agent):
+        """Opens the editor under the list: for [agent], or for a new one."""
+        self.editing = agent
+        self.agent_editor_title.set_text('CHANGE {}'.format(str(agent.get('name') or '').upper()) if agent else 'A NEW AGENT')
+        self.agent_name_entry.set_text(str(agent.get('name') or '') if agent else '')
+        self.agent_prompt.get_buffer().set_text(str(agent.get('prompt_text') or '') if agent else '')
+        self.agent_voice_choice.remove_all()
+        voice = str(agent.get('voice') or '') if agent else ''
+        choices = self.voice_choices()
+        if voice and voice not in dict(choices):
+            choices.insert(1, (voice, 'One of your voices' if voice.startswith('own:') else voice))
+        for key, name in choices:
+            self.agent_voice_choice.append(key, name)
+        self.agent_voice_choice.set_active_id(voice)
+        self.agent_delete.set_visible(bool(agent) and not agent.get('built_in'))
+        self.agent_state.set_text('')
+        self.agent_save.set_sensitive(True)
+        self.agent_editor.set_reveal_child(True)
+        self.agent_name_entry.grab_focus()
+        GLib.timeout_add(260, self.show_agent_editor)
+
+    def show_agent_editor(self):
+        scroll = self.agent_rows.get_ancestor(Gtk.ScrolledWindow)
+        if scroll:
+            at = self.agent_editor.translate_coordinates(self.agent_rows, 0, 0)
+            adjust = scroll.get_vadjustment()
+            if at:
+                adjust.set_value(min(at[1], adjust.get_upper() - adjust.get_page_size()))
+        return False
+
+    def hear_agent_voice(self):
+        voice = self.agent_voice_choice.get_active_id() or ''
+        name = self.agent_name_entry.get_text().strip() or 'Poly'
+        self.warm_up()
+        if self.voice:
+            self.voice.stop()
+            self.voice.say(SAMPLE.format(name), voice if speech.known(voice) else speech.USUAL, self.config['speed'])
+
+    def save_agent(self):
+        name = self.agent_name_entry.get_text().strip()
+        if not name:
+            return self.agent_state.set_text('Give them a name first.')
+        buffer = self.agent_prompt.get_buffer()
+        prompt = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+        voice = self.agent_voice_choice.get_active_id() or ''
+        agent = self.editing
+        self.agent_save.set_sensitive(False)
+        self.agent_state.set_text('Saving…')
+
+        def run():
+            try:
+                if agent:
+                    self.poly().save_agent(agent['id'], name, prompt, voice)
+                else:
+                    made = self.poly().add_agent(name, prompt, voice)
+                    if made.get('id'):
+                        later(self.save_setting, agent=made['id'])
+                later(self.agent_saved, None)
+            except client.SignIn as e:
+                later(self.signed_out, str(e))
+            except client.Trouble as e:
+                later(self.agent_saved, str(e))
+        threading.Thread(target=run, daemon=True).start()
+
+    def agent_saved(self, trouble):
+        self.agent_save.set_sensitive(True)
+        if trouble:
+            return self.agent_state.set_text("That wasn't saved: " + trouble)
+        self.agent_editor.set_reveal_child(False)
+        threading.Thread(target=self.load_agents, daemon=True).start()
+
+    def delete_agent(self):
+        agent = self.editing
+        if not agent:
+            return
+        sure = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                 buttons=Gtk.ButtonsType.NONE, text='Delete {}?'.format(agent.get('name') or 'this agent'))
+        sure.format_secondary_text('Their instructions go. Chats with them stay.')
+        sure.add_buttons('Keep', Gtk.ResponseType.CANCEL, 'Delete', Gtk.ResponseType.OK)
+        answer = sure.run()
+        sure.destroy()
+        if answer != Gtk.ResponseType.OK:
+            return
+
+        def run():
+            try:
+                self.poly().remove_agent(agent['id'])
+                if self.config['agent'] == agent['id']:
+                    later(self.save_setting, agent='')
+                later(self.agent_saved, None)
+            except client.SignIn as e:
+                later(self.signed_out, str(e))
+            except client.Trouble as e:
+                later(self.agent_saved, str(e))
+        threading.Thread(target=run, daemon=True).start()
+
+    # ── own voices ──
+
+    PASSAGE = ("Hello! This is how I sound when I'm just talking normally. I'm reading a few sentences so that Poly "
+               "can learn my voice. The weather looks fine today, so later I might go for a walk, make some dinner, "
+               "and give a friend a call.")
+    LONGEST = 20
+
+    def make_clone_panel(self):
+        self.clone_sound, self.clone_file, self.recording = None, None, None
+        self.clone_panel = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=220)
+        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16), 'group')
+        self.clone_name = styled(Gtk.Entry(placeholder_text='Name for the voice, like Dad or My voice'), 'field')
+        box.pack_start(self.clone_name, False, False, 0)
+        box.pack_start(label('Press Record and read this aloud, in your normal voice, somewhere quiet:', width=70), False, False, 0)
+        passage = label('“{}”'.format(self.PASSAGE), 'bubble', 'theirs', width=70)
+        box.pack_start(passage, False, False, 0)
+        row = Gtk.Box(spacing=10)
+        self.record_button = button('● Record', self.record_pressed, 'plain')
+        self.clone_level = Gtk.LevelBar(min_value=0, max_value=1, valign=Gtk.Align.CENTER)
+        self.clone_level.set_size_request(160, -1)
+        self.clone_time = label('', 'note', wrap=False)
+        self.listen_button = button('▶ Listen', self.listen_back, 'plain')
+        for one in (self.record_button, self.clone_level, self.clone_time):
+            row.pack_start(one, False, False, 0)
+        row.pack_end(self.listen_button, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        other = Gtk.Box(spacing=10)
+        other.pack_start(label('Or use a recording you have:', 'note', wrap=False), False, False, 0)
+        other.pack_start(button('Choose a file…', self.choose_recording, 'plain'), False, False, 0)
+        box.pack_start(other, False, False, 0)
+        self.clone_file_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.clone_file_name = label('', 'seen', wrap=False)
+        self.clone_said = styled(Gtk.Entry(placeholder_text='The words said in it (leave blank to have them written down)'), 'field')
+        self.clone_file_row.pack_start(self.clone_file_name, False, False, 0)
+        self.clone_file_row.pack_start(self.clone_said, False, False, 0)
+        box.pack_start(self.clone_file_row, False, False, 0)
+        end = Gtk.Box(spacing=8)
+        self.clone_state = label('', 'note', width=50)
+        self.make_button = button('Make the voice', self.make_voice, 'plain', 'go')
+        end.pack_start(self.clone_state, True, True, 0)
+        end.pack_end(self.make_button, False, False, 0)
+        end.pack_end(button('Cancel', self.close_clone, 'plain'), False, False, 0)
+        box.pack_start(end, False, False, 0)
+        self.clone_panel.add(box)
+
+    def open_clone(self):
+        if not self.own_enabled:
+            return self.clone_state.set_text("Own voices aren't set up on your Poly server yet.")
+        self.clone_sound = self.clone_file = None
+        self.clone_name.set_text('')
+        self.clone_said.set_text('')
+        self.clone_state.set_text('')
+        self.clone_time.set_text('')
+        self.clone_file_row.hide()
+        self.listen_button.set_sensitive(False)
+        self.clone_panel.set_reveal_child(True)
+        self.clone_name.grab_focus()
+
+    def close_clone(self):
+        if self.recording is not None:
+            self.recording.set()
+        self.clone_panel.set_reveal_child(False)
+
+    def record_pressed(self):
+        if self.recording is not None:
+            self.recording.set()
+            return
+        self.stop_meter()
+        stop = self.recording = threading.Event()
+        self.record_button.set_label('■ Stop')
+        self.clone_file = None
+        self.clone_file_row.hide()
+
+        def run():
+            import numpy
+            got, began = [], time.monotonic()
+            try:
+                mic = hearing.Mic()
+            except OSError as e:
+                return later(self.recorded, None, str(e))
+            try:
+                while not stop.is_set() and time.monotonic() - began < self.LONGEST:
+                    chunk = mic.read()
+                    if chunk is None:
+                        break
+                    got.append(chunk)
+                    level = min(1.0, float(numpy.sqrt(numpy.mean(chunk * chunk))) * 8)
+                    later(self.clone_level.set_value, level)
+                    later(self.clone_time.set_text, '{:.0f} of {} seconds'.format(time.monotonic() - began, self.LONGEST))
+            finally:
+                mic.close()
+            later(self.recorded, numpy.concatenate(got) if got else None, None)
+        threading.Thread(target=run, daemon=True).start()
+
+    def recorded(self, samples, trouble):
+        self.recording = None
+        self.record_button.set_label('● Record again')
+        self.clone_level.set_value(0)
+        if trouble or samples is None:
+            return self.clone_state.set_text(trouble or 'Nothing was recorded.')
+        self.clone_sound = samples
+        seconds = len(samples) / hearing.RATE
+        self.clone_time.set_text('{:.0f} seconds recorded'.format(seconds))
+        self.listen_button.set_sensitive(True)
+        self.clone_state.set_text('' if seconds >= 8 else 'That was short: 10 to 20 seconds gives a better voice.')
+
+    def listen_back(self):
+        if self.clone_sound is not None:
+            threading.Thread(target=lambda: speech.Player().play(self.clone_sound, hearing.RATE, lambda: False), daemon=True).start()
+
+    def choose_recording(self):
+        chooser = Gtk.FileChooserNative(title='A recording of one person talking', transient_for=self.window,
+                                        action=Gtk.FileChooserAction.OPEN)
+        sounds = Gtk.FileFilter()
+        sounds.set_name('Sound')
+        for kind in ('*.wav', '*.mp3', '*.m4a', '*.ogg', '*.opus', '*.flac', '*.webm', '*.aac'):
+            sounds.add_pattern(kind)
+            sounds.add_pattern(kind.upper())
+        chooser.add_filter(sounds)
+        if chooser.run() == Gtk.ResponseType.ACCEPT:
+            self.clone_file = chooser.get_filename()
+            self.clone_sound = None
+            self.clone_file_name.set_text('📎 ' + os.path.basename(self.clone_file))
+            self.clone_file_row.show_all()
+            self.listen_button.set_sensitive(False)
+            self.clone_time.set_text('')
+        chooser.destroy()
+
+    def make_voice(self):
+        name = self.clone_name.get_text().strip()
+        if not name:
+            return self.clone_state.set_text('Give the voice a name first.')
+        if self.clone_sound is None and not self.clone_file:
+            return self.clone_state.set_text('Record the passage, or choose a recording.')
+        if self.clone_file:
+            try:
+                if os.path.getsize(self.clone_file) > 30 * 1024 * 1024:
+                    return self.clone_state.set_text('That file is too big: 10 to 20 seconds is all it needs.')
+                with open(self.clone_file, 'rb') as file:
+                    sound, file_name, said = file.read(), os.path.basename(self.clone_file), self.clone_said.get_text().strip()
+            except OSError as e:
+                return self.clone_state.set_text("That file couldn't be read: {}".format(e.strerror))
+        else:
+            sound, file_name, said = wav_bytes(self.clone_sound, hearing.RATE), 'recording.wav', self.PASSAGE
+        self.make_button.set_sensitive(False)
+        self.clone_state.set_text('Making the voice… this takes a few seconds.')
+        poly = self.poly()
+
+        def run():
+            try:
+                made = poly.add_voice(name, sound, file_name, said)
+                later(self.voice_made, made, None)
+            except client.Trouble as e:
+                later(self.voice_made, None, str(e))
+        threading.Thread(target=run, daemon=True).start()
+
+    def voice_made(self, made, trouble):
+        self.make_button.set_sensitive(True)
+        if trouble:
+            return self.clone_state.set_text(trouble)
+        speech.OWN[made['voice']] = made['name']
+        self.clone_panel.set_reveal_child(False)
+        self.fill_voices()
+        self.sample(made['voice'])
+
+    def remove_voice(self, voice):
+        ask = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                buttons=Gtk.ButtonsType.OK_CANCEL, text='Delete the voice "{}"?'.format(speech.OWN.get(voice, '')))
+        ask.format_secondary_text('Its recording is deleted from the server too.')
+        answer = ask.run()
+        ask.destroy()
+        if answer != Gtk.ResponseType.OK:
+            return
+        poly = self.poly()
+        speech.OWN.pop(voice, None)
+        if self.config['voice'] == voice:
+            self.save_setting(voice='')
+        self.fill_voices()
+        threading.Thread(target=lambda: self._quietly(poly.remove_voice, voice[4:]), daemon=True).start()
+
+    def load_own_voices(self):
+        try:
+            got = self.poly().own_voices()
+        except client.Trouble:
+            return
+        later(self.got_own_voices, got)
+
+    def got_own_voices(self, got):
+        self.own_enabled = bool(got.get('enabled'))
+        speech.OWN.clear()
+        speech.OWN.update({v['voice']: str(v.get('name') or 'Your voice') for v in got.get('voices', []) if str(v.get('voice', '')).startswith('own:')})
+        if self.pages.get_visible_child_name() == 'settings' and self.settings.get_visible_child_name() == 'voices':
+            self.fill_voices()
+
+    def save_setting(self, **changes):
+        if getattr(self, 'filling', False):
+            return
+        self.config.update(changes)
+        config.save(self.config)
+
+    def apply_sound(self):
+        hearing.TARGET, speech.TARGET, speech.VOLUME = self.config['microphone'], self.config['speakers'], self.config['volume']
+
+    def sound_changed(self):
+        if getattr(self, 'filling', False):
+            return
+        self.save_setting(microphone=self.mic_choice.get_active_id() or '', speakers=self.speaker_choice.get_active_id() or '',
+                          volume=round(self.volume.get_value(), 2))
+        self.apply_sound()
+        if self.metering is not None:
+            self.stop_meter()
+            self.start_meter()
+
+    def sample(self, voice=None):
+        if not speech.here() and not (voice or '').startswith('own:'):
+            return self.show_page('settings', 'voices')
+        threading.Thread(target=self._sample, args=(voice,), daemon=True).start()
+
+    def _sample(self, voice):
+        self.warm_up()
+        if self.voice:
+            self.voice.stop()
+            self.voice.say(SAMPLE.format(self.agent_name), voice if speech.known(voice or '') else self.voice_for_now(),
+                           self.config['speed'])
+
+    def start_meter(self):
+        """The microphone's level, for Settings → Sound only while it shows."""
+        stop = self.metering = threading.Event()
+
+        def run():
+            import numpy
+            try:
+                mic = hearing.Mic()
+            except OSError:
+                return
+            try:
+                while not stop.is_set():
+                    chunk = mic.read()
+                    if chunk is None:
+                        break
+                    later(self.mic_level.set_value, min(1.0, float(numpy.sqrt(numpy.mean(chunk * chunk))) * 8))
+            finally:
+                mic.close()
+                later(self.mic_level.set_value, 0)
+        threading.Thread(target=run, daemon=True).start()
+
+    def stop_meter(self):
+        if self.metering is not None:
+            self.metering.set()
+            self.metering = None
+
+    def page_changed(self):
+        on_sound = self.window.get_visible() and self.pages.get_visible_child_name() == 'settings' \
+            and self.settings.get_visible_child_name() == 'sound'
+        if on_sound and self.metering is None:
+            self.start_meter()
+        elif not on_sound:
+            self.stop_meter()
+
+    def show_page(self, name, inner=None):
+        if name == 'settings':
+            self.fill_settings()
+            if inner:
+                self.settings.set_visible_child_name(inner)
+        self.pages.set_visible_child_name(name)
+        in_talk = name == 'talk'
+        self.go_back.set_visible(name == 'settings')
+        self.side_button.set_visible(in_talk)
+        self.header.set_custom_title(self.agent_button if in_talk else self.header_title)
+        self.header_title.set_text({'settings': 'SETTINGS', 'sign-in': 'POLY'}.get(name, ''))
+        self.header_title.show()
+        self.new_button.set_visible(in_talk)
+        self.settings_button.set_visible(name == 'talk')
+        self.side.set_reveal_child(in_talk and self.config['chats_shown'] and bool(self.config['server']))
+        if in_talk:
+            self.entry.grab_focus()
+        self.page_changed()
+
+    # ── showing and hiding ──
+
+    def toggle(self):
+        if self.window.get_visible() and self.window.is_active():
+            self.hide()
+        else:
+            self.show()
+
+    def show(self):
+        self.restyle()
+        if self.session and not self.calling and time.monotonic() - self.used > SAME_CHAT:
+            self.new_chat()
+        self.window.present_with_time(Gtk.get_current_event_time() or GLib.get_monotonic_time() // 1000)
+        if self.pages.get_visible_child_name() == 'talk':
+            self.entry.grab_focus()
+        if self.config['server']:
+            threading.Thread(target=self.load_chats, daemon=True).start()
+            if self.ears is None or self.voice is None:
+                threading.Thread(target=self.warm_up, daemon=True).start()
+        self.page_changed()
+
+    def hide(self):
+        width, height = self.window.get_size()
+        if (width, height) != (self.config['width'], self.config['height']):
+            self.save_setting(width=width, height=height)
+        self.stop_meter()
+        self.window.hide()
+
+    def key(self, _, event):
+        control = event.state & Gdk.ModifierType.CONTROL_MASK
+        if event.keyval == Gdk.KEY_Escape:
+            if self.voice and self.voice.talking() or self.asked is not None or self.listening is not None:
+                self.stop_all()
+            elif self.pages.get_visible_child_name() == 'settings':
+                self.show_page('talk')
+            else:
+                self.hide()
+            return True
+        if control and event.keyval in (Gdk.KEY_n, Gdk.KEY_N):
+            self.new_chat()
+            return True
+        if control and event.keyval in (Gdk.KEY_t, Gdk.KEY_T):
+            self.think.set_active(not self.think.get_active())
+            return True
+        if control and event.keyval == Gdk.KEY_comma:
+            self.show_page('settings')
+            return True
+        return False
+
+    def toggle_chats(self):
+        self.save_setting(chats_shown=not self.config['chats_shown'])
+        self.side.set_reveal_child(self.config['chats_shown'])
+
+    def says(self, state, mode=''):
+        """What Poly is doing, under the conversation: '' puts it away."""
+        self.status.set_text(state)
+        self.orb.set(mode if state else '')
+        self.stop_button.set_visible(bool(state) and not self.calling)
+        self.status_bar.set_reveal_child(bool(state) or self.calling)
+
+    # ── the conversation ──
+
+    def bubble(self, text, mine, wrong=False, note=None):
+        """A said thing, sliding in. Returns its label, for an answer that is still coming."""
+        self.talk.set_visible_child_name('chat')
+        holder = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=220)
+        line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.END if mine else Gtk.Align.START)
+        said = label('', 'bubble', 'mine' if mine else 'theirs', width=64)
+        said.set_selectable(True)
+        said.set_markup(html.escape(text, quote=False) if mine else markup(text))
+        if wrong:
+            styled(said, 'wrong')
+        line.pack_start(said, False, False, 0)
+        if note:
+            line.pack_start(label(note, 'seen', wrap=False), False, False, 0)
+        holder.add(line)
+        self.column.pack_start(holder, False, False, 0)
+        holder.show_all()
+        GLib.idle_add(lambda: holder.set_reveal_child(True) and False)
+        self.follow = True
+        return said
+
+    def clear(self):
+        for old in self.column.get_children():
+            old.destroy()
+        self.reply, self.reply_label = '', None
+        self.hello.set_markup('Hi, I\'m <span foreground="{}">{}</span>.'.format(look()['accent'], html.escape(self.agent_name)))
+        self.talk.set_visible_child_name('hello')
+
+    def new_chat(self):
+        if self.calling:
+            return
+        self.stop_all()
+        self.session = ''
+        self.clear()
+        self.chat_list.unselect_all()
+        if self.pages.get_visible_child_name() != 'talk' and self.config['server']:
+            self.show_page('talk')
+        self.entry.grab_focus()
+
+    def load_chats(self):
+        try:
+            chats = self.poly().chats()
+        except client.SignIn as e:
+            return later(self.signed_out, str(e))
+        except client.Trouble:
+            return
+        later(self.got_chats, chats[:200])
+
+    def got_chats(self, chats):
+        for old in self.chat_list.get_children():
+            old.destroy()
+        self.chat_rows = {}
+        for chat in chats:
+            row = Gtk.ListBoxRow()
+            row.chat = chat['id']
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            top = Gtk.Box(spacing=6)
+            top.pack_start(label(str(chat.get('persona_name') or ''), 'when', wrap=False), False, False, 0)
+            top.pack_end(label(when(chat.get('last_ts')), 'when', wrap=False), False, False, 0)
+            box.pack_start(top, False, False, 0)
+            preview = label(' '.join(str(chat.get('preview') or 'A chat').split())[:120], 'preview', wrap=False)
+            preview.set_ellipsize(Pango.EllipsizeMode.END)
+            preview.set_max_width_chars(28)
+            box.pack_start(preview, False, False, 0)
+            row.add(box)
+            self.chat_list.add(row)
+            self.chat_rows[chat['id']] = row
+        self.chat_list.show_all()
+        if self.session in self.chat_rows:
+            self.chat_list.select_row(self.chat_rows[self.session])
+
+    def open_chat(self, chat):
+        if self.calling or chat == self.session:
+            return
+        self.stop_all()
+        self.session, self.used = chat, time.monotonic()
+        self.clear()
+        poly = self.poly()
+
+        def run():
+            try:
+                said = poly.messages(chat)
+            except client.Trouble as e:
+                said = [{'type': 'assistant', 'content': str(e), 'wrong': True}]
+            later(self.show_chat, chat, said)
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_chat(self, chat, said):
+        if chat != self.session:
+            return
+        for one in said:
+            self.bubble(str(one['content']), one['type'] == 'user', wrong=one.get('wrong', False))
+
+    def chat_menu(self, _, event):
+        if event.button != 3:
+            return False
+        row = self.chat_list.get_row_at_y(int(event.y))
+        if row is None:
+            return False
+        menu = Gtk.Menu()
+        forget = Gtk.MenuItem(label='Delete this chat')
+        forget.connect('activate', lambda *_: self.forget_chat(row.chat))
+        menu.append(forget)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
+
+    def forget_chat(self, chat):
+        poly = self.poly()
+        if chat == self.session:
+            self.new_chat()
+        row = self.chat_rows.pop(chat, None)
+        if row:
+            row.destroy()
+        threading.Thread(target=lambda: self._quietly(poly.forget, chat), daemon=True).start()
+
+    @staticmethod
+    def _quietly(act, *args):
+        try:
+            act(*args)
+        except client.Trouble:
+            pass
+
+    # ── speech, loaded the first time it's wanted ──
+
+    loading = threading.Lock()      # at start and from a first question at once: one of each, not two
+
+    def warm_up(self):
+        with self.loading:
+            self._warm_up()
+
+    def _warm_up(self):
+        try:
+            if self.voice is None:            # own voices need nothing on this computer
+                voice = speech.Voice()
+                voice.done = lambda: later(self.voice_done)
+                self.voice = voice
+            if self.ears is None and hearing.here():
+                ears = hearing.Ears()
+                ears.load()
+                self.ears = ears
+        except Exception as e:
+            print('[poly] speech: {}: {}'.format(type(e).__name__, e), flush=True)
+
+    def speech_ready(self):
+        if self.voice is None or self.ears is None:
+            self.warm_up()
+        return self.voice is not None and self.ears is not None
+
+    def voice_for_now(self):
+        return self.config['voice'] if speech.known(self.config['voice']) else (self.agent_voice if speech.known(self.agent_voice) else speech.USUAL)
+
+    # ── asking ──
+
+    def poly(self):
+        return client.Poly(self.config['server'], self.config['key'])
+
+    def typed(self):
+        text = self.entry.get_text().strip()
+        if text:
+            self.entry.set_text('')
+            self.ask(text, spoken=self.config['speak_typed'])
+
+    def mic_pressed(self):
+        if self.listening is not None:
+            self.listening.set()     # what was said so far counts
+            return
+        if self.voice and self.voice.talking():
+            self.voice.stop()
+        self.listen_once(call=False)
+
+    def listen_once(self, call):
+        if not hearing.here() or not speech.here():
+            self.bubble('Poly\'s voices and hearing aren\'t on this computer yet. They\'re in Extras: "Poly". '
+                        'Typing works without them.', False, wrong=True)
+            if call:
+                self.end_call('')
+            return
+        self.turn += 1
+        mine, stop = self.turn, threading.Event()
+        self.listening = stop
+        styled(self.mic, 'on')
+        self.says('Getting ready to listen' if self.ears is None else 'Listening', 'listening')
+
+        def level(value):
+            self.orb.level = value
+
+        def heard_it():
+            if not self.speech_ready():
+                return later(self.listened, mine, None, call)
+            later(self.says, 'Listening', 'listening')
+            text = self.ears.listen(stop.is_set, pause=self.config['pause'], level=level,
+                                    started=lambda: later(self.says, 'Listening…', 'listening'))
+            later(self.listened, mine, text, call)
+        threading.Thread(target=heard_it, daemon=True).start()
+
+    def listened(self, mine, text, call):
+        self.listening = None
+        self.orb.level = 0
+        self.mic.get_style_context().remove_class('on')
+        if mine != self.turn:
+            return
+        if text is None:
+            self.says('')
+            return self.bubble("Poly's hearing didn't load.", False, wrong=True)
+        if not text:
+            if call and self.calling:
+                self.quiet_turns += 1
+                if self.quiet_turns >= QUIET_TURNS:
+                    return self.end_call('Hung up: nobody said anything.')
+                return self.listen_once(call=True)
+            return self.says('')
+        self.quiet_turns = 0
+        self.ask(text, spoken=True)
+
+    def ask(self, text, spoken):
+        if not self.config['server']:
+            return self.show_page('sign-in')
+        if self.asked is not None:
+            self.asked.drop()
+        if self.voice:
+            self.voice.stop()
+        self.turn += 1
+        mine = self.turn
+        self.reply, self.reply_label, self.hang_up_after = '', None, False
+        about = words.about_screen(text)
+        self.bubble(text, True, note='📷 A picture of the screen goes with this; it isn\'t kept.' if about else None)
+        self.says('Thinking', 'thinking')
+        if about:
+            # The window isn't in the picture: away, the picture, back.
+            self.window.hide()
+            GLib.timeout_add(350, lambda: self.look_and_ask(mine, text, spoken) and False)
+        else:
+            self.send(mine, text, spoken, None)
+
+    def look_and_ask(self, mine, text, spoken):
+        def take():
+            try:
+                picture, why = screen.take(), None
+            except screen.NoPicture as e:
+                picture, why = None, str(e)
+            later(self.looked, mine, text, spoken, picture, why)
+        threading.Thread(target=take, daemon=True).start()
+
+    def looked(self, mine, text, spoken, picture, why):
+        self.window.present()
+        if mine != self.turn:
+            return
+        if picture is None:
+            self.says('')
+            return self.bubble(why, False, wrong=True)
+        self.says('Reading your screen', 'thinking')
+        self.send(mine, text, spoken, picture)
+
+    def send(self, mine, text, spoken, picture):
+        asked = self.asked = client.Asked()
+        sentences = words.Sentences(lambda sentence: self.voice.say(sentence, self.voice_for_now(), self.config['speed'])) \
+            if spoken and self.voice else None
+        poly, session, agent, thinking = self.poly(), self.session, self.config['agent'], self.config['think']
+
+        def run():
+            reached = False
+            try:
+                for event in poly.ask(text, session=session, agent=agent, spoken=spoken, image=picture, asked=asked, thinking=thinking):
+                    reached = True
+                    later(self.event, mine, event, sentences)
+            except client.SignIn as e:
+                return later(self.signed_out, str(e))
+            except client.Starting as e:
+                later(self.says, str(e), 'thinking')
+                return GLib.timeout_add_seconds(e.seconds, lambda: (mine == self.turn and self.send(mine, text, spoken, picture)) and False)
+            except client.Trouble as e:
+                later(self.answer_failed, mine, str(e), sentences)
+            finally:
+                later(self.answered, mine, reached, sentences)
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_reply(self):
+        if self.reply_label is None:
+            self.reply_label = self.bubble(self.reply, False)
+        else:
+            self.reply_label.set_markup(markup(self.reply))
+
+    def event(self, mine, event, sentences):
+        if mine != self.turn:
+            return
+        kind = event.get('type')
+        if kind == 'session':
+            new = str(event.get('id') or '')
+            if new and new != self.session:
+                self.session = new
+            self.used = time.monotonic()
+        elif kind == 'thinking':
+            if not self.reply:
+                self.says(str(event.get('label') or 'Thinking').capitalize(), 'thinking')
+        elif kind == 'tool_start':
+            if event.get('name') == 'end_call':
+                self.hang_up_after = True
+            else:
+                self.says('Working on it', 'thinking')
+        elif kind == 'token':
+            piece = str(event.get('content') or '')
+            self.reply += piece
+            self.show_reply()
+            self.says('Speaking' if sentences else 'Writing', 'speaking' if sentences else 'thinking')
+            if sentences:
+                sentences.add(piece)
+        elif kind == 'done':
+            if not self.reply.strip() and event.get('content'):
+                self.reply = str(event['content'])
+                self.show_reply()
+                if sentences:
+                    sentences.add(self.reply)
+        elif kind == 'error':
+            said = str(event.get('message') or 'Something went wrong.')
+            self.reply += ('\n' if self.reply else '') + said
+            self.show_reply()
+            if sentences:
+                sentences.add('\n' + said)
+
+    def answer_failed(self, mine, said, sentences):
+        if mine != self.turn:
+            return
+        self.bubble(said, False, wrong=True)
+        if sentences:
+            sentences.add('\n' + "I can't reach the server.")
+
+    def answered(self, mine, reached, sentences):
+        if mine != self.turn:
+            return
+        self.asked = None
+        self.used = time.monotonic()
+        if reached and not self.reply.strip():
+            self.bubble('No answer came. Try again.', False, wrong=True)
+        if sentences:
+            sentences.end()
+        threading.Thread(target=self.load_chats, daemon=True).start()
+        if not (self.voice and self.voice.talking()):
+            self.voice_done()
+        else:
+            self.says('Speaking', 'speaking')
+            if self.config['interrupt'] and self.ears:
+                self.listen_over()
+
+    def voice_done(self):
+        """Everything said: a call listens again."""
+        if self.voice and self.voice.talking():
+            return
+        if self.asked is not None:
+            return
+        if self.calling:
+            if self.hang_up_after:
+                return self.end_call('Hung up.')
+            self.listen_once(call=True)
+        elif self.listening is None:
+            self.says('')
+
+    def listen_over(self):
+        heard = threading.Event()
+
+        def run():
+            vad_done = hearing.Interrupt(self.ears, heard.set)
+            vad_done.start()
+            while vad_done.on and self.voice and self.voice.talking():
+                time.sleep(0.05)
+            vad_done.stop()
+            if heard.is_set():
+                later(self.cut_in)
+        threading.Thread(target=run, daemon=True).start()
+
+    def cut_in(self):
+        if self.voice:
+            self.voice.stop()
+        if self.calling:
+            self.listen_once(call=True)
+
+    def stop_all(self):
+        self.turn += 1
+        if self.asked is not None:
+            self.asked.drop()
+            self.asked = None
+        if self.listening is not None:
+            self.listening.set()
+        if self.voice:
+            self.voice.stop()
+        if self.calling:
+            self.end_call('Hung up.')
+        self.says('')
+
+    # ── calls ──
+
+    def call_from_key(self):
+        self.show()
+        if not self.calling:
+            self.call()
+
+    def call_or_hang_up(self):
+        if self.calling:
+            self.end_call()
+        else:
+            self.call()
+
+    def call(self):
+        if self.calling or not self.config['server']:
+            return
+        self.new_chat()            # a call is a chat of its own, as on the phone
+        self.calling, self.quiet_turns = True, 0
+        styled(self.call_button, 'red')
+        self.call_button.get_child().set_from_icon_name('call-stop-symbolic', Gtk.IconSize.BUTTON)
+        self.call_button.set_tooltip_text('Hang up')
+        self.hang_up.show()
+        self.listen_once(call=True)
+
+    def end_call(self, why='Hung up.'):
+        if not self.calling:
+            return
+        self.calling = False
+        self.turn += 1
+        if self.listening is not None:
+            self.listening.set()
+        if self.voice:
+            self.voice.stop()
+        self.call_button.get_style_context().remove_class('red')
+        self.call_button.get_child().set_from_icon_name('call-start-symbolic', Gtk.IconSize.BUTTON)
+        self.call_button.set_tooltip_text('Call: talk back and forth until you hang up')
+        self.hang_up.hide()
+        self.says('')
+        if why:
+            self.column.pack_start(label(why, 'note', wrap=False, center=True), False, False, 0)
+            self.column.show_all()
+
+    # ── signing in ──
+
+    def sign_in(self):
+        where = config.clean_address(self.where.get_text())
+        name, password = self.who.get_text().strip(), self.password.get_text()
+        self.password.set_text('')
+        if not where:
+            return self.sign_in_note.set_text("Type your server's address.")
+        self.sign_in_button.set_sensitive(False)
+        self.sign_in_note.set_text('')
+        open_key = self.open_key.get_text().strip()
+
+        def run():
+            try:
+                poly = client.Poly(where)
+                health = poly.health()
+                if health.get('login'):
+                    if not name or not password:
+                        raise client.Trouble('Type your name and password.')
+                    key, person = poly.sign_in(name, password, config.device_name())
+                    shown = str(person.get('shown') or person.get('name') or name)
+                elif health:
+                    key, shown = open_key, ''
+                    if not key and not self.open_key.get_visible():
+                        later(self.open_key.show)
+                        raise client.Trouble("This Poly has no accounts. If it has a key, type it; if not, sign in again.")
+                else:
+                    raise client.Trouble("There's no Poly at {}.".format(where))
+                later(self.signed_in, where, key, shown)
+            except client.Trouble as e:
+                later(self.sign_in_note.set_text, str(e))
+            finally:
+                later(self.sign_in_button.set_sensitive, True)
+        threading.Thread(target=run, daemon=True).start()
+
+    def signed_in(self, where, key, shown):
+        old = self.config.get('key')
+        if old and old != key and self.config['server']:     # somebody else's key ends first
+            threading.Thread(target=client.Poly(self.config['server'], old).sign_out, daemon=True).start()
+        self.config.update(server=where, key=key, person=shown, agent='')
+        config.save(self.config)
+        self.who.set_text('')
+        self.open_key.set_text('')
+        self.new_chat()
+        self.show_page('talk')
+        threading.Thread(target=self.load_agents, daemon=True).start()
+        threading.Thread(target=self.load_chats, daemon=True).start()
+        threading.Thread(target=self.warm_up, daemon=True).start()
+
+    def signed_out(self, why):
+        """The key has ended: only the password brings a new one."""
+        self.config.update(key='')
+        config.save(self.config)
+        self.forget_screen()
+        self.sign_in_note.set_text(why or 'Sign in again.')
+        self.where.set_text(self.config['server'])
+        self.show_page('sign-in')
+        self.who.grab_focus()
+
+    def sign_out(self):
+        poly = self.poly() if self.config['server'] else None
+        if poly is not None and self.config['key']:
+            threading.Thread(target=poly.sign_out, daemon=True).start()
+        self.stop_all()
+        self.config.update(key='', person='', agent='')
+        config.save(self.config)
+        self.forget_screen()
+        self.sign_in_note.set_text('Signed out.')
+        self.show_page('sign-in')
+
+    def forget_screen(self):
+        self.session = ''
+        self.clear()
+        self.got_chats([])
+
+    # ── agents ──
+
+    def load_agents(self):
+        self.load_own_voices()
+        try:
+            agents = self.poly().agents()
+        except client.SignIn as e:
+            return later(self.signed_out, str(e))
+        except client.Trouble:
+            return
+        later(self.got_agents, agents)
+
+    def got_agents(self, agents):
+        self.agents = agents
+        chosen = next((a for a in agents if a['id'] == self.config['agent']), agents[0] if agents else None)
+        if chosen:
+            self.agent_name, self.agent_voice = str(chosen.get('name') or 'Poly'), str(chosen.get('voice') or '')
+        self.title_agent.set_text(self.agent_name.upper())
+        self.entry.set_placeholder_text('Ask ' + self.agent_name)
+        if self.talk.get_visible_child_name() == 'hello':
+            self.clear()
+        for old in self.agent_list.get_children():
+            old.destroy()
+        first = None
+        for agent in agents:
+            pick = Gtk.RadioButton.new_with_label_from_widget(first, str(agent.get('name') or agent['id']))
+            first = first or pick
+            pick.set_active(chosen is not None and agent['id'] == chosen['id'])
+            pick.connect('toggled', lambda b, a=agent['id']: b.get_active() and self.choose_agent(a))
+            self.agent_list.pack_start(pick, False, False, 2)
+        self.agent_list.pack_start(Gtk.Separator(), False, False, 4)
+        manage = Gtk.ModelButton(text='Manage agents…')
+        manage.connect('clicked', lambda *_: (self.agent_menu.popdown(), self.show_page('settings', 'agents')))
+        self.agent_list.pack_start(manage, False, False, 0)
+        self.agent_list.show_all()
+        self.agent_button.set_sensitive(True)
+        if self.pages.get_visible_child_name() == 'settings' and not self.agent_editor.get_reveal_child():
+            self.fill_agents()
+
+    def choose_agent(self, agent):
+        self.agent_menu.popdown()
+        if agent == self.config['agent']:
+            return
+        self.save_setting(agent=agent)
+        self.got_agents(self.agents)
+        self.new_chat()
+
+
+if __name__ == '__main__':
+    sys.exit(App().run(sys.argv[:1]))

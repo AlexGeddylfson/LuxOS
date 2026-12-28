@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    pam-auth-update --package
+    # The page for phones: from the networks homes use only, as LuxOS's other ports.
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "^Status: active"; then
+        for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+            ufw allow from $net to any port 7380 proto tcp comment 'Parental controls' >/dev/null || true
+        done
+    fi
+fi
+#DEBHELPER#

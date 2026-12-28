@@ -11,6 +11,7 @@ public class UserView : AbstractInstallerView {
     private Gtk.CheckButton ssh;
     private Gtk.CheckButton autologin;
     private Gtk.CheckButton keyring_open;
+    private Gtk.CheckButton child_pc;
 
     /** For distinst: it installs SSH, and luxos-firewall lets this network reach it. */
     private const string SSH_WANTED = "/run/luxos/ssh-wanted";
@@ -18,6 +19,8 @@ public class UserView : AbstractInstallerView {
     private const string AUTOLOGIN_WANTED = "/run/luxos/autologin-wanted";
     /** For distinst: it runs luxos-autologin keyring-open for this account. */
     private const string KEYRING_OPEN_WANTED = "/run/luxos/keyring-open-wanted";
+    /** For distinst: it installs parental controls (luxos-parental) from the ISO's pool. */
+    private const string PARENTAL_WANTED = "/run/luxos/parental-wanted";
 
     public Gtk.Stack stack;
     public Gtk.Container password_section;
@@ -105,6 +108,20 @@ public class UserView : AbstractInstallerView {
             }
         });
 
+        // A child's PC: parental controls, set up at the parent's first login. This account stays the
+        // administrator, so it mustn't log in by itself: a child turning the PC on would be in it.
+        child_pc = new Gtk.CheckButton () { margin_top = 6 };
+        var child_text = new Gtk.Label (null) { max_width_chars = 44, wrap = true, xalign = 0 };
+        child_text.set_markup (_("<b>This PC is also for a child</b>\n<small>Parental controls: after LuxOS starts, the Parental controls app helps you add their account and choose their screen time, apps, websites and AI. This account stays yours, the administrator, and asks for its password at each start.</small>"));
+        child_pc.add (child_text);
+        password_section.add (child_pc);
+        child_pc.toggled.connect (() => {
+            if (child_pc.active) {
+                autologin.active = false;
+            }
+            autologin.sensitive = !child_pc.active;
+        });
+
         user_section = new Gtk.Box(Gtk.Orientation.VERTICAL, 3) { valign = Gtk.Align.CENTER };
         user_section.add (user_icon);
         user_section.add (username);
@@ -142,6 +159,7 @@ public class UserView : AbstractInstallerView {
             save_ssh ();
             save_choice (AUTOLOGIN_WANTED, autologin.active);
             save_choice (KEYRING_OPEN_WANTED, autologin.active && keyring_open.active);
+            save_choice (PARENTAL_WANTED, child_pc.active);
             next_step ();
         });
 

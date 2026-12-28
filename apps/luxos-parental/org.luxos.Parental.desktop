@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Parental controls
+Comment=Lock a child's account, screen time, apps, websites and the AI
+Exec=luxos-parental
+Icon=preferences-system-parental-controls
+Categories=Settings;System;
+Keywords=parental;child;children;kids;screen time;lock;family;

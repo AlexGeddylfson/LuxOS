@@ -13,7 +13,7 @@ WORK=/out/work REPO=/out/repo LOGS=/out/logs
 ALL=(luxos-settings luxos-icons plymouth-theme grub-theme gtk-theme luxos-driver luxos-mcp distinst installer oracle
      prebuilt pinta luxos-looks luxos-welcome signed luxos-webapps 
      dotool luxos-remote luxos-pen ollama crane-tui crane-desktop
-     crane-server luxos-crane luxos-extras luxos-safety)
+     crane-server luxos-crane luxos-extras luxos-safety luxos-parental luxos-poly)
 mkdir -p "$WORK" "$REPO" "$LOGS"
 export DEBIAN_FRONTEND=noninteractive DEB_BUILD_OPTIONS="${DEB_BUILD_OPTIONS:-}" CARGO_HOME=/out/cargo RUSTUP_HOME=/out/rustup
 

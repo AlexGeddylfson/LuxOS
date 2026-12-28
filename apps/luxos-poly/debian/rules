@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+P = debian/luxos-poly
+PLACE = $(P)/usr/lib/luxos-poly
+export PYTHONDONTWRITEBYTECODE = 1
+
+%:
+	dh $@
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_clean:
+
+override_dh_auto_test:
+	PYTHONPATH=. python3 -m unittest discover -q -s tests -t .
+
+override_dh_auto_install:
+	python3 -c "import ast; [ast.parse(open(f).read(), f) for f in ('luxos-poly',)]"
+	mkdir -p $(PLACE)/libraries
+	python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+		--root-user-action=ignore --target $(PLACE)/libraries -r requirements.txt
+	rm -rf $(PLACE)/libraries/bin
+	install -Dm755 luxos-poly $(P)/usr/bin/luxos-poly
+	install -Dm644 -t $(PLACE)/luxos_poly luxos_poly/*.py
+	install -Dm644 -t $(P)/usr/share/applications org.luxos.Poly.desktop
+	install -Dm644 luxos-poly.svg $(P)/usr/share/icons/hicolor/scalable/apps/luxos-poly.svg
+	install -Dm644 -t $(P)/usr/lib/systemd/user luxos-poly.service
+	install -Dm644 -t $(P)/usr/share/dbus-1/services dbus/org.luxos.Poly.service
+	mkdir -p $(P)/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../luxos-poly.service $(P)/usr/lib/systemd/user/graphical-session.target.wants/
+
+override_dh_installsystemduser:
+
+override_dh_shlibdeps override_dh_makeshlibs override_dh_strip override_dh_dwz:

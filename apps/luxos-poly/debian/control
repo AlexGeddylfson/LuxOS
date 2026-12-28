@@ -1,0 +1,15 @@
+Source: luxos-poly
+Section: utils
+Priority: optional
+Maintainer: LuxOS Team <lux@obsrh.life>
+Build-Depends: debhelper-compat (= 13), python3, python3-pip, python3-gi, gir1.2-gdkpixbuf-2.0
+Standards-Version: 4.6.2
+
+Package: luxos-poly
+Architecture: amd64
+Depends: ${misc:Depends}, python3 (>= 3.12), python3 (<< 3.13), python3-gi, python3-numpy, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, libglib2.0-bin, pipewire-bin, pulseaudio-utils
+Recommends: cosmic-screenshot, luxos-looks
+Description: Poly on LuxOS, like the phone app
+ A window of its own for the home server's Poly: ask by typing or voice, or
+ call it and talk. Past chats on the side; Settings has the microphone and
+ speakers to use, and the voices. Super+P brings it up or puts it away.

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.luxos.Poly
+Exec=/usr/bin/luxos-poly
+SystemdService=luxos-poly.service

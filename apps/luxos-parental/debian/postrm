@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -rf /run/luxos-parental
+    nft delete table inet luxos_parental 2>/dev/null || true
+    nft delete table inet luxos_parental_ai 2>/dev/null || true
+    rm -f /etc/NetworkManager/conf.d/90-luxos-parental.conf /etc/avahi/services/luxos-parental.service \
+        /etc/opt/chrome/policies/managed/luxos-parental.json /etc/chromium/policies/managed/luxos-parental.json
+    if command -v ufw >/dev/null 2>&1; then
+        for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+            ufw delete allow from $net to any port 7380 proto tcp >/dev/null 2>&1 || true
+        done
+    fi
+fi
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/luxos-parental
+fi
+#DEBHELPER#

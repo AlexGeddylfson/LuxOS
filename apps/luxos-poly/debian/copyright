@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Comment: sherpa-onnx (Apache License 2.0) comes with it, with its license in the
+ *.dist-info folders under /usr/lib/luxos-poly/libraries. The voice and hearing
+ models come later from Extras, with their own licenses in their folders.
+
+Files: *
+Copyright: LuxOS Team
+License: GPL-3.0
+ See /usr/share/common-licenses/GPL-3.
