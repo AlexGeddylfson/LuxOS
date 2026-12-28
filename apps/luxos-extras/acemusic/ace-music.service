@@ -1,0 +1,19 @@
+[Unit]
+Description=ACE Music (Crane's model is off the graphics card meanwhile)
+ConditionPathExists=/var/lib/luxos/extras/acemusic/models
+# Looks every two minutes whether it is working (ace-music idle).
+Wants=ace-music-idle.timer
+
+[Service]
+# Lend the card and wait for its memory; however this unit ends, ExecStopPost gives it back.
+ExecStartPre=/usr/local/bin/ace-music take
+ExecStart=/usr/local/bin/ace-music run
+ExecStop=/usr/local/bin/ace-music stop-service
+ExecStopPost=/usr/local/bin/ace-music give
+# The lend (luxos-lend@480) ends after 8 hours whatever happens, and the model starts then:
+# ACE Music has to be off the card before that.
+RuntimeMaxSec=470min
+TimeoutStartSec=infinity
+TimeoutStopSec=90
+KillMode=control-group
+SuccessExitStatus=130 SIGINT SIGTERM

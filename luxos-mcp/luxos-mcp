@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from luxos_mcp import clients, pictures, renders, server
+from luxos_mcp import clients, pictures, renders, server, studio
 from luxos_mcp.registry import ToolError, available, call, find_session
 
 
@@ -22,11 +22,22 @@ def main(arguments):
         server.main()
     elif arguments == ['pictures']:  # only for the Crane server of this computer, and only with ComfyUI
         find_session()
-        server.main(('generate_image',) if os.path.exists(pictures.HERE) else ('none',))
+        made = (('generate_image', 'generate_asset', 'generate_video') if os.path.exists(pictures.HERE) else ()) + \
+            (('generate_song',) if os.path.exists(pictures.ACE_HERE) else ())
+        server.main(made + ('made_jobs',) if made else ('none',))
     elif arguments == ['gpu-free']:  # steps of luxos-gpu-render.service: see luxos_mcp/renders.py
         return renders.gpu_free()
     elif arguments[0] == 'gpu-return' and len(arguments) == 2:
         return renders.gpu_return(arguments[1])
+    elif arguments[0] == 'comfy-job' and len(arguments) == 2:   # a video for Crane, in its own user unit
+        find_session()
+        return pictures.job_main(arguments[1])
+    elif arguments[0] == 'comfy-job-ended' and len(arguments) == 2:
+        return pictures.job_ended(arguments[1])
+    elif arguments[0] == 'studio':     # Poly's server asks this computer for pictures, videos and songs
+        if arguments[1:] == ['serve']:
+            find_session()
+        return studio.main(arguments[1:])
     elif arguments[0] == 'setup':
         return clients.setup(arguments[1:])
     elif arguments == ['tools']:

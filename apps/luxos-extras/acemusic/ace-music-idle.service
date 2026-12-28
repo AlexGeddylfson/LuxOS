@@ -1,0 +1,6 @@
+[Unit]
+Description=Whether ACE Music is doing anything
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ace-music idle-check

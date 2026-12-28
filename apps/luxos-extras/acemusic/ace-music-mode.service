@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop ACE Music while gaming
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ace-music mode-changed

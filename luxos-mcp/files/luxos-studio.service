@@ -1,0 +1,11 @@
+[Unit]
+Description=Poly makes pictures, videos and songs on this computer (luxos-mcp studio)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/luxos-mcp studio serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

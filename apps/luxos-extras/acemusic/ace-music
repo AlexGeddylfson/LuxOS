@@ -1,0 +1,307 @@
+#!/usr/bin/python3 -I
+"""ace-music: makes songs on this computer with ACE Music (ACE-Music-V1-Flash).
+
+  ace-music open                 start it if needed, and show its page in the browser
+  ace-music start | stop | status
+  ace-music idle MINUTES | off   stop it by itself after that long doing nothing (15 at first)
+
+The graphics card rarely has room for Crane's model and ACE Music, so while ACE Music runs the
+model leaves the card, and it comes back when ACE Music stops, however that happens: Stop (right-
+click ACE Music, or the notice), the page's own Settings → Stop the service, doing nothing for a
+while, gaming mode, or ACE Music ending by itself. Songs are kept in Music/ACE Music.
+
+It runs as the user unit ace-music.service:
+  - before it starts, the card is lent (luxos-lend@480.service, which keeps the model from starting)
+    and its memory has to become free (luxos-mcp gpu-free);
+  - when it stops, for any reason, the card is given back (ExecStopPost), and the lend itself ends
+    after 8 hours whatever happens, which is why ACE Music stops by itself a little before that;
+  - ace-music-idle.timer looks every two minutes whether it is working, answering, or idle.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+PLACE = '/var/lib/luxos/extras/acemusic'
+PROGRAM = PLACE + '/acemusic'
+MODELS = PLACE + '/models'
+RUNTIME = PLACE + '/runtime'
+HOME = os.path.expanduser('~')
+CONFIG = os.path.join(os.environ.get('XDG_CONFIG_HOME') or HOME + '/.config', 'ace-music.json')
+RUN = os.environ.get('XDG_RUNTIME_DIR') or '/run/user/{}'.format(os.getuid())
+BUSY = os.path.join(RUN, 'ace-music-busy')         # when it was last seen working
+SILENT = os.path.join(RUN, 'ace-music-silent')     # since when it hasn't answered
+UNIT = 'ace-music.service'
+LEND = 'luxos-lend@480.service'
+LEND_SYSTEMCTL = ['/usr/bin/systemctl', '--no-ask-password']
+PORT = 23765
+ADDRESS = 'http://127.0.0.1:{}'.format(PORT)
+IDLE_MINUTES = 15
+DEAF_MINUTES = 5        # not answering for this long, once it was ready: taken as stuck
+
+
+def settings():
+    try:
+        with open(CONFIG) as file:
+            found = json.load(file)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(changes):
+    new = {**settings(), **changes}
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    with open(CONFIG + '.new', 'w') as file:
+        json.dump(new, file, indent=2)
+    os.replace(CONFIG + '.new', CONFIG)
+
+
+def songs():
+    try:
+        music = subprocess.run(['xdg-user-dir', 'MUSIC'], capture_output=True, text=True, timeout=5).stdout.strip()
+    except OSError:
+        music = ''
+    return os.path.join(music or HOME + '/Music', 'ACE Music')
+
+
+def environment():
+    env = {**os.environ, 'ACEMUSIC_RUNTIME_DIR': RUNTIME, 'ACEMUSIC_HOST': ADDRESS, 'ACEMUSIC_BIN': PROGRAM}
+    try:
+        with open(PLACE + '/python') as file:      # the environment Extras made, for everybody: none is made per person
+            env['ACEMUSIC_PYTHON'] = file.read().strip()
+    except OSError:
+        pass
+    return env
+
+
+def systemctl(*words):
+    return subprocess.run(['systemctl', '--user', *words]).returncode
+
+
+def state():
+    return subprocess.run(['systemctl', '--user', 'is-active', UNIT], capture_output=True, text=True).stdout.strip() or 'inactive'
+
+
+def mode():
+    try:
+        with open('/run/luxos/mode.json') as file:
+            return json.load(file).get('mode', 'ai')
+    except (OSError, ValueError):
+        return 'ai'
+
+
+def info(timeout=5):
+    """ACE Music's /api/info ({"readiness", "busy", "queued"}), or None if it doesn't answer."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(ADDRESS + '/api/info', timeout=timeout) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as problem:     # 503 while the models load
+        try:
+            return json.load(problem)
+        except ValueError:
+            return {'readiness': 'loading'}
+    except (OSError, ValueError):
+        return None
+
+
+def notify(title, body, stop_button=False):
+    words = ['notify-send', '--app-name=ACE Music', '--icon=audio-x-generic', title, body]
+    if not stop_button:
+        subprocess.run(words, capture_output=True)
+        return
+    # Waits for the answer in its own process, so that starting doesn't.
+    subprocess.Popen(['sh', '-c', '[ "$("$@")" = stop ] && systemctl --user stop ' + UNIT, 'sh',
+                      *words[:1], '--action=stop=Stop ACE Music', '--wait', *words[1:]],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+# ---- the unit's steps
+
+def run():
+    """ExecStart: the service itself, in front."""
+    os.makedirs(songs(), exist_ok=True)
+    for path in (BUSY, SILENT):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    os.execve(PROGRAM, [PROGRAM, 'serve', '--models', MODELS, '--out', songs(), '--port', str(PORT)], environment())
+
+
+def take():
+    """ExecStartPre: the card is lent, and its memory freed. Fails, so that ACE Music doesn't start, if it can't be."""
+    if mode() == 'gaming':
+        print('The graphics card is in gaming mode. Switch back first: luxos-mode ai', file=sys.stderr)
+        return 1
+    if os.path.exists('/run/luxos/lent'):       # a render, a picture or a video for Crane has it: its own lend gives it back
+        print('The graphics card is lent already (a Blender render, or a picture or video for Crane). Try again when it is done.',
+              file=sys.stderr)
+        return 1
+    model = subprocess.run(['systemctl', 'is-active', 'luxos-model.service'], capture_output=True, text=True).stdout.strip()
+    if model in ('active', 'activating'):
+        if subprocess.run(LEND_SYSTEMCTL + ['start', LEND]).returncode:
+            print('The graphics card could not be lent: is something else using it (a picture, a render)?', file=sys.stderr)
+            return 1
+    # Ollama's models leave too; then it waits for the memory (luxos-mcp's step, as for renders).
+    return subprocess.run(['/usr/bin/luxos-mcp', 'gpu-free']).returncode
+
+
+def give():
+    """ExecStopPost: however it ended, the card goes back. Tries again, since nothing else would before the lend ends."""
+    for attempt in range(6):
+        lent = subprocess.run(['systemctl', 'is-active', LEND], capture_output=True, text=True).stdout.strip()
+        if lent not in ('active', 'activating') or subprocess.run(LEND_SYSTEMCTL + ['stop', LEND]).returncode == 0:
+            print('The graphics card is given back.', flush=True)
+            return 0
+        time.sleep(5)
+    return 1
+
+
+def stop_service():
+    """ExecStop: asks ACE Music to finish (it pauses songs and frees its models), then the unit's own stop goes on."""
+    subprocess.run([PROGRAM, 'service', 'stop', '--quiet'], env=environment(), capture_output=True, timeout=60)
+    return 0
+
+
+# ---- watching it
+
+def idle_minutes():
+    value = settings().get('idle_minutes', IDLE_MINUTES)
+    return value if isinstance(value, int) and value >= 0 else IDLE_MINUTES
+
+
+def started_at():
+    done = subprocess.run(['systemctl', '--user', 'show', UNIT, '-p', 'ActiveEnterTimestampMonotonic', '--value'],
+                          capture_output=True, text=True)
+    try:
+        since_boot = int(done.stdout.strip()) / 1e6
+    except ValueError:
+        return time.time()
+    return time.time() - (time.monotonic() - since_boot)
+
+
+def stamp(path, now):
+    with open(path, 'w') as file:
+        file.write(str(now))
+
+
+def stamped(path):
+    try:
+        with open(path) as file:
+            return float(file.read())
+    except (OSError, ValueError):
+        return None
+
+
+def idle_check(now=None):
+    """ace-music-idle.timer: stops it when it has done nothing for idle_minutes(), or has stopped answering."""
+    if state() != 'active':
+        return 0
+    now = now or time.time()
+    told = info()
+    if told is None:
+        since = stamped(SILENT)
+        if since is None:
+            stamp(SILENT, now)
+        elif now - since >= DEAF_MINUTES * 60 and stamped(BUSY) is not None:
+            notify('ACE Music stopped', 'It stopped answering, so it was stopped and the graphics card given back. '
+                   'Open ACE Music to start it again.')
+            return systemctl('stop', UNIT)
+        return 0
+    try:
+        os.remove(SILENT)
+    except OSError:
+        pass
+    if told.get('readiness') != 'ready' or told.get('busy') or told.get('queued'):
+        stamp(BUSY, now)                    # loading, or making a song: not idle
+        return 0
+    limit = idle_minutes()
+    worked = max(stamped(BUSY) or 0, started_at())
+    if limit and now - worked >= limit * 60:
+        notify('ACE Music stopped', 'It did nothing for {} minutes, so it gave the graphics card back to Crane. '
+               'Open ACE Music to start it again.'.format(limit))
+        return systemctl('stop', UNIT)
+    return 0
+
+
+def mode_changed():
+    """ace-music-mode.path: a game gets the card."""
+    if mode() == 'gaming' and state() in ('active', 'activating'):
+        notify('ACE Music stopped', 'Gaming mode needs the graphics card.')
+        return systemctl('stop', UNIT)
+    return 0
+
+
+# ---- for people
+
+def start(quiet=False):
+    if not os.path.exists(MODELS):
+        print('ACE Music is not installed. Get it in the app Extras.', file=sys.stderr)
+        return 1
+    if mode() == 'gaming':
+        notify('ACE Music did not start', 'The graphics card is in gaming mode. Switch back to AI mode first.')
+        print('The graphics card is in gaming mode: luxos-mode ai', file=sys.stderr)
+        return 1
+    was = state() == 'active'
+    if not was:
+        notify('Starting ACE Music', 'Crane\'s model is leaving the graphics card to make room. It comes back when ACE Music stops.')
+    if systemctl('start', '--no-block', UNIT):
+        return 1
+    # No clock: it is ready when it says so, and it failed when its unit has.
+    shown = None
+    while True:
+        told = info(timeout=3)
+        if told and told.get('readiness') == 'ready':
+            break
+        now = state()
+        if now not in ('active', 'activating', 'reloading'):
+            notify('ACE Music did not start', 'To see why: journalctl --user -u ace-music -e')
+            print('It did not start. To see why: journalctl --user -u ace-music -e', file=sys.stderr)
+            return 1
+        words = 'Making room on the graphics card…' if now == 'activating' else 'Loading the models…'
+        if words != shown and not quiet:
+            print(words, flush=True)
+            shown = words
+        time.sleep(2)
+    if not was:
+        limit = idle_minutes()
+        notify('ACE Music is running', 'Crane\'s model is off the graphics card until ACE Music stops.' +
+               (' It stops by itself after {} minutes doing nothing.'.format(limit) if limit else ''), stop_button=True)
+    print('ACE Music is ready:', ADDRESS)
+    return 0
+
+
+def main(words):
+    command, rest = (words[0], words[1:]) if words else ('', [])
+    steps = {'run': run, 'take': take, 'give': give, 'stop-service': stop_service, 'idle-check': idle_check,
+             'mode-changed': mode_changed, 'start': start}
+    if command in steps and not rest:
+        return steps[command]()
+    if command == 'open' and not rest:
+        return start() or subprocess.run(['xdg-open', ADDRESS]).returncode
+    if command == 'stop' and not rest:
+        return systemctl('stop', UNIT)
+    if command == 'status' and not rest:
+        told = info() if state() == 'active' else None
+        print('Running: ' + ADDRESS if told else state().capitalize() + '.', '\nSongs: ' + songs())
+        if told:
+            print('Models:', told.get('readiness'), '\nBusy:', 'yes' if told.get('busy') else 'no')
+        return 0
+    if command == 'idle' and len(rest) == 1 and (rest[0] == 'off' or rest[0].isdigit()):
+        minutes = 0 if rest[0] == 'off' else int(rest[0])
+        save({'idle_minutes': minutes})
+        print('It stops by itself after {} minutes doing nothing.'.format(minutes) if minutes else
+              'It runs until it is stopped (8 hours at most, when the graphics card goes back to Crane).')
+        return 0
+    print(__doc__.strip())
+    return 0 if command in ('', 'help', '--help', '-h') else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -6,12 +6,16 @@ Exec=comfyui open
 Icon=comfyui
 Categories=Graphics;
 StartupNotify=false
-Actions=open;stop;
+Actions=open;settings;stop;
 Keywords=stable;diffusion;flux;image;video;ai;
 
 [Desktop Action open]
 Name=Open ComfyUI
 Exec=comfyui open
+
+[Desktop Action settings]
+Name=Settings for Crane (its picture and video workflows)
+Exec=comfyui settings
 
 [Desktop Action stop]
 Name=Stop ComfyUI (gives the graphics card back)

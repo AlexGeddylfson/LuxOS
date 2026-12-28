@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=ACE Music
+Comment=Make songs on this computer, with words or without
+Exec=ace-music open
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;Music;
+StartupNotify=false
+Actions=open;stop;
+Keywords=music;song;lyrics;ai;ace;
+
+[Desktop Action open]
+Name=Open ACE Music
+Exec=ace-music open
+
+[Desktop Action stop]
+Name=Stop ACE Music (gives the graphics card back to Crane)
+Exec=ace-music stop

@@ -1,3 +1,22 @@
+luxos-extras (1.15) noble; urgency=medium
+
+  * ComfyUI's Settings for Crane lists the saved workflows to choose from,
+    pictures and videos apart, greying out those that can't be used and why
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:00:16 -0500
+
+luxos-extras (1.14) noble; urgency=medium
+
+  * ComfyUI: Settings for Crane (right-click it, or comfyui settings) chooses the
+    workflow Crane makes pictures with and the one it makes videos with; comfyui videos
+    FILE.json|off from a terminal
+  * ACE Music, an optional extra for NVIDIA cards: songs with or without words.
+    Crane's model leaves the graphics card while it runs (ace-music.service lends
+    it, waits for the memory, and gives it back however it stops), and it stops by
+    itself when idle (ace-music idle), stuck, or for gaming
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 23:19:11 -0500
+
 luxos-extras (1.13) noble; urgency=medium
 
   * Poly: says what it is now, a window of its own with chats, agents and voices

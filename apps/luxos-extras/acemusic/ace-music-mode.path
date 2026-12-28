@@ -1,0 +1,8 @@
+[Unit]
+Description=Notice when LuxOS switches to gaming, for ACE Music
+
+[Path]
+PathChanged=/run/luxos/mode.json
+
+[Install]
+WantedBy=default.target

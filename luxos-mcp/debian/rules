@@ -55,6 +55,8 @@ install -D -m 0644 files/mode.conf "$ROOT/etc/luxos/mode.conf"
 install -D -m 0644 files/agent.json "$ROOT/etc/luxos/agent.json"
 # On for everyone; "luxos-mode auto off" masks it.
 install -D -m 0644 files/luxos-gamewatch.service "$ROOT/usr/lib/systemd/user/luxos-gamewatch.service"
+# Off until "luxos-mcp studio on".
+install -D -m 0644 files/luxos-studio.service "$ROOT/usr/lib/systemd/user/luxos-studio.service"
 mkdir -p "$ROOT/usr/lib/systemd/user/graphical-session.target.wants"
 ln -s ../luxos-gamewatch.service "$ROOT/usr/lib/systemd/user/graphical-session.target.wants/"
 

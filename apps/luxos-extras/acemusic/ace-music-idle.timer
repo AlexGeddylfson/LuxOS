@@ -1,0 +1,8 @@
+[Unit]
+Description=Look every two minutes whether ACE Music is doing anything
+PartOf=ace-music.service
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s

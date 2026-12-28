@@ -62,7 +62,7 @@ def available():
     rules = settings()
     off = set(rules.get('disabled_tools', []))
     return {name: entry for name, entry in TOOLS.items()
-            if (name in ONLY if ONLY else name != 'generate_image') and name not in off and not (rules.get('read_only') and entry['changes'])
+            if (name in ONLY if ONLY else name not in ('generate_image', 'generate_asset', 'generate_video', 'generate_song', 'made_jobs')) and name not in off and not (rules.get('read_only') and entry['changes'])
             and (entry.get('when') is None or entry['when']())}
 
 

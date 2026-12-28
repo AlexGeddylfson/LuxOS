@@ -39,6 +39,11 @@ LINKS = {
                 **{'/etc/systemd/user/' + unit: 'comfyui/' + unit for unit in ('comfyui.service', 'comfyui-mode.path', 'comfyui-mode.service',
                                                                                 'comfyui-idle.service', 'comfyui-idle.timer')},
                 '/etc/systemd/user/default.target.wants/comfyui-mode.path': 'comfyui/comfyui-mode.path'},
+    'acemusic': {'/usr/local/bin/ace-music': 'acemusic/ace-music',
+                 '/usr/local/share/applications/ace-music.desktop': 'acemusic/ace-music.desktop',
+                 **{'/etc/systemd/user/' + unit: 'acemusic/' + unit for unit in ('ace-music.service', 'ace-music-idle.service', 'ace-music-idle.timer',
+                                                                                 'ace-music-mode.path', 'ace-music-mode.service')},
+                 '/etc/systemd/user/default.target.wants/ace-music-mode.path': 'acemusic/ace-music-mode.path'},
     'flutter': {'/usr/local/bin/flutter': 'flutter/flutter', '/usr/local/bin/dart': 'flutter/flutter',
                 '/etc/profile.d/flutter.sh': 'flutter/flutter.sh'},
     'ghidra': {'/usr/local/bin/ghidra': 'ghidra/ghidra', '/usr/local/share/applications/ghidra.desktop': 'ghidra/ghidra.desktop'},
@@ -377,15 +382,59 @@ def get(name, extra):
         for person in people():
             subprocess.run(['/usr/bin/code', '--install-extension', place + '/continue.vsix'], user=person.pw_uid, group=person.pw_gid, extra_groups=[],
                            cwd='/', timeout=300, env={'HOME': person.pw_dir, 'USER': person.pw_name, 'PATH': '/usr/bin:/bin'})
+    if name == 'acemusic':
+        ace_music(name, place)
     link(name)
     if name == 'comfyui':
         for_everybody('daemon-reload')
         for_everybody('start', 'comfyui-mode.path')
+    if name == 'acemusic':
+        for_everybody('daemon-reload')
+        for_everybody('start', 'ace-music-mode.path')
     shutil.rmtree(place + '/downloads')
     with open(place + '/done', 'w'):
         pass
-    if name == 'comfyui':  # Crane can make pictures now
+    if name in ('comfyui', 'acemusic'):  # Crane can make pictures, or songs, now
         for_everybody('try-restart', 'crane-server.service')
+
+
+ACE_MODELS_GB = 13      # about what ACE Music's models take, for the progress until it says
+
+
+def ace_music(name, place):
+    """ACE Music's own steps, once for everybody: its Python environment (acemusic setup) and its models
+    (acemusic download), both in its folder; nothing in root's home. The interpreter it made is noted in
+    "python", for ace-music to use (ACEMUSIC_PYTHON), so nobody's start prepares another."""
+    program, home = place + '/acemusic', place + '/home'
+    os.makedirs(home, exist_ok=True)
+    env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': home, 'LANG': 'C.UTF-8', 'XDG_CONFIG_HOME': home + '/.config',
+           'XDG_DATA_HOME': home + '/.local/share', 'XDG_CACHE_HOME': home + '/.cache', 'ACEMUSIC_RUNTIME_DIR': place + '/runtime'}
+    tell(name, 'Preparing its Python environment')
+    subprocess.run([program, 'setup'], check=True, env=env, stdin=subprocess.DEVNULL)
+    found = [path for path in glob.glob(place + '/runtime/**/bin/python3', recursive=True)
+             if subprocess.run([path, '-c', 'import acemusic'], env=env, capture_output=True).returncode == 0]
+    if not found:
+        raise OSError('ACE Music\'s Python environment was not made')
+    with open(place + '/python', 'w') as file:
+        file.write(max(found, key=os.path.getmtime))
+    models = place + '/models'
+    os.makedirs(models, exist_ok=True)
+    total = ACE_MODELS_GB * 1e9
+    try:
+        plan = json.loads(subprocess.run([program, 'download', '--models', models, '--dry-run', '--json'], env=env,
+                                         capture_output=True, text=True, timeout=120).stdout or '{}')
+        total = float(plan.get('bytes') or plan.get('remaining_bytes') or total)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    fetching = subprocess.Popen([program, 'download', '--models', models], env=env, stdin=subprocess.DEVNULL)
+    while fetching.poll() is None:
+        have = sum(os.path.getsize(os.path.join(top, file)) for top, _, files in os.walk(models) for file in files)
+        tell(name, 'Downloading the models', min(0.99, have / total) if total else None)
+        time.sleep(2)
+    if fetching.returncode:
+        raise OSError('the models did not all download; adding ACE Music again goes on where it stopped')
+    shutil.rmtree(home + '/.cache', ignore_errors=True)       # uv's downloads: the environment keeps what it needs
+    subprocess.run(['chmod', '-R', 'a+rX,go-w', place], check=True)
 
 
 FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
@@ -433,6 +482,8 @@ def remove(names):
         extra = extras()[name]
         if name == 'comfyui' and here(name):
             for_everybody('stop', 'comfyui-mode.path', 'comfyui.service')
+        if name == 'acemusic' and here(name):    # its ExecStopPost gives the card back
+            for_everybody('stop', 'ace-music-mode.path', 'ace-music.service')
         for file in LINKS.get(name, {}):
             if ours(file):
                 os.remove(file)

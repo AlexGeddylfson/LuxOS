@@ -1,3 +1,35 @@
+luxos-mcp (2.5) noble; urgency=medium
+
+  * Workflows as ComfyUI saves them can be used, not only Export (API) ones:
+    subgraphs, reroutes, primitives, bypassed and muted nodes are read as
+    ComfyUI's page reads them. A video workflow that starts from a picture gets
+    one made first, from the same words. Settings list the saved workflows,
+    with what each lacks here (nodes, model files)
+  * generate_asset: Crane makes game and app art into a project's folder:
+    logos, icons (every size and an .ico), sprite sheets (an exact grid, a JSON
+    frame map, each frame as a file), UI pieces and textures; the background is
+    taken out. Depends on python3-pil
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 01:00:16 -0500
+
+luxos-mcp (2.4) noble; urgency=medium
+
+  * Crane makes videos too: generate_video, with the workflow chosen for videos. It runs
+    as a job of its own after Crane has answered, however long it takes, with a notice
+    (Stop, then Open) and made_jobs to see how it went
+  * Pictures and videos are watched while ComfyUI works: its service stopping, the job
+    dropped or the graphics card idle for minutes ends the wait at once, and the model
+    comes back
+  * Crane makes songs with ACE Music, when the extra is there: generate_song, a
+    job like a video's, that starts ACE Music (which lends the card), watches it,
+    and stops it again; no picture or video while the card is lent to it
+  * Poly can have pictures, videos and songs made here: "luxos-mcp studio on"
+    opens a door for Poly's server on this network (luxos-studio.service, with
+    a key). Each is a job in the same line as Crane's, so this computer's model
+    leaves the graphics card meanwhile and comes back after
+
+ -- LuxOS Team <lux@obsrh.life>  Sun, 27 Dec 2026 23:19:11 -0500
+
 luxos-mcp (2.3.2) noble; urgency=medium
 
   * Gaming mode comes on by itself for Roblox too: Sober, and Roblox Studio
