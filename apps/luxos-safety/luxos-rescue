@@ -2,6 +2,7 @@
 """luxos-rescue: what "LuxOS: go back to a snapshot" in the start menu shows, on the screen in text,
 before the desktop: the snapshots of the system, to go back to one; or start as usual."""
 
+import grp
 import os
 import subprocess
 import sys
@@ -21,16 +22,41 @@ def snapshots():
     return mod, mod.readable()
 
 
-def main():
-    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+def admins():
+    found = []
+    for group in ('sudo', 'admin'):
+        try:
+            found += [n for n in grp.getgrnam(group).gr_mem if n not in found]
+        except KeyError:
+            pass
+    return found
+
+
+def admin_ok():
+    """An administrator's password, before anything that changes the system: anybody can reach this
+    screen from the start menu (a child too), and it runs as root."""
+    names = admins()
+    if not names:
+        return True
+    name = names[0]
+    if len(names) > 1:
+        name = input('Which administrator? ({}): '.format(', '.join(names))).strip() or names[0]
+        if name not in names:
+            print('{} is not an administrator here.'.format(name))
+            return False
+    # su asks for the password itself, on this screen; run by nobody, so it can't skip asking as root would.
+    print('Type the password of {}.'.format(name))
+    done = subprocess.run(['runuser', '-u', 'nobody', '--', 'su', name, '-s', '/bin/sh', '-c', 'exit 0'])
+    if done.returncode:
+        print('That was not the password.')
+        return False
+    return True
+
+
+def draw(found, mod):
     print('\033[2J\033[H', end='')
     print('LuxOS: go back to a snapshot\n')
     print('A snapshot is the system as it was: its programs and settings. Your own files stay as they are.\n')
-    try:
-        mod, found = snapshots()
-    except Exception as e:      # noqa: BLE001
-        print('The snapshots could not be read: {}'.format(e))
-        found, mod = [], None
     for n, snap in enumerate(reversed(found), 1):
         after = mod.changes(snap['made'])
         changed = sorted({p for e in after for p in e['installed'] + e['updated'] + e['removed']})
@@ -42,17 +68,37 @@ def main():
     print('\n   s  start LuxOS as usual')
     print('   t  a terminal, to look around (type exit to come back)')
     print('   o  turn the computer off\n')
+    print('Going back, and the terminal, ask for an administrator\'s password.')
+    print('Press Enter to show this again.\n')
+
+
+def main():
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    # The graphics driver, when it takes over the screen, can wipe what is on it: wait for it first.
+    subprocess.run(['udevadm', 'settle', '--timeout=15'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    try:
+        mod, found = snapshots()
+    except Exception as e:      # noqa: BLE001
+        print('The snapshots could not be read: {}'.format(e))
+        found, mod = [], None
+    draw(found, mod)
     while True:
         try:
             answer = input('Your choice: ').strip().lower()
         except EOFError:
             answer = 's'
+        if answer == '':
+            draw(found, mod)
+            continue
         if answer == 's':
             subprocess.run(['systemctl', 'isolate', 'graphical.target'])
             return 0
         if answer == 't':
-            subprocess.run(['/bin/bash', '--login'])
-            return main()
+            if admin_ok():
+                subprocess.run(['/bin/bash', '--login'])
+                draw(found, mod)
+            continue
         if answer == 'o':
             subprocess.run(['systemctl', 'poweroff'])
             return 0
@@ -60,7 +106,7 @@ def main():
             snap = list(reversed(found))[int(answer) - 1]
             sure = input('Go back to {}? The computer restarts when it is done. (yes/no): '.format(
                 time.strftime('%d %B %Y, %H:%M', time.localtime(snap['made'])))).strip().lower()
-            if sure in ('y', 'yes'):
+            if sure in ('y', 'yes') and admin_ok():
                 code = subprocess.run([SNAPSHOT, 'restore', snap['name'], '--yes']).returncode
                 if code == 0:
                     subprocess.run(['systemctl', 'reboot'])

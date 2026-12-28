@@ -5,6 +5,7 @@
   build-tools/boot-iso.py FOLDER --disk FILE        that, with a disk to install to (made if missing)
   build-tools/boot-iso.py FOLDER --disk FILE --no-iso    what was installed there, through UEFI
   build-tools/boot-iso.py FOLDER --uefi             the ISO through UEFI and its boot menu
+Add --bios with --disk to install and start by BIOS (GRUB) instead, as older computers do.
 Add --iso FILE for another ISO, such as a release. Add --ssh PORT to reach the test computer's SSH (the installer's option) at localhost:PORT,
 and --open PORT to open one of its ports to the home network at this computer's address.
 
@@ -32,6 +33,7 @@ parser.add_argument('--disk')
 parser.add_argument('--no-iso', action='store_true')
 parser.add_argument('--iso', default=ISO, help='another ISO than the one build-iso.sh made, such as a release')
 parser.add_argument('--uefi', action='store_true')
+parser.add_argument('--bios', action='store_true', help='start by BIOS (GRUB), not UEFI')
 parser.add_argument('--second-disk', help='another disk, as it is: raw')
 parser.add_argument('--minutes', type=float, default=40)
 parser.add_argument('--ssh', type=int, metavar='PORT', help="this computer's port for the test computer's SSH")
@@ -54,7 +56,7 @@ if options.disk:
               '-device', 'virtio-blk-pci,drive=hd,bootindex=2']
 if options.second_disk:
     start += ['-drive', 'file={},format=raw,if=none,id=other,cache=unsafe'.format(options.second_disk), '-device', 'virtio-blk-pci,drive=other']
-if options.uefi or options.disk:
+if options.uefi or options.disk and not options.bios:
     # Kept next to the disk, as it remembers what to start.
     variables = (options.disk or place + '/uefi') + '.vars'
     if not os.path.exists(variables):

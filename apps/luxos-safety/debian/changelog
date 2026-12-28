@@ -1,3 +1,17 @@
+luxos-safety (1.7) noble; urgency=medium
+
+  * The start menu shows for 5 seconds on computers that start with GRUB, so
+    "LuxOS: go back to a snapshot" is there when the computer won't start.
+    Ubuntu's recovery mode entries are left out (a root terminal with no
+    password).
+  * Going back to a snapshot, and the terminal, on that screen ask for an
+    administrator's password: anybody at the keyboard can reach it.
+  * That screen waits for the graphics driver before it shows, and Enter
+    shows it again: the driver taking over the screen could leave it blank.
+    Its start menu entry sets up the screen as the usual entry does.
+
+ -- LuxOS Team <lux@obsrh.life>  Mon, 28 Dec 2026 10:46:32 -0500
+
 luxos-safety (1.6) noble; urgency=medium
 
   * luxos-driver is now luxos-nvidia: the package luxos-driver (the hardware

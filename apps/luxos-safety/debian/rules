@@ -16,6 +16,7 @@ override_dh_auto_install:
 	install -Dm644 -t $(P)/usr/lib/systemd/system *.service *.timer luxos-rescue.target
 	install -Dm755 -t $(P)/usr/lib/luxos luxos-rescue boot/luxos-rescue-entry
 	install -Dm755 boot/42_luxos_rescue $(P)/etc/grub.d/42_luxos_rescue
+	install -Dm644 boot/luxos-menu.cfg $(P)/etc/default/grub.d/90-luxos-menu.cfg
 	install -Dm755 boot/zzz-luxos-rescue $(P)/etc/kernel/postinst.d/zzz-luxos-rescue
 	install -Dm755 boot/zzz-luxos-rescue $(P)/etc/initramfs/post-update.d/zzz-luxos-rescue
 

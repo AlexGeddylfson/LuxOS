@@ -13,6 +13,8 @@ initrd="$(make_system_path_relative_to_its_root /boot/initrd.img)"
 echo "Adding: LuxOS: go back to a snapshot" >&2
 cat <<ENTRY
 menuentry 'LuxOS: go back to a snapshot' --class luxos --class recovery {
+	load_video
+	gfxmode \$linux_gfx_mode
 $(prepare_grub_to_access_device "$device" | sed 's/^/	/')
 	linux	$kernel root=UUID=$root_uuid ro systemd.unit=luxos-rescue.target
 	initrd	$initrd
