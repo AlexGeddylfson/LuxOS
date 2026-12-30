@@ -9,6 +9,8 @@
   model-fit seen                  what was seen when the model ran, as JSON
   model-fit known [MODEL]         LuxOS's tested settings for this model file, if it is one it knows
   model-fit use-known             puts them in model.conf (as root), for the model in it
+  model-fit server                the program that runs the model when it isn't Ollama's llama-server
+                                  (ENGINE in model.conf), or nothing
   model-fit every                 every setting this llama-server has, as JSON (from its --help)
   model-fit tunings               the saved tunings, LuxOS's recommended ones and how one is picked
   model-fit pick FILE NAME [--first]
@@ -23,7 +25,8 @@ what each layer kept in main memory frees. The sizes come from the model file, t
 seen each time it loaded, which corrects them. Speeds come only from what was measured or seen.
 
 The settings are in /etc/luxos/model.conf: CONTEXT, CHATS, ROOM (MB of graphics memory kept free for
-the desktop and programs) and ON_CARD (auto, or how many layers stay in main memory)."""
+the desktop and programs) and ON_CARD (auto, or how many layers stay in main memory). ENGINE names another engine than Ollama's
+llama-server (engines.json): it is used when it is here and made for the card, and Ollama's otherwise."""
 
 import json
 import os
@@ -48,6 +51,12 @@ DEFAULT_DESKTOP = 1024      # MB the desktop and programs take, before any was s
 LOOK_EVERY = float(os.environ.get('LUXOS_FIT_EVERY', 30))     # seconds between looks at a running engine
 COMPUTE_MB = 600            # the engine's working memory at -ub 512, before any load was seen; it grows with -ub
 KNOWN = os.environ.get('LUXOS_KNOWN', '/usr/share/luxos/model-known.json')   # tested settings for some models
+ENGINES = os.environ.get('LUXOS_ENGINES', '/var/lib/luxos/engines')           # where luxos-engine puts them
+ENGINE_LIST = os.environ.get('LUXOS_ENGINE_LIST', '/usr/share/luxos/engines.json')
+STOCK = 'ollama'            # ENGINE=ollama: always Ollama's own llama-server
+STOCK_MOST = 262144         # the most context a setup for another engine gets on Ollama's
+LOWER = (393216, 262144)    # what another engine's context is lowered to while it doesn't fit
+CRASHES, CRASH_HOURS = 3, 1 # this many failures in this time: Ollama's engine from then on
 SPLIT = re.compile(r'^(.*)-(\d{5})-of-(\d{5})\.gguf$')
 CONTEXT_STEPS = [4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 163840, 196608, 262144, 393216, 524288, 1048576]
 
@@ -66,8 +75,8 @@ ENGINE = {
     'batch': (('-b', '--batch-size'), 'int', None),
     'ubatch': (('-ub', '--ubatch-size'), 'int', None),
     'flash_attn': (('-fa', '--flash-attn'), 'word', ('on', 'off', 'auto')),
-    'cache_k': (('-ctk', '--cache-type-k'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0')),
-    'cache_v': (('-ctv', '--cache-type-v'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0')),
+    'cache_k': (('-ctk', '--cache-type-k'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0', 'sjkvarn4')),
+    'cache_v': (('-ctv', '--cache-type-v'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0', 'sjkvarn4')),
     'max_tokens': (('-n', '--n-predict'), 'int', None),
     'kv_unified': (('-kvu', '--kv-unified'), 'flag', None),
     'mlock': (('--mlock',), 'flag', None),
@@ -161,7 +170,9 @@ def every(binary=None):
     """[{name, flags, off (the flag that turns it off, or None), kind: switch|onoff|choice|value, choices,
     value (what it takes, as --help says), default, help, section}], from llama-server --help. Settings
     already in ENGINE (the window shows those above) and NOT_OFFERED are left out."""
-    binary = binary or LLAMA
+    if not binary:
+        server = effective(settings())[1]
+        binary = server['path'] if server else LLAMA
     if binary in _EVERY:
         return _EVERY[binary]
     try:
@@ -322,6 +333,11 @@ def tuning_check(t):
     if not (isinstance(draft, int) and 1 <= draft <= 8):
         raise ValueError('draft-ahead drafts 1 to 8 tokens')
     out['mtp_draft'] = draft
+    server = t.get('server') or ''
+    if server not in ('', STOCK) and server not in load(ENGINE_LIST).get('engines', {}):
+        raise ValueError('there is no engine {}'.format(server))
+    if server:
+        out['server'] = server
     for key, most in (('note', 400), ('model', 300), ('saved', 40)):
         if isinstance(t.get(key), str) and t[key].strip():
             out[key] = t[key].strip()[:most]
@@ -346,12 +362,15 @@ def recommended():
     """LuxOS's tested settings (model-known.json) as tunings: {"LuxOS: NAME": tuning}, each with the
     model file it is for and the graphics memory it was tested with (card_mb)."""
     out = {}
+    card = the_card(settings().get('CARD', ''))
     for one in load(KNOWN).get('models', []):
+        one = for_card(one, card)
         try:
             t = tuning_check({'context': one.get('context') or 32768, 'chats': one.get('chats') or 1,
                               'room': one.get('room') or DEFAULT_ROOM, 'on_card': one.get('on_card', 'auto'),
                               'engine': one.get('engine') or {}, 'extra': one.get('extra') or [],
                               'mtp_draft': int(one.get('mtp_draft') or 3), 'model': one.get('file') or '',
+                              'server': one.get('server') or '',
                               'note': 'Tested on a card with {} GB'.format(round(int(one.get('card_mb') or 0) / 1024))
                               if one.get('card_mb') else 'Tested by LuxOS'})
         except (ValueError, TypeError):
@@ -367,7 +386,7 @@ def tuning_of(conf):
     draft = conf.get('MTP_DRAFT') or '3'
     return tuning_check({'context': c['context'], 'chats': c['chats'], 'room': c['room'], 'on_card': c['on_card'],
                          'engine': {k: v for k, v in engine.items() if v is not None}, 'extra': extra,
-                         'mtp': 'off' if conf.get('MTP') == 'off' else 'auto',
+                         'mtp': 'off' if conf.get('MTP') == 'off' else 'auto', 'server': conf.get('ENGINE') or '',
                          'mtp_draft': int(draft) if draft.isdigit() else 3})
 
 
@@ -402,7 +421,7 @@ def apply_tuning(path, t):
     words = engine_to_args(t['engine'], t['extra'])
     if '--no-webui' in shlex.split(settings(path).get('ARGS', '')) and '--no-webui' not in words:
         words = ['--no-webui'] + words
-    write_conf(path, {'CONTEXT': str(t['context']), 'CHATS': str(t['chats']), 'ROOM': str(t['room']),
+    write_conf(path, {'ENGINE': t.get('server', ''), 'CONTEXT': str(t['context']), 'CHATS': str(t['chats']), 'ROOM': str(t['room']),
                       'ON_CARD': str(t['on_card']), 'MTP': t['mtp'], 'MTP_DRAFT': str(t['mtp_draft']),
                       'ARGS': ' '.join(shlex.quote(w) for w in words)})
 
@@ -499,6 +518,18 @@ MB = 1048576
 
 
 _INFO = {}
+
+
+def info_for(path, args, server):
+    """info() for the engine that runs it. Another one keeps the per-layer token table in main memory by
+    itself, and has working memory of its own."""
+    if not server:
+        return info(path, args)
+    facts = info(path, list(args) + ['-ot', 'per_layer_token_embd=CPU'])
+    if (_arg(args, '-ctk', '--cache-type-k') or '').startswith('sjkvarn'):
+        facts['kv_mb_per_1k'] = round(facts['kv_mb_per_1k'] / 2, 2)
+    facts['compute_mb'] = int(server.get('compute_mb') or facts['compute_mb'])
+    return facts
 
 
 def info(path, args=()):
@@ -633,6 +664,87 @@ def chosen(conf=None):
             'written': 'CONTEXT' in conf, 'card': conf.get('CARD') or '', 'args': args}
 
 
+# ---- another engine than Ollama's llama-server (engines.json; luxos-engine gets them)
+
+def driver():
+    try:
+        with open('/proc/driver/nvidia/version') as f:
+            m = re.search(r'\b(\d{3}\.\d+(?:\.\d+)?)\b', f.read())
+        return m.group(1) if m else ''
+    except OSError:
+        return ''
+
+
+def suits(cards_wanted, card):
+    """Whether the card (one, not several together) is of the kind named ("RTX 3090"; a 3090 Ti too)."""
+    return bool(card and card.get('index') is not None and cards_wanted and cards_wanted in card['name'])
+
+
+def server_for(name, card):
+    """{name, version, path, ...} of the engine called name, when it is here, made for this card and hasn't
+    failed here; else None."""
+    one = load(ENGINE_LIST).get('engines', {}).get(name)
+    if not one or not suits(one.get('cards'), card):
+        return None
+    folder = os.path.join(ENGINES, '{}-{}'.format(name, one['version']))
+    path = os.path.join(folder, one['program'])
+    if not (os.path.exists(os.path.join(folder, '.ok')) and os.access(path, os.X_OK)):
+        return None
+    failed = load(SEEN).get('engine_failed', {})
+    if failed.get('engine') == engine_key(name, one['version']):
+        return None
+    return dict(one, name=name, path=path)
+
+
+def engine_key(name, version):
+    return '{} {} driver {}'.format(name, version, driver())
+
+
+def effective(conf):
+    """(settings, server): the settings as they run, and the engine other than Ollama's that runs them, or
+    None. Settings made for another engine are turned into ones for Ollama's when that one can't run."""
+    args = shlex.split(conf.get('ARGS', ''))
+    special = any((_arg(args, *ENGINE[n][0]) or '').startswith('sjkvarn') for n in ('cache_k', 'cache_v'))
+    name = conf.get('ENGINE') or (next(iter(load(ENGINE_LIST).get('engines', {})), '') if special else '')
+    if not name or 'CONTEXT' not in conf or (name == STOCK and not special):
+        return conf, None
+    # Only for a model it was tested with: another that is put in later may still have ENGINE from before.
+    tested = ((known(conf.get('MODEL') or '') or {}).get('better') or {}).get('server') == name
+    server = server_for(name, the_card(conf.get('CARD', ''))) if tested else None
+    if server:
+        return conf, server
+    if not special:
+        return conf, None
+    # For Ollama's engine: the settings tested with it, if it is a model LuxOS knows.
+    values, extra = engine_from_args(without_ours(args))
+    only = load(ENGINE_LIST).get('engines', {}).get(name, {}).get('only') or \
+        [w for one in load(ENGINE_LIST).get('engines', {}).values() for w in one.get('only', [])]
+    extra = [w for w in extra if w not in only]
+    values.update(cache_k='q8_0', cache_v='q8_0')
+    preset = known(conf.get('MODEL') or '') or {}
+    for key_, value in preset.get('engine', {}).items():
+        if values.get(key_) is None:
+            values[key_] = value
+    add_words(extra, preset.get('extra', []))
+    asked = conf.get('CONTEXT') or ''
+    context = min(int(asked) if asked.isdigit() else 32768, STOCK_MOST)
+    return dict(conf, ARGS=' '.join(shlex.quote(w) for w in engine_to_args(values, extra)), CONTEXT=str(context)), None
+
+
+def add_words(extra, words):
+    """Adds the settings in words to extra, those it hasn't already."""
+    groups = []                     # each flag with the words after it
+    for word in words:
+        if word.startswith('-') or not groups:
+            groups.append([word])
+        else:
+            groups[-1].append(word)
+    have = [extra[i:i + 2] for i in range(len(extra))]
+    for group in groups:
+        if group[:2] not in have and not (len(group) == 1 and group[0] in extra):
+            extra += group
+
+
 # ---- what was seen and measured
 
 def load(path):
@@ -721,6 +833,10 @@ def calibrated(facts, model_key, card_name):
     kv, chat = facts['kv_mb_per_1k'], 40.0
     seen = [r for r in records(model_key, card_name) if r.get('model_used_mb') and r.get('on_card') is not None
             and isinstance(r.get('on_card'), int)]
+    if '@' in model_key:
+        # Another engine fills the card with whatever layers it can, however many were to stay in main
+        # memory: only a load with all of it on the card says what it needs.
+        seen = [r for r in seen if r['on_card'] == 0]
     how = 'from the model file'
     if seen:
         def freed(n):
@@ -763,11 +879,28 @@ def desktop_mb(card=None):
     """What the desktop and programs take on the card: the most seen in the last week, or now if that
     is more (the card's use less the model engines')."""
     days = load(SEEN).get('others', {})
-    recent = sorted(days)[-7:]
-    most = max([days[d] for d in recent] + [DEFAULT_DESKTOP]) if recent else DEFAULT_DESKTOP
+    recent = [days[d] for d in sorted(days)[-7:]]
+    if card and card.get('total'):      # more than half the card was another job (a render, a test), not the desktop
+        recent = [mb for mb in recent if mb <= card['total'] / 2]
+    most = max(recent + [DEFAULT_DESKTOP])
     if card and card.get('used') is not None:
         most = max(most, card['used'] - sum(engines().values()))
     return most
+
+
+SETTLE = (15, 2)            # looks at the card, and seconds between them
+
+
+def settled(card, card_setting=''):
+    """The card, once a model that just stopped has given its memory back: that takes a few seconds, and
+    would be taken for the desktop's use. Another job that stays on the card is counted after that."""
+    for _ in range(SETTLE[0]):
+        usual = desktop_mb(dict(card, used=None))
+        if card['used'] - sum(engines().values()) <= usual + 2048:
+            break
+        time.sleep(SETTLE[1])
+        card = the_card(card_setting) or card
+    return card
 
 
 def fit(cal, context, chats, room, total, others):
@@ -822,7 +955,10 @@ def speeds(model_key, card_name, offload, context, chats):
     return got
 
 
-def plan(context=None, chats=None, room=None, on_card=None, model=None, conf=None):
+def plan(context=None, chats=None, room=None, on_card=None, model=None, conf=None, lower=False):
+    """lower: as it starts. Another engine then gets less context (LOWER) while it doesn't fit, rather
+    than layers in main memory; asked is the context that was set."""
+    conf, server = effective(settings() if conf is None else conf)
     now = chosen(conf)
     model = model or now['model']
     context = context or now['context']
@@ -830,26 +966,37 @@ def plan(context=None, chats=None, room=None, on_card=None, model=None, conf=Non
     room = DEFAULT_ROOM if room is None and not now['written'] else (room if room is not None else now['room'])
     on_card = on_card if on_card is not None else (now['on_card'] if now['on_card'] is not None else 'auto')
     card = the_card(now['card'])
-    facts = info(model, without_ours(now['args']))
-    mkey = key(model, os.path.getsize(model) // MB)
+    facts = info_for(model, without_ours(now['args']), server)
+    mkey = key(model, os.path.getsize(model) // MB) + ('@' + server['name'] if server else '')
     cal = calibrated(facts, mkey, card['name'] if card else '')
     out = {'model': model, 'model_key': mkey, 'name': now['name'] if model == now['model'] else os.path.basename(model),
-           'context': context, 'chats': chats, 'room': room, 'on_card': on_card, 'facts': cal, 'card': card}
+           'context': context, 'asked': context, 'chats': chats, 'room': room, 'on_card': on_card, 'facts': cal,
+           'card': card, 'server': server}
     if not card:
         out.update(fits=None, offload=None, problem='No NVIDIA graphics card answered.')
         return out
+    if lower:
+        card = out['card'] = settled(card, now['card'])
     others = desktop_mb(card)
     out['desktop_mb'] = others
+    step = load(SEEN).get('step', {})
+    stepped = step.get('layers', 0) if step.get('settings') == settings_key(model, context, chats, room, on_card) else 0
+    if server and lower and on_card == 'auto':
+        steps = [context] + [c for c in LOWER if c < context]
+        n = next((i for i, c in enumerate(steps) if fit(cal, c, chats, room, card['total'], others) == (0, True)), len(steps) - 1)
+        if stepped:
+            out['stepped'] = stepped
+        n, stepped = min(n + stepped, len(steps) - 1), max(0, n + stepped - len(steps) + 1)
+        out['context'] = context = steps[n]
     if on_card == 'auto':
         offload, fits = fit(cal, context, chats, room, card['total'], others)
     else:
         offload = max(0, min(int(on_card), cal['layers']))
         fits = needs(cal, context, chats, offload) <= card['total'] - others - room
     used = needs(cal, context, chats, offload)
-    step = load(SEEN).get('step', {})
-    if step.get('settings') == settings_key(model, context, chats, room, on_card):
-        out['stepped'] = step.get('layers', 0)
-        offload = min(cal['layers'], offload + out['stepped'])
+    if stepped:
+        out['stepped'] = out.get('stepped') or stepped
+        offload = min(cal['layers'], offload + stepped)
         used = needs(cal, context, chats, offload)
     context_mb = round(cal['kv_mb_per_1k'] * context / 1024 + cal['chat_mb'] * (chats - 1))
     out.update(offload=offload, fits=fits, model_mb=used, weights_mb=used - context_mb, context_mb=context_mb,
@@ -869,7 +1016,8 @@ def choices(room=None):
     if not base.get('card'):
         return {'problem': base.get('problem'), 'choices': []}
     cal, total, others, room = base['facts'], base['card']['total'], base['desktop_mb'], base['room']
-    most = min(cal.get('context_most') or 262144, 262144)
+    top = 524288 if base.get('server') else 262144
+    most = min(cal.get('context_most') or top, top)
     out = []
     steps = [c for c in CONTEXT_STEPS if c <= most]
     all_on = [c for c in steps if fit(cal, c, 1, room, total, others) == (0, True)]
@@ -902,9 +1050,11 @@ def run_args():
     conf = settings()
     if 'CONTEXT' not in conf:
         return [], 'settings from ARGS, as written'
+    wanted = conf
+    conf, server = effective(conf)
     rest = without_ours(shlex.split(conf.get('ARGS', '')))
     try:
-        p = plan(conf=conf)
+        p = plan(conf=conf, lower=True)
     except (OSError, ValueError) as e:
         return rest + ['-c', conf['CONTEXT'], '-np', conf.get('CHATS') or '1'], \
             'could not read the model file ({}): no fitting'.format(e)
@@ -918,7 +1068,14 @@ def run_args():
         words += ['-ngl', str(p['facts']['layers'] - p['offload']) if p['offload'] else '99']
     why = '{} of {} layers in main memory: about {} MB on the card, {} MB kept free, {} MB for the desktop'.format(
         p['offload'], p['facts']['layers'], p['model_mb'], p['room'], p['desktop_mb'])
-    if p.get('stepped'):
+    if server:
+        why = '{} {}, {} tokens of context{}. '.format(server['name'], server['version'], p['context'],
+              ' ({} set: lowered to fit)'.format(p['asked']) if p['asked'] != p['context'] else '') + why
+    elif conf is not wanted:
+        why = 'Ollama\'s engine, as {} can\'t run here now. '.format(wanted.get('ENGINE') or 'the engine these settings are for') + why
+    if p.get('stepped') and server:
+        why += ' (ran out of graphics memory before: {} steps lower)'.format(p['stepped'])
+    elif p.get('stepped'):
         why += ' (one more each time it ran out of graphics memory: {})'.format(p['stepped'])
     if not p['fits']:
         why += '. It does not fit with this much context: it may run out of graphics memory'
@@ -940,6 +1097,31 @@ def known(model):
     return None
 
 
+def without_words(extra, words):
+    """extra without the settings in words, the prompt cache's size and draft-ahead's own flags."""
+    gone = {w for w in words if w.startswith('-')} | {'--cache-ram', '-cram'}
+    out, i = [], 0
+    while i < len(extra):
+        flag = extra[i].split('=', 1)[0]
+        n = 1
+        while '=' not in extra[i] and i + n < len(extra) and not re.match(r'^-[A-Za-z-]', extra[i + n]):
+            n += 1
+        same_pattern = flag not in ('-ot', '--override-tensor') or extra[i + 1:i + 2] == words[words.index(flag) + 1:words.index(flag) + 2] if flag in words else True
+        if not ((flag in gone and same_pattern) or flag.startswith('--spec-')):
+            out += extra[i:i + n]
+        i += n
+    return out
+
+
+def for_card(one, card):
+    """A model's tested settings for this card: those of its "better" (another engine, on the cards it is
+    for) in place of the usual ones, or as they are."""
+    better = one.get('better') or {}
+    if not suits(better.get('cards'), card):
+        return one
+    return dict({k: v for k, v in one.items() if k != 'better'}, **better)
+
+
 def use_known(path=CONFIG):
     """Puts the tested settings of the model in model.conf into it: its engine settings (others stay),
     draft-ahead and, on a card with the memory it was tested with, its context and conversations.
@@ -948,29 +1130,27 @@ def use_known(path=CONFIG):
     preset = known(conf.get('MODEL') or '')
     if not preset:
         return ''
+    card = the_card(conf.get('CARD', ''))
+    usual, preset = preset, for_card(preset, card) if conf.get('ENGINE') != STOCK else preset
     values, extra = engine_from_args(without_ours(shlex.split(conf.get('ARGS', ''))))
-    big = (the_card(conf.get('CARD', '')) or {}).get('total', 0) >= int(preset.get('card_mb') or 0)
+    if preset.get('server'):        # made for that engine as a whole: only what isn't about it stays
+        values = {k: v for k, v in values.items() if k not in usual.get('engine', {})}
+        extra = without_words(extra, usual.get('extra', []))
+    big = (card or {}).get('total', 0) >= int(preset.get('card_mb') or 0)
     engine = dict(values, **preset.get('engine', {}))
     if not big:     # the larger micro-batch is for the card it was tested on
         for name in ('batch', 'ubatch'):
             if name in preset.get('engine', {}):
                 engine[name] = values.get(name, 512)
     engine_check(engine)
-    groups, words = [], list(preset.get('extra', []))     # each flag with the words after it
-    for word in words:
-        if word.startswith('-') or not groups:
-            groups.append([word])
-        else:
-            groups[-1].append(word)
-    have = [extra[i:i + 2] for i in range(len(extra))]
-    for group in groups:
-        if group[:2] not in have and group != extra[:len(group)]:
-            extra += group
+    add_words(extra, preset.get('extra', []))
     changes = {'ARGS': ' '.join(shlex.quote(w) for w in engine_to_args(engine, extra))}
     if preset.get('mtp_draft'):
         changes['MTP_DRAFT'] = str(int(preset['mtp_draft']))
+    if preset.get('server'):
+        changes['ENGINE'] = preset['server']
     if big:
-        for name in ('context', 'chats', 'on_card'):
+        for name in ('context', 'chats', 'on_card', 'room'):
             if preset.get(name) is not None:
                 changes[name.upper()] = str(preset[name])
     write_conf(path, changes)
@@ -1024,11 +1204,24 @@ def watch(command):
         p = plan(conf=conf) if conf.get('MODEL') else None
     except (OSError, ValueError):
         pass
+    if p and p.get('offload') is not None:      # what luxos-model-run chose, not what would be chosen now
+        for name, flags in (('context', ('-c', '--ctx-size')), ('offload', ('-ncmoe', '--n-cpu-moe'))):
+            word = _arg(command, *flags)
+            if word and word.isdigit():
+                p[name] = int(word)
+            elif name == 'offload' and p['facts']['moe'] and _arg(command, '-ngl', '--gpu-layers') == '99':
+                p[name] = 0
     port = conf.get('PORT') or '1234'
     engine = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    told = threading.Event()        # to stop: what it does then is no failure
+
+    def stop(s, f):
+        told.set()
+        engine.send_signal(s)
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda s, f: engine.send_signal(s))
+        signal.signal(sig, stop)
     ran_out = threading.Event()
+    server = (p or {}).get('server')
 
     def relay():
         for raw in engine.stdout:
@@ -1045,7 +1238,11 @@ def watch(command):
     last = None
     total = {'read': [0.0, 0.0], 'write': [0.0, 0.0]}
     while engine.poll() is None:
-        time.sleep(2 if not loaded else LOOK_EVERY)
+        try:                    # not a plain sleep: when the engine ends, so does this, at once
+            engine.wait(2 if not loaded else LOOK_EVERY)
+            break
+        except subprocess.TimeoutExpired:
+            pass
         if not loaded and healthy(port):
             loaded = True
             last = {}           # the engine's counters start at nothing
@@ -1113,15 +1310,30 @@ def watch(command):
         last = now or last
     reader.join(5)
     code = engine.returncode
+    if server and told.is_set():
+        return code
+    if server and not ran_out.is_set():
+        which = engine_key(server['name'], server['version'])
+
+        def crash(data):
+            old = [t for t in data.get('engine_crashes', []) if time.time() - t < CRASH_HOURS * 3600]
+            data['engine_crashes'] = old + [round(time.time())]
+            if len(data['engine_crashes']) >= CRASHES:
+                data['engine_failed'] = {'engine': which, 'when': time.strftime('%Y-%m-%d %H:%M')}
+                data['engine_crashes'] = []
+                print('model-fit: {} failed {} times: Ollama\'s engine runs the model from now on'.format(server['name'], CRASHES), flush=True)
+        record(crash)
+        return code or 1
     if ran_out.is_set() and p:
-        here = settings_key(p['model'], p['context'], p['chats'], p['room'], p['on_card'])
+        here = settings_key(p['model'], p['asked'], p['chats'], p['room'], p['on_card'])
 
         def step(data):
             old = data.get('step', {})
             n = old.get('layers', 0) + 1 if old.get('settings') == here else 1
             data['step'] = {'settings': here, 'layers': n, 'when': time.strftime('%Y-%m-%d %H:%M')}
         record(step)
-        print('model-fit: it ran out of graphics memory; next time one more layer stays in main memory', flush=True)
+        print('model-fit: it ran out of graphics memory; next time ' +
+              ('it gets less context' if server else 'one more layer stays in main memory'), flush=True)
         return code or 1
     return code
 
@@ -1160,6 +1372,10 @@ def main(argv):
     elif what == 'use-known':
         said = use_known()
         print(said or 'model-fit: LuxOS has no tested settings for this model', file=sys.stderr if not said else sys.stdout)
+    elif what == 'server':
+        server = effective(settings())[1]
+        if server:
+            print(server['path'])
     elif what == 'every':
         print(json.dumps(every(), indent=1))
     elif what == 'tunings':

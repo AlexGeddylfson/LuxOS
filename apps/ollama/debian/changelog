@@ -1,3 +1,34 @@
+ollama (0.40.25+luxos19) noble; urgency=medium
+
+  * The model stops as soon as its engine has: it could wait until it was killed, 15 seconds later.
+  * luxos-model shows the prompt cache that llamAmpere really gets (8 GB at most).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 18:05:00 -0500
+
+ollama (0.40.25+luxos18) noble; urgency=medium
+
+  * A model that starts while another one is still leaving the graphics card waits for its memory,
+    rather than taking it for the desktop's use (Qwen4 got 256K of context instead of 512K).
+  * llamAmpere's memory use is learned only from starts with the whole model on the card, so that one
+    start on a full card doesn't shrink the next ones.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 17:55:00 -0500
+
+ollama (0.40.25+luxos17) noble; urgency=medium
+
+  * Qwen4 35B A3B (IQ3_S) on an RTX 3090 runs with llamAmpere, an engine tuned for that card: 512K
+    of context over three chats where it was 256K, and tool tasks at 178-231 tokens a second where
+    they ran at 128-131, with the same accuracy in LuxOS's tests.
+  * After this update, a computer with that model and card gets the engine by itself (2.1 GB, checked),
+    puts the tested settings in once, and starts the model again when it is idle. The name, sharing,
+    card and other settings stay; the old ones are kept in model.conf.before-llamampere.
+  * It gives the model less context if 512K doesn't fit, and goes back to Ollama's engine if
+    llamAmpere can't run or fails three times in an hour. Other cards and models: nothing changes.
+  * sudo luxos-model engine auto|ollama chooses; luxos-model says which one runs.
+  * model-fit: another job on the card (a render, a test) is no longer taken for the desktop's use.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 17:40:00 -0500
+
 ollama (0.40.25+luxos16) noble; urgency=medium
 
   * Tunings: the model's settings saved under a name (/etc/luxos/model-tunings.json), LuxOS's

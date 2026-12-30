@@ -16,6 +16,10 @@ override_dh_auto_install:
 	install -Dm755 model-measure $D/usr/lib/luxos/model-measure
 	install -Dm644 data/model-measured.json $D/usr/share/luxos/model-measured.json
 	install -Dm644 data/model-known.json $D/usr/share/luxos/model-known.json
+	install -Dm644 data/engines.json $D/usr/share/luxos/engines.json
+	install -Dm755 luxos-engine $D/usr/lib/luxos/luxos-engine
+	install -Dm644 luxos-engine.service $D/usr/lib/systemd/system/luxos-engine.service
+	install -Dm644 luxos-engine.timer $D/usr/lib/systemd/system/luxos-engine.timer
 	install -Dm755 luxos-ollama $D/usr/lib/luxos/luxos-ollama
 	install -Dm644 model.conf $D/etc/luxos/model.conf
 	install -Dm644 ollama.service $D/usr/lib/systemd/system/ollama.service
@@ -28,6 +32,9 @@ override_dh_installsystemd:
 	dh_installsystemd --name=luxos-model --no-start --no-stop-on-upgrade luxos-model.service
 	# Started by luxos-model itself; starting it alone would start the model too.
 	dh_installsystemd --name=luxos-model-awake --no-start --no-stop-on-upgrade luxos-model-awake.service
+
+	# Gets a tested engine for the model and card, when there is one: a few minutes after each start.
+	dh_installsystemd --name=luxos-engine --no-start --no-stop-on-upgrade luxos-engine.service luxos-engine.timer
 
 # They are ready-made programs.
 override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_makeshlibs:

@@ -1,0 +1,17 @@
+[Unit]
+Description=Gets the engine LuxOS tested for the AI model on this graphics card
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/proc/driver/nvidia/version
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/luxos/luxos-engine
+# No connection, or no room yet: again later.
+Restart=on-failure
+RestartSec=30min
+TimeoutStartSec=infinity
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+ProtectHome=read-only

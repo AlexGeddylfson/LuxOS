@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "about": "Engines other than Ollama's llama-server that LuxOS tested. luxos-engine gets one when the model in use has tested settings for it on this card (\"better\" in model-known.json); ENGINE in model.conf names it. cards: only these. only: flags Ollama's engine doesn't have. compute_mb: its working memory, before a load was seen.",
+ "engines": {
+  "llamampere": {
+   "version": "0.9.6.3",
+   "about": "llama.cpp tuned for RTX 30 cards, by JakeATX (MIT). https://github.com/JakeATX/llamAmpere",
+   "url": "https://github.com/JakeATX/llamAmpere/releases/download/v0.9.6.3/llamampere-v0.9.6.3-linux-x86_64-cuda12-server.tar",
+   "sha256": "5ab34becf31983fcc1bb34e9f398bbd5712e0664b3ccc1adb9951cb0f85711cd",
+   "size": 2108078080,
+   "program": "llama-server",
+   "cards": "RTX 3090",
+   "driver": 550,
+   "compute_mb": 2500,
+   "cache_ram_mb": 8192,
+   "only": ["--no-spec-mb-mtp", "--no-cache-disk"]
+  }
+ }
+}

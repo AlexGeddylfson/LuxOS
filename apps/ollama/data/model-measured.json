@@ -197,6 +197,8 @@
    "load_seconds": 6.9,
    "when": "2026-12-28",
    "source": "LuxOS"
-  }
+  },
+  {"model": "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-abliterated-00001-of-00002.gguf:15844@llamampere", "card": "NVIDIA GeForce RTX 3090", "context": 524288, "chats": 3, "on_card": 0, "write": 207.3, "read": 4300.0, "runs": 16, "model_used_mb": 19926, "when": "2026-12-30"},
+  {"model": "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-abliterated-00001-of-00002.gguf:15844", "card": "NVIDIA GeForce RTX 3090", "context": 262144, "chats": 3, "on_card": 0, "write": 120.0, "read": 3200.0, "runs": 10, "model_used_mb": 21150, "when": "2026-12-30"}
  ]
 }

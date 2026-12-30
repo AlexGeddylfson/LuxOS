@@ -16,6 +16,9 @@ sudo luxos-model use NAME                       run another of them. The setting
                                                 was running are kept, and come back with it
 sudo luxos-model card N|N,M|all                 which graphics card(s) it loads on, counted in the
                                                 order of their slots, as nvidia-smi does
+sudo luxos-model engine auto|ollama             which engine runs it: auto uses a faster one where
+                                                LuxOS tested it with this model and card; ollama
+                                                always uses the one that comes with Ollama
 sudo luxos-model remove NAME                    remove a model that isn't running: a file copied
                                                 here, or one of Ollama's. A file used where it is
                                                 stays; only its saved settings go
@@ -126,7 +129,7 @@ use)
     [ -n "$model" ] || { rm -f "$new"; echo "No model called $want here. See luxos-model list" >&2; exit 1; }
     [ "$(head -c 4 -- "$model")" = GGUF ] || { rm -f "$new"; echo "$model is not a GGUF model." >&2; exit 1; }
     runuser -u ollama -- test -r "$model" || { rm -f "$new"; echo "The model service may not read $model." >&2; exit 1; }
-    grep -vE '^(NAME|MODEL|MMPROJ|ARGS|CONTEXT|CHATS|ROOM|ON_CARD)=' "$CONFIG" > "$new"
+    grep -vE '^(NAME|MODEL|MMPROJ|ARGS|CONTEXT|CHATS|ROOM|ON_CARD|ENGINE)=' "$CONFIG" > "$new"
     printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\nARGS="%s"\n' "$want" "$model" "$mmproj" "$FIRST_ARGS" >> "$new"
     printf "$FIRST_FIT" >> "$new"
   fi
@@ -159,16 +162,22 @@ status)
   if [ -n "$NAME" ]; then
     echo "Service: $(systemctl is-active luxos-model || true), $(luxos-mode)"
     MTP=auto ARGS=; . "$CONFIG"
+    server="$(/usr/lib/luxos/model-fit server 2>/dev/null || true)"
+    if [ -n "$server" ]; then echo "Engine: $(basename "$(dirname "$server")"), tested by LuxOS with this model and card"; else echo "Engine: Ollama's"; fi
     case " $ARGS " in *" --spec-type "*|*" --spec-type="*) spec=1 ;; *) spec= ;; esac
     if [ -n "$spec" ]; then echo "Draft-ahead: as ARGS sets it (--spec-type)"
     elif [ "$MTP" = off ]; then echo "Draft-ahead: off (MTP=off)"
+    elif [ -n "$server" ]; then echo "Draft-ahead: on, as long as suits the text"
     elif /usr/lib/luxos/gguf-mtp "$MODEL" >/dev/null 2>&1; then echo "Draft-ahead: on, the model has the layer for it"
     else echo "Draft-ahead: no, the model has no layer for it"; fi
     CACHE_RAM=auto CARD= MMPROJ=; . "$CONFIG"
     case " $ARGS " in
       *" --cache-ram "*|*" --cache-ram="*|*" -cram "*) echo "Prompt cache: as ARGS sets it (--cache-ram)" ;;
       *) case "$CACHE_RAM" in
-           ''|auto) echo "Prompt cache: $(/usr/lib/luxos/model-cache-ram "$MODEL" "$MMPROJ" "$CARD" 2>/dev/null) MB, worked out from this computer's memory (CACHE_RAM=auto)" ;;
+           ''|auto) cache="$(/usr/lib/luxos/model-cache-ram "$MODEL" "$MMPROJ" "$CARD" 2>/dev/null)"
+               # Another engine than Ollama's gets 8 GB at most (luxos-model-run).
+               if [ -n "$(/usr/lib/luxos/model-fit server 2>/dev/null)" ] && [ "${cache:-0}" -gt 8192 ]; then cache=8192; fi
+               echo "Prompt cache: $cache MB, worked out from this computer's memory (CACHE_RAM=auto)" ;;
            off|0) echo "Prompt cache: off (CACHE_RAM)" ;;
            *) echo "Prompt cache: $CACHE_RAM MB (CACHE_RAM)" ;;
          esac ;;
@@ -216,7 +225,7 @@ import)
   }
   model="$(bring "$model")"; if [ -n "$mmproj" ]; then mmproj="$(bring "$mmproj")"; fi
   new="$(mktemp "$CONFIG.XXXX")"
-  grep -vE '^(NAME|MODEL|MMPROJ)=' "$CONFIG" > "$new"
+  grep -vE '^(NAME|MODEL|MMPROJ|ENGINE)=' "$CONFIG" > "$new"
   printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\n' "$name" "$model" "$mmproj" >> "$new"
   chmod 644 "$new"; mv "$new" "$CONFIG"
   touch "$PLACE/.ready"
@@ -242,6 +251,17 @@ card)
   # LATER=1: it restarts in a moment anyway (the bar's menu changes both at once).
   if [ -z "${LATER:-}" ] && systemctl is-enabled --quiet luxos-model && ai_mode; then systemctl restart luxos-model; fi
   if [ -n "$want" ]; then echo "It loads on card $want."; else echo "It loads on every card."; fi ;;
+engine)
+  [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
+  case "${2:-}" in
+  auto) /usr/lib/luxos/luxos-engine again; systemctl start --no-block luxos-engine
+    echo "If LuxOS has a faster engine for this model and card, it is fetched now and takes over when the model is idle." ;;
+  ollama)
+    /usr/lib/luxos/luxos-engine stock
+    if systemctl is-active --quiet luxos-model; then systemctl restart luxos-model; fi
+    echo "Ollama's engine runs the model." ;;
+  *) usage >&2; exit 2 ;;
+  esac ;;
 remove)
   [ "$(id -u)" = 0 ] || { echo "Run it with sudo." >&2; exit 1; }
   want="${2:?which model? See luxos-model list}"

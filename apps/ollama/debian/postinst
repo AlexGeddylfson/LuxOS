@@ -14,3 +14,8 @@ fi
 if [ "$1" = configure ] && [ -d /run/systemd/system ] && systemctl is-active --quiet luxos-model; then
   systemctl start luxos-model-awake || true
 fi
+# A computer whose model and card have a faster engine that LuxOS tested gets it now, in the background.
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  systemctl start luxos-engine.timer || true
+  systemctl start --no-block luxos-engine.service || true
+fi

@@ -14,7 +14,18 @@
    "engine": {"batch": 2048, "ubatch": 2048, "flash_attn": "on", "cache_k": "q8_0", "cache_v": "q8_0", "kv_unified": true,
               "max_tokens": 16384, "temp": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5},
    "extra": ["-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on"],
-   "why": "Tested 2026-12-30 on an RTX 3090: 111-129 tokens a second writing, ~3,200 reading a 95K prompt, 33 of 33 tool tasks with prompts of 43K-180K. The model's own sampling defaults made it loop on tool calls with thinking off. Part 2 is a per-layer token table, kept in main memory."
+   "why": "Tested 2026-12-30 on an RTX 3090: 111-129 tokens a second writing, ~3,200 reading a 95K prompt, 33 of 33 tool tasks with prompts of 43K-180K. The model's own sampling defaults made it loop on tool calls with thinking off. Part 2 is a per-layer token table, kept in main memory.",
+   "better": {
+    "cards": "RTX 3090",
+    "server": "llamampere",
+    "context": 524288,
+    "chats": 3,
+    "room": 512,
+    "engine": {"flash_attn": "on", "cache_k": "sjkvarn4", "cache_v": "sjkvarn4", "kv_unified": true,
+               "max_tokens": 16384, "temp": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5},
+    "extra": ["--no-spec-mb-mtp", "--no-cache-disk"],
+    "why": "Tested 2026-12-30 on an RTX 3090 with llamAmpere 0.9.6.3: 178-231 tokens a second in tool tasks at 95K and 130-140 at 373K, 17 of 17 tool tasks, 39 of 40 facts found in a 420K log (Ollama's engine: 39 of 40 at 210K). --no-spec-mb-mtp: only drafts the model itself would have written are kept. No batch sizes: it chooses them by the free memory."
+   }
   }
  ]
 }

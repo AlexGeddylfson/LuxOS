@@ -52,9 +52,9 @@ A Crane of your own instead of Gate works too, if it listens on a socket (`uvico
 
 ## 4. On each LuxOS computer and phone
 
-- **Crane**: in the Crane app's settings, the server's address, such as `http://192.168.1.88:8888`, and
+- **Crane**: in the Crane app's settings, the server's address, such as `http://192.168.1.100:8888`, and
   sign in. The bar, the corner and `ask` follow. If it says it is offline, the status strip says why.
-- **Poly**: the Poly app's sign-in: `http://192.168.1.88:8899`.
+- **Poly**: the Poly app's sign-in: `http://192.168.1.100:8899`.
 - **Phones**: the Poly app, the same address.
 
 ## When something is wrong

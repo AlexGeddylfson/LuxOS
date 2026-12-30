@@ -83,15 +83,15 @@ class Base(unittest.TestCase):
         with open(self.conf, 'w') as f:
             f.write('NAME=test\nMODEL=%s\nMMPROJ=\nPORT=1299\nARGS="%s"\n%s' % (self.model, args, extra))
 
-    def card(self, total, used, apps=''):
+    def card(self, total, used, apps='', name='Test Card'):
         with open(os.path.join(self.bin, 'nvidia-smi'), 'w') as f:
             f.write(textwrap.dedent('''\
                 #!/bin/sh
                 case "$*" in
-                  *query-gpu*) echo "0, Test Card, %d, %d" ;;
+                  *query-gpu*) echo "0, %s, %d, %d" ;;
                   *query-compute-apps*) printf '%s' ;;
                 esac
-                ''' % (total, used, apps)))
+                ''' % (name, total, used, apps)))
         os.chmod(os.path.join(self.bin, 'nvidia-smi'), 0o755)
 
 

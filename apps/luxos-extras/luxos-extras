@@ -321,6 +321,8 @@ def fetch_gguf(name, extra):
     subprocess.run(['luxos-model', 'import', model, '--in-place', '--name', extra['model'], *(['--mmproj', mmproj] if mmproj else [])], check=True)
     subprocess.run(['/usr/lib/luxos/model-fit', 'use-known'])         # its tested settings, if LuxOS has them
     subprocess.run(['systemctl', 'restart', 'luxos-model'])
+    # A faster engine that LuxOS tested with it on this card, if there is one: it takes over once it is here.
+    subprocess.run(['systemctl', 'start', '--no-block', 'luxos-engine'])
     use(extra['model'])         # Crane's model now, as an Ollama one becomes (use restarts Crane)
 
 

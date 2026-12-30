@@ -310,8 +310,8 @@ class Window(Gtk.Window):
         ('batch', 'Batch', ['128', '256', '512', '1024', '2048', '4096', '8192'], 'Tokens read at once: more is faster to read a long prompt, and uses more memory.'),
         ('ubatch', 'Micro-batch', ['128', '256', '512', '1024', '2048', '4096'], 'The part of a batch worked on at once.'),
         ('flash_attn', 'Flash attention', ['on', 'off', 'auto'], 'Faster and smaller. Needed for a compressed cache.'),
-        ('cache_k', 'Cache (keys)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0'], 'q8_0 halves the context\'s memory and is nearly as good.'),
-        ('cache_v', 'Cache (values)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0'], ''),
+        ('cache_k', 'Cache (keys)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0', 'sjkvarn4'], 'q8_0 halves the context\'s memory and is nearly as good. sjkvarn4 is llamAmpere\'s, a quarter: only where LuxOS tested it.'),
+        ('cache_v', 'Cache (values)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0', 'sjkvarn4'], ''),
     ]
     FLAGS = [
         ('kv_unified', 'One cache shared by the conversations (recommended)'),

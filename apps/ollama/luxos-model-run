@@ -1,12 +1,15 @@
 #!/bin/bash
 # Runs the model described in /etc/luxos/model.conf with the llama-server that
-# comes with Ollama.
+# comes with Ollama, or the engine ENGINE names.
 set -eu
-NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3 CACHE_RAM=auto
+NAME= MODEL= MMPROJ= HOST=127.0.0.1 PORT=1234 ARGS= CARD= MTP=auto MTP_DRAFT=3 CACHE_RAM=auto ENGINE=
 # LUXOS_MODEL_CONF and LUXOS_LIB: for tests; the service uses neither.
 CONF="${LUXOS_MODEL_CONF:-/etc/luxos/model.conf}" LIB="${LUXOS_LIB:-/usr/lib/luxos}"
 . "$CONF"
 more=()
+# Another engine than Ollama's llama-server (ENGINE; engines.json), when it is here and suits the card.
+# model-fit args gives the settings for the one that runs.
+server="$("$LIB/model-fit" server 2>/dev/null || true)"
 # Context, conversations at once and the layers kept in main memory: for a model.conf with CONTEXT,
 # model-fit works them out so that the model fits on the card with ROOM to spare (why, in the log),
 # and gives back ARGS without them. A model.conf from before CONTEXT keeps ARGS as it is.
@@ -23,13 +26,19 @@ case " $ARGS " in
       off) CACHE_RAM=0 ;;
     esac
     [[ "$CACHE_RAM" =~ ^[0-9]+$ ]] || CACHE_RAM=0
+    # That engine keeps more beside the cache in main memory: tested with 8 GB.
+    if [ -n "$server" ] && [ "$CACHE_RAM" -gt 8192 ]; then CACHE_RAM=8192; fi
     more+=(--cache-ram "$CACHE_RAM") ;;
 esac
 # The vision part stays in main memory: graphics memory is for the model.
 if [ -n "$MMPROJ" ]; then more+=(--mmproj "$MMPROJ" --no-mmproj-offload); fi
 # Ollama tells the engine where its part for NVIDIA cards is. Without that it runs on the processor
 # only, which is far too slow.
-if [ -e /proc/driver/nvidia/version ]; then
+if [ -n "$server" ]; then
+  # It brings its own libraries for the card; the service's settings for Ollama's would mix them up.
+  unset GGML_BACKEND_PATH
+  export LD_LIBRARY_PATH="${server%/*}"
+elif [ -e /proc/driver/nvidia/version ]; then
   for gpu in /usr/lib/ollama/cuda_v*; do
     [ -e "$gpu/libggml-cuda.so" ] || continue
     export LD_LIBRARY_PATH="$gpu:/usr/lib/ollama" GGML_BACKEND_PATH="$gpu/libggml-cuda.so"
@@ -38,8 +47,11 @@ fi
 # Draft-ahead: a model with a built-in multi-token-prediction layer drafts a few tokens ahead and the
 # model checks them, 1.5-2.4 times as fast with the same answers (Qwen3.8 27B on a 3090). Only for
 # models that have the layer, and not if ARGS chooses speculative decoding itself.
-case " $ARGS " in *" --spec-type "*|*" --spec-type="*) MTP=off ;; esac
-if [ "$MTP" != off ] && "$LIB/gguf-mtp" "$MODEL" >/dev/null 2>&1; then
+if [ -z "$server" ]; then case " $ARGS " in *" --spec-type "*|*" --spec-type="*) MTP=off ;; esac; fi
+if [ -n "$server" ]; then
+  # It drafts by itself, with a length it adapts.
+  case " $ARGS " in *" --spec-type "*|*" --spec-type="*) ;; *) if [ "$MTP" = off ]; then more+=(--spec-type none); fi ;; esac
+elif [ "$MTP" != off ] && "$LIB/gguf-mtp" "$MODEL" >/dev/null 2>&1; then
   more+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DRAFT")
 fi
 # The card(s) it loads on, counted by slot as nvidia-smi and "luxos-model card" do (CUDA's own order
@@ -50,4 +62,4 @@ if [ -n "$CARD" ]; then export CUDA_VISIBLE_DEVICES="$CARD"; fi
 # Under model-fit's watch: it writes down the memory and speed the model was seen with (for the card
 # window), and if the model runs out of graphics memory, the next start keeps one more layer in main
 # memory. --metrics: the speeds it reads.
-exec "$LIB/model-fit" watch -- /usr/lib/ollama/llama-server --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" --metrics "${more[@]}" $ARGS
+exec "$LIB/model-fit" watch -- "${server:-/usr/lib/ollama/llama-server}" --model "$MODEL" --alias "$NAME" --host "$HOST" --port "$PORT" --metrics "${more[@]}" $ARGS

@@ -125,11 +125,17 @@ def main():
     a = p.parse_args()
 
     conf = settings()
+    # The engine that runs it (model-fit): Ollama's, or another that LuxOS tested with this model and card.
+    said = subprocess.run(['/usr/lib/luxos/model-fit', 'server'], capture_output=True, text=True)
+    server = said.stdout.strip() if said.returncode == 0 else ''
+    if not server and 'sjkvarn' in conf.get('ARGS', ''):       # settings for one that isn't here
+        fitted = subprocess.run(['/usr/lib/luxos/model-fit', 'args'], capture_output=True, text=True).stdout
+        conf['ARGS'] = ' '.join(shlex.quote(w) for w in fitted.splitlines())
     args = shlex.split(conf.get('ARGS', ''))
     value = lambda *names: next((args[i + 1] for i, w in enumerate(args[:-1]) if w in names), None)
     context = a.context or int(value('-c', '--ctx-size') or 32768)
     chats = a.chats or int(value('-np', '--parallel') or 1)
-    cmd = [ENGINE, '--model', conf['MODEL'], '--alias', conf.get('NAME') or 'model',
+    cmd = [server or ENGINE, '--model', conf['MODEL'], '--alias', conf.get('NAME') or 'model',
            '--host', '127.0.0.1', '--port', str(a.port), '-c', str(context), '-np', str(chats),
            '--cache-ram', str(a.cache_ram), '-lv', '3']
     if conf.get('MMPROJ'):
@@ -137,10 +143,14 @@ def main():
     rest = without_ours(args)
     if os.environ.get('MEASURE_NO_OT'):
         rest = [w for i, w in enumerate(rest) if w != '-ot' and (i == 0 or rest[i - 1] != '-ot')]
-    if '--spec-type' not in rest and conf.get('MTP', 'auto') != 'off' and \
+    if server and conf.get('MTP') == 'off':
+        rest += ['--spec-type', 'none']
+    if not server and '--spec-type' not in rest and conf.get('MTP', 'auto') != 'off' and \
             subprocess.run(['/usr/lib/luxos/gguf-mtp', conf['MODEL']], capture_output=True).returncode == 0:
         rest += ['--spec-type', 'draft-mtp', '--spec-draft-n-max', conf.get('MTP_DRAFT', '3')]
-    if a.on_card == 'auto':
+    if server and a.on_card == 'auto':
+        cmd += ['-ngl', '99']
+    elif a.on_card == 'auto':
         cmd += ['-ngl', 'auto', '--fit', 'on', '--fit-target', str(a.room)]
     else:
         cmd += ['-ngl', '99', '--fit', 'off', '--n-cpu-moe', str(int(a.on_card))]
@@ -151,6 +161,9 @@ def main():
         if gpu.startswith('cuda_v') and os.path.exists('/usr/lib/ollama/%s/libggml-cuda.so' % gpu):
             env['LD_LIBRARY_PATH'] = '/usr/lib/ollama/%s:/usr/lib/ollama' % gpu
             env['GGML_BACKEND_PATH'] = '/usr/lib/ollama/%s/libggml-cuda.so' % gpu
+    if server:
+        env['LD_LIBRARY_PATH'] = os.path.dirname(server)
+        env.pop('GGML_BACKEND_PATH', None)
     if conf.get('CARD'):
         env['CUDA_VISIBLE_DEVICES'] = conf['CARD']
 

@@ -1,0 +1,248 @@
+#!/usr/bin/python3 -I
+"""luxos-engine: gets the engine LuxOS tested for the AI model on this graphics card, and switches to it.
+
+  luxos-engine          (luxos-engine.service, as root) if the model in /etc/luxos/model.conf has tested
+                        settings for another engine on this card ("better" in model-known.json): download
+                        that engine, check it, put the settings in, and start the model again with it once
+                        the model is idle. Nothing for any other model or card.
+  luxos-engine stock    Ollama's engine from now on (luxos-model engine ollama)
+  luxos-engine again    undoes that, and forgets that the engine failed (luxos-model engine auto)
+
+The settings are put in once for each model (switched.json): what the person changes after that stays. The
+model.conf from before is kept as model.conf.before-ENGINE."""
+
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+
+FIT = os.environ.get('LUXOS_MODEL_FIT', '/usr/lib/luxos/model-fit')
+SPARE = 3 * 10**9                       # bytes left free on the drive
+IDLE_LOOKS, IDLE_EVERY = 6, 10          # idle this many looks in a row, seconds apart
+IDLE_WAIT = 12 * 3600                   # then leave it for the model's next start
+
+
+def model_fit():
+    loader = importlib.machinery.SourceFileLoader('model_fit', FIT)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('model_fit', loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    return module
+
+
+def say(text):
+    print(text, flush=True)
+
+
+class WontStart(Exception):
+    """The engine is here and is the right file, but doesn't start on this computer."""
+
+
+def fetch(url, right, size, to):
+    """Downloads url to the file `to`, carrying on where a broken download stopped; checks its SHA-256."""
+    if not re.fullmatch(r'[0-9a-f]{64}', right) or not url.startswith('https://'):
+        raise ValueError('the engine\'s download is not written right')
+    for _ in range(5):
+        have = os.path.getsize(to) if os.path.exists(to) else 0
+        if have >= size:
+            break
+        ask = urllib.request.Request(url, headers={'User-Agent': 'luxos-engine', 'Range': 'bytes={}-'.format(have)})
+        try:
+            with urllib.request.urlopen(ask, timeout=60) as answer, open(to, 'ab' if have and answer.status == 206 else 'wb') as file:
+                shutil.copyfileobj(answer, file, 1 << 20)
+        except OSError as problem:
+            say('The download stopped ({}); trying again.'.format(problem))
+            time.sleep(5)
+    digest = hashlib.sha256()
+    with open(to, 'rb') as file:
+        for block in iter(lambda: file.read(1 << 20), b''):
+            digest.update(block)
+    if digest.hexdigest() != right:
+        if os.path.getsize(to) >= size:
+            os.unlink(to)               # wrong, not unfinished: not carried on from
+        raise OSError('the engine\'s download is not complete, or not the file LuxOS tested')
+
+
+def unpack(archive, folder):
+    """The archive's files, without the folder they are in there, into folder (made anew, root's)."""
+    new = folder + '.new'
+    shutil.rmtree(new, ignore_errors=True)
+    os.makedirs(new, 0o755)
+    with tarfile.open(archive) as tar:
+        tar.extractall(new, filter='data')
+    inside = os.listdir(new)
+    if len(inside) == 1 and os.path.isdir(os.path.join(new, inside[0])):
+        os.rename(os.path.join(new, inside[0]), new + '.in')
+        os.rmdir(new)
+        os.rename(new + '.in', new)
+    os.chmod(new, 0o755)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.rename(new, folder)
+
+
+def get(fit, name, one):
+    """The engine's folder, downloaded and checked if it isn't there yet."""
+    folder = os.path.join(fit.ENGINES, '{}-{}'.format(name, one['version']))
+    ok = os.path.join(folder, '.ok')
+    if os.path.exists(ok):
+        return folder
+    os.makedirs(fit.ENGINES, 0o755, exist_ok=True)
+    os.chmod(fit.ENGINES, 0o755)
+    archive = os.path.join(fit.ENGINES, name + '-' + one['version'] + '.tar.part')
+    here = os.path.getsize(archive) if os.path.exists(archive) else 0
+    if shutil.disk_usage(fit.ENGINES).free < 2 * one['size'] - here + SPARE:
+        raise OSError('{} needs {:.0f} GB free on the system drive while it is set up'.format(name, (2 * one['size'] + SPARE) / 1e9))
+    say('Getting {} {} ({:.1f} GB)'.format(name, one['version'], one['size'] / 1e9))
+    fetch(one['url'], one['sha256'], one['size'], archive)
+    unpack(archive, folder)
+    program = os.path.join(folder, one['program'])
+    said = subprocess.run([program, '--version'], capture_output=True, text=True, timeout=120,
+                          env={'PATH': '/usr/bin:/bin', 'LD_LIBRARY_PATH': folder})
+    if said.returncode:
+        shutil.rmtree(folder, ignore_errors=True)
+        os.unlink(archive)
+        raise WontStart((said.stderr or said.stdout).strip()[-300:])
+    open(ok, 'w').close()
+    os.unlink(archive)
+    return folder
+
+
+def switched_file(fit):
+    return os.path.join(fit.ENGINES, 'switched.json')
+
+
+def set_engine(fit, value):
+    fit.write_conf(fit.CONFIG, {'ENGINE': value})
+
+
+def running():
+    """The program that runs the model now (luxos-model's llama-server), or ''."""
+    out = subprocess.run(['systemctl', 'show', 'luxos-model', '-p', 'ControlGroup', '--value'], capture_output=True, text=True).stdout.strip()
+    try:
+        with open('/sys/fs/cgroup{}/cgroup.procs'.format(out)) as file:
+            for pid in file.read().split():
+                path = os.readlink('/proc/{}/exe'.format(pid))
+                if os.path.basename(path.replace(' (deleted)', '')) == 'llama-server':
+                    return path
+    except OSError:
+        pass
+    return ''
+
+
+def busy(port):
+    """Whether the model works on something, or isn't ready to say."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:{}/metrics'.format(port), timeout=5) as answer:
+            text = answer.read().decode()
+    except OSError:
+        return True
+    return any(float(n) > 0 for n in re.findall(r'^llamacpp:requests_(?:processing|deferred)\s+([0-9.e+]+)', text, re.M))
+
+
+def restart_when_idle(want, port):
+    """Starts the model again so that `want` runs it, when it isn't answering anyone. Not running (off,
+    the card lent, a game): nothing, its next start uses it."""
+    looks, until = 0, time.monotonic() + IDLE_WAIT
+    while time.monotonic() < until:
+        now = running()
+        if not now or now == want:
+            return
+        looks = 0 if busy(port) else looks + 1
+        if looks >= IDLE_LOOKS:
+            say('The model is idle: starting it again with the new engine.')
+            subprocess.run(['systemctl', 'restart', '--no-block', 'luxos-model'])
+            return
+        time.sleep(IDLE_EVERY)
+    say('The model was busy all along: its next start uses the new engine.')
+
+
+def clean(fit, engines):
+    """Removes versions of engines LuxOS no longer uses, unless one runs."""
+    keep = {'{}-{}'.format(n, e['version']) for n, e in engines.items()}
+    now = running()
+    for entry in os.listdir(fit.ENGINES) if os.path.isdir(fit.ENGINES) else []:
+        path = os.path.join(fit.ENGINES, entry)
+        if os.path.isdir(path) and re.sub(r'-[0-9][\w.]*$', '', entry) in engines and entry not in keep and not now.startswith(path + '/'):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def main(argv):
+    if argv[:1] in (['-h'], ['--help']):
+        print(__doc__.strip())
+        return 0
+    if os.geteuid() and not os.environ.get('LUXOS_ENGINES'):
+        print('Run it with sudo.', file=sys.stderr)
+        return 1
+    fit = model_fit()
+    conf = fit.settings()
+    if argv[:1] == ['stock']:
+        set_engine(fit, fit.STOCK)
+        return 0
+    done = fit.load(switched_file(fit))
+    if argv[:1] == ['again']:
+        if conf.get('ENGINE') == fit.STOCK:
+            set_engine(fit, '')
+        done.pop(conf.get('MODEL', ''), None)
+        done.pop('wont_start', None)
+        os.makedirs(fit.ENGINES, 0o755, exist_ok=True)
+        fit.save(switched_file(fit), done)
+        fit.record(lambda data: [data.pop(k, None) for k in ('engine_failed', 'engine_crashes')])
+        owner = os.stat(fit.STATE) if os.path.isdir(fit.STATE) else None
+        if owner and os.path.exists(fit.SEEN) and not os.geteuid():
+            os.chown(fit.SEEN, owner.st_uid, owner.st_gid)      # the model service writes it
+        return 0
+    engines = fit.load(fit.ENGINE_LIST).get('engines', {})
+    clean(fit, engines)
+    model = conf.get('MODEL') or ''
+    card = fit.the_card(conf.get('CARD', ''))
+    preset = fit.for_card(fit.known(model) or {}, card)
+    name = preset.get('server')
+    if not name or name not in engines or conf.get('ENGINE') == fit.STOCK:
+        say('Ollama\'s engine is the one for this model and card.')
+        return 0
+    if (card or {}).get('total', 0) < int(preset.get('card_mb') or 0):
+        return 0
+    major = fit.driver().split('.')[0]
+    if major.isdigit() and int(major) < engines[name].get('driver', 0):
+        say('{} needs NVIDIA driver {} or newer.'.format(name, engines[name]['driver']))
+        return 0
+    key = fit.engine_key(name, engines[name]['version'])
+    if done.get('wont_start') == key:           # until the engine or the driver changes
+        say('{} did not start here before: Ollama\'s engine keeps running the model.'.format(name))
+        return 0
+    try:
+        folder = get(fit, name, engines[name])
+    except WontStart as problem:
+        done['wont_start'] = key
+        fit.save(switched_file(fit), done)
+        say('{} does not start here: {}. Ollama\'s engine keeps running the model.'.format(name, problem))
+        return 0
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as problem:
+        say('{}: {}. Ollama\'s engine keeps running the model.'.format(name, problem))
+        return 1
+    conf = fit.settings()               # the download took a while
+    if conf.get('MODEL') != model or conf.get('ENGINE') == fit.STOCK:
+        return 0
+    if model not in done:
+        if conf.get('ENGINE') != name:
+            shutil.copy2(fit.CONFIG, fit.CONFIG + '.before-' + name)
+            say('Settings: ' + fit.use_known())
+        done[model] = time.strftime('%Y-%m-%d')
+        fit.save(switched_file(fit), done)
+    server = fit.effective(fit.settings())[1]
+    if server:
+        restart_when_idle(os.path.join(folder, engines[name]['program']), conf.get('PORT') or '1234')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

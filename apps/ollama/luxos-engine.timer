@@ -1,0 +1,9 @@
+[Unit]
+Description=Looks for a tested engine for the AI model, after a start and once a day
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1d
+
+[Install]
+WantedBy=timers.target
