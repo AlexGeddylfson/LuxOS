@@ -84,3 +84,17 @@ def wanted(geometry, word=None, screens=None):
     if not one:
         return True
     return (geometry[0], geometry[1]) == (one['x'], one['y'])
+
+
+def set_main(name, screens=None):
+    """Makes this screen the main one: COSMIC's primary, where X11 programs (most games through Steam
+    and Proton) open, and where "main screen only" puts the bars. COSMIC keeps it."""
+    known = outputs() if screens is None else screens
+    if name not in [o['name'] for o in known]:
+        raise ValueError('there is no screen called {}'.format(name))
+    subprocess.run(['cosmic-randr', 'xwayland', '--primary', name], check=True, capture_output=True, timeout=10)
+
+
+def describe(one):
+    """What a person sees in the list: its name and size."""
+    return '{} ({}×{})'.format(one['name'], one['width'], one['height']) if one['width'] else one['name']

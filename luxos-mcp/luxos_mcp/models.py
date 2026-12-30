@@ -110,7 +110,9 @@ def set_mode(mode):
     from . import modes
     if not modes.find(modes.read(), str(mode)):
         raise ToolError('There is no mode "{}". The modes: {}.'.format(mode, ', '.join(m['id'] for m in modes.read()['modes'])))
-    return json.loads(as_root('mode', mode, timeout=180))
+    result = json.loads(as_root('mode', mode, timeout=180))
+    screen = modes.set_screen(modes.find(modes.read(), result.get('mode', mode)))    # in the person's session
+    return dict(result, main_screen=screen) if screen else result
 
 
 @tool('Makes a new mode or changes one, writing down exactly what it does. Give only what should differ: the rest '
@@ -124,6 +126,8 @@ def set_mode(mode):
        'power': {'type': 'string', 'enum': ['keep', 'battery', 'balanced', 'performance']},
        'gpu_limit': {'type': 'integer', 'description': 'Watts each NVIDIA card may draw; 0 for the card\'s own.'},
        'for_games': {'type': 'boolean', 'description': 'Keep the graphics card for games (only with models "stop").'},
+       'screen': {'type': 'string', 'description': 'The main screen in it, by name (DP-1, HDMI-A-1: cosmic-randr list), '
+                  'where games open; the one before comes back after. Empty: as it is.'},
        'stop': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Other system services to stop in it.'},
        'start': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Other system services to start in it.'},
        'games_switch_here': {'type': 'boolean', 'description': 'Make starting a game switch to this mode.'}},

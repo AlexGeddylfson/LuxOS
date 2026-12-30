@@ -222,3 +222,47 @@ class Command(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MainScreen(unittest.TestCase):
+    """A mode's main screen: set in the session, the one before put back after."""
+    KDL = ('output "DP-1" enabled=#true {{\n  xwayland_primary #{a}\n}}\n'
+           'output "HDMI-A-1" enabled=#true {{\n  xwayland_primary #{b}\n}}\n')
+
+    def setUp(self):
+        import tempfile
+        self.place = os.path.join(tempfile.mkdtemp(), 'luxos', 'screen-before')
+        self.primary, self.ran = 'DP-1', []
+
+    def run_(self, words, **_):
+        from types import SimpleNamespace
+        self.ran.append(words)
+        if words[:2] == ['cosmic-randr', 'list']:
+            return SimpleNamespace(stdout=self.KDL.format(a=str(self.primary == 'DP-1').lower(), b=str(self.primary == 'HDMI-A-1').lower()), returncode=0)
+        if words[:3] == ['cosmic-randr', 'xwayland', '--primary']:
+            self.primary = words[3]
+        return SimpleNamespace(stdout='', returncode=0)
+
+    def test_a_mode_with_a_screen_and_back(self):
+        gaming = dict(modes.DEFAULTS['modes'][2], screen='HDMI-A-1')
+        self.assertEqual(modes.set_screen(gaming, self.run_, self.place), 'HDMI-A-1')
+        self.assertEqual(self.primary, 'HDMI-A-1')
+        self.assertEqual(open(self.place).read().strip(), 'DP-1')
+        self.assertIsNone(modes.set_screen(gaming, self.run_, self.place))           # already there
+        other = dict(gaming, id='streaming', screen='DP-1')
+        modes.set_screen(other, self.run_, self.place)
+        self.assertEqual(open(self.place).read().strip(), 'DP-1')                     # still the person's own
+        self.assertEqual(modes.set_screen(modes.DEFAULTS['modes'][0], self.run_, self.place), 'DP-1')
+        self.assertFalse(os.path.exists(self.place))
+        self.ran.clear()
+        self.assertIsNone(modes.set_screen(modes.DEFAULTS['modes'][0], self.run_, self.place))
+        self.assertEqual(self.ran, [])                                               # nothing to put back: left alone
+
+    def test_the_screen_is_checked_and_said(self):
+        data = modes.validate({'modes': [dict(modes.DEFAULTS['modes'][2], screen='DP-1')]})
+        gaming = modes.find(data, 'gaming')
+        self.assertEqual(gaming['screen'], 'DP-1')
+        self.assertIn('The main screen is DP-1: games open there. The one before comes back afterwards.', modes.describe(gaming))
+        self.assertIsNone(modes.find(modes.validate({'modes': [dict(modes.DEFAULTS['modes'][2], screen='')]}), 'gaming')['screen'])
+        with self.assertRaises(modes.Invalid):
+            modes.validate({'modes': [dict(modes.DEFAULTS['modes'][2], screen='DP-1; rm -rf /')]})

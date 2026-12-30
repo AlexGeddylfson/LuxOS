@@ -9,6 +9,8 @@ A mode is a list of exactly what it does; nothing about it is guessed from its n
   gpu_limit  watts each NVIDIA card may draw (None: the card's own default)
   for_games  the graphics card is kept for games: pictures, videos and renders don't borrow it, and no
              model can be loaded until the mode changes
+  screen     the main screen in it, by COSMIC's name (DP-1, HDMI-A-1): where games open (None: as it is).
+             The one before comes back when leaving it. Set in the person's session, not by the helper.
   stop       other system services to stop in it (started again when leaving it)
   start      other system services to start in it (stopped again when leaving it)
 
@@ -21,13 +23,16 @@ Kept apart from the root helper, luxos-mode and the windows, which all read it, 
 
 import copy
 import json
+import os
 import re
+import subprocess
 
 FILE = '/etc/luxos/modes.json'
 ID = re.compile(r'^[a-z][a-z0-9-]{0,23}$')
 UNIT = re.compile(r'^[A-Za-z0-9@_.:-]{1,80}\.(service|timer|socket|target)$')
 CARD = re.compile(r'^(\d{1,2}(,\d{1,2})*|all)$')
 MODEL = re.compile(r'^[A-Za-z0-9._:/-]{1,200}$')
+SCREEN = re.compile(r'^[A-Za-z0-9._-]{1,40}$')
 POWER = ('keep', 'battery', 'balanced', 'performance')
 BUILT_IN = ('ai', 'general', 'gaming')
 MOST = 12
@@ -40,13 +45,13 @@ DEFAULTS = {
     'for_games': 'gaming',
     'modes': [
         {'id': 'ai', 'name': 'AI', 'about': 'The AI models run.',
-         'models': 'run', 'model': None, 'card': None, 'power': 'keep', 'gpu_limit': None, 'for_games': False,
+         'models': 'run', 'model': None, 'card': None, 'power': 'keep', 'gpu_limit': None, 'for_games': False, 'screen': None,
          'stop': [], 'start': []},
         {'id': 'general', 'name': 'General', 'about': 'The desktop, with the graphics card free for other programs.',
-         'models': 'stop', 'model': None, 'card': None, 'power': 'keep', 'gpu_limit': None, 'for_games': False,
+         'models': 'stop', 'model': None, 'card': None, 'power': 'keep', 'gpu_limit': None, 'for_games': False, 'screen': None,
          'stop': [], 'start': []},
         {'id': 'gaming', 'name': 'Gaming', 'about': 'For playing: the card is the game\'s, at full power.',
-         'models': 'stop', 'model': None, 'card': None, 'power': 'performance', 'gpu_limit': None, 'for_games': True,
+         'models': 'stop', 'model': None, 'card': None, 'power': 'performance', 'gpu_limit': None, 'for_games': True, 'screen': None,
          'stop': [], 'start': []},
     ],
 }
@@ -89,6 +94,11 @@ def _one(entry, ai_units=()):
             raise Invalid('{}: the power limit is a number of watts.'.format(name))
         if not 50 <= mode['gpu_limit'] <= 1000:
             raise Invalid('{}: a power limit is from 50 to 1000 watts.'.format(name))
+    screen = entry.get('screen')
+    screen = None if screen in (None, '') else str(screen).strip()
+    if screen is not None and not SCREEN.match(screen):
+        raise Invalid('{}: "{}" is not a screen\'s name, such as DP-1 or HDMI-A-1.'.format(name, screen))
+    mode['screen'] = screen
     mode['for_games'] = bool(entry.get('for_games'))
     if mode['for_games'] and mode['models'] == 'run':
         raise Invalid('{}: a mode that keeps the card for games can\'t run the AI models.'.format(name))
@@ -188,6 +198,8 @@ def describe(mode, data=None):
         said.append('The power profile is {}; it goes back to yours afterwards.'.format(POWER_WORDS[mode['power']]))
     if mode.get('gpu_limit'):
         said.append('Each NVIDIA card may draw at most {} W; the card\'s own limit returns afterwards.'.format(mode['gpu_limit']))
+    if mode.get('screen'):
+        said.append('The main screen is {}: games open there. The one before comes back afterwards.'.format(mode['screen']))
     if mode.get('stop'):
         said.append('Stops {}; they start again when the mode changes.'.format(', '.join(mode['stop'])))
     if mode.get('start'):
@@ -266,3 +278,57 @@ def power_profiles_here():
 def presets_file():
     import os
     return os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'luxos', 'presets.json')
+
+
+# ── The main screen: set in the person's session (COSMIC's primary, for X11 programs and so most games) ──
+
+def screen_file():
+    """The main screen before a mode chose one, to go back to: kept across a restart in the middle."""
+    return os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state'), 'luxos', 'screen-before')
+
+
+def main_screen_now(run=subprocess.run):
+    """COSMIC's primary screen, or None."""
+    try:
+        kdl = run(['cosmic-randr', 'list', '--kdl'], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for block in re.split(r'(?m)^output ', kdl or '')[1:]:
+        name = re.match(r'"([^"]+)"', block)
+        if name and re.search(r'xwayland_primary #true', block):
+            return name.group(1)
+    return None
+
+
+def set_screen(mode, run=subprocess.run, place=None):
+    """After switching to a mode: its main screen, or back to the one before a mode chose one. Returns
+    the screen it made the main one, or None if nothing changed."""
+    place = place or screen_file()
+    wanted = (mode or {}).get('screen')
+    try:
+        with open(place) as file:
+            before = file.read().strip() or None
+    except OSError:
+        before = None
+    if wanted:
+        now = main_screen_now(run)
+        if now == wanted:
+            return None
+        if before is None and now:            # the person's own choice, kept from the first mode that changes it
+            os.makedirs(os.path.dirname(place), exist_ok=True)
+            with open(place, 'w') as file:
+                file.write(now + '\n')
+        target = wanted
+    elif before:
+        target = before
+        try:
+            os.remove(place)
+        except OSError:
+            pass
+    else:
+        return None
+    try:
+        done = run(['cosmic-randr', 'xwayland', '--primary', target], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return target if done.returncode == 0 else None

@@ -8,6 +8,7 @@
   luxos-look reset        COSMIC's own look
   luxos-look screens main the top bar, the dock and the strip on the main screen only
   luxos-look screens all  on every screen (as at first)
+  luxos-look main NAME    the main screen: where games open, and the bars if on the main one only
 
 It sets COSMIC's colors, bars, wallpaper and fonts. Change those in COSMIC's
 settings as you like: they stay until you choose another look here.
@@ -158,6 +159,19 @@ def on_screens(word):
     return 0
 
 
+def main_screen(name):
+    """COSMIC's primary screen, and the bars follow it if they are on the main screen only."""
+    try:
+        screens.set_main(name)
+    except (ValueError, OSError, subprocess.SubprocessError) as problem:
+        print('That screen could not be made the main one: {}'.format(problem), file=sys.stderr)
+        return 1
+    if screens.choice() == 'main':
+        return on_screens('main')
+    print('{} is the main screen now.'.format(name))
+    return 0
+
+
 def reset():
     mine = {path for key in LOOKS for path in plan(key, 'All')}
     for theme in ('Dark', 'Light'):
@@ -227,6 +241,20 @@ def window():
             line.add(only)
             line.add(Gtk.Label(label='Top bar, dock and status strip on the main screen only'))
             whole.add(line)
+            # COSMIC's settings don't offer it: the screen games open on.
+            pick = Gtk.Box(spacing=10, margin_start=18, margin_bottom=14, halign=Gtk.Align.CENTER)
+            pick.add(Gtk.Label(label='Main screen, where games open:'))
+            names = Gtk.ComboBoxText()
+            found = screens.outputs()
+            for one in found:
+                names.append(one['name'], screens.describe(one))
+            main = screens.main_screen(found)
+            if main:
+                names.set_active_id(main['name'])
+            names.connect('changed', lambda box: box.get_active_id() and words.set_text(
+                '{} is the main screen.'.format(box.get_active_id()) if main_screen(box.get_active_id()) == 0 else 'That did not work.'))
+            pick.add(names)
+            whole.add(pick)
         top.add(whole)
         top.show_all()
 
@@ -249,6 +277,8 @@ def main(words):
         return reset()
     if word == 'screens' and words[1:] in (['main'], ['all']):
         return on_screens(words[1])
+    if word == 'main' and len(words) == 2:
+        return main_screen(words[1])
     if word == 'welcome':  # once, when COSMIC's first setup is done
         return welcome()
     if word == 'first-run':  # the overlay's service calls this

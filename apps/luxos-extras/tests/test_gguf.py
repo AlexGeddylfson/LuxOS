@@ -34,7 +34,10 @@ class Gguf(unittest.TestCase):
             with open(file, 'wb') as out:
                 out.write(body)
             self.got[os.path.basename(file)] = self.got.get(os.path.basename(file), 0) + 1
+        self.room = []
         for patch in (mock.patch.object(self.x, 'PLACE', self.home.name), mock.patch.object(self.x, 'download', download),
+                      mock.patch.object(self.x, 'MODELS', os.path.join(self.home.name, 'no-models-folder')),
+                      mock.patch.object(self.x, 'room_for', lambda *a: self.room.append(a)),
                       mock.patch.object(self.x, 'tell', lambda *a, **k: None),
                       mock.patch.object(self.x, 'for_everybody', lambda *a: self.ran.append(('everybody',) + a)),
                       mock.patch.object(self.x.subprocess, 'run', lambda words, **k: self.ran.append(tuple(words)))):
@@ -87,6 +90,69 @@ class Gguf(unittest.TestCase):
         self.assertEqual([r for r in self.ran if r[0] == 'luxos-model'], [('luxos-model', 'off'), ('luxos-model', 'remove', 'test-model')])
         self.assertFalse(any(r[0] == 'ollama' for r in self.ran))
         self.assertFalse(os.path.exists(os.path.join(self.home.name, 'model-test')))
+
+    def models_drive(self):
+        drive = os.path.join(self.home.name, 'drive', 'ollama-models')
+        os.makedirs(drive)
+        with open(self.x.MODELS, 'w') as file:
+            file.write(drive + '\n')
+        return drive
+
+    def test_kept_on_the_drive_chosen_for_models(self):
+        drive = self.models_drive()
+        self.x.fetch_gguf('model-test', self.extra)
+        folder = os.path.join(drive, 'gguf', 'model-test')
+        self.assertTrue(os.path.exists(os.path.join(folder, 'big-00001-of-00002.gguf')))
+        self.assertFalse(os.path.exists(os.path.join(self.home.name, 'model-test', 'model')))
+        self.assertEqual(self.room[0][1], folder)                    # the room asked of that drive
+        with mock.patch.object(self.x, 'extras', lambda: {'model-test': self.extra}), \
+                mock.patch.object(self.x, 'running_model', lambda: ''), \
+                mock.patch.object(self.x, 'wanted', lambda: []), mock.patch.object(self.x, 'want', lambda names: None), \
+                mock.patch.object(self.x, 'status', lambda: {}):
+            self.x.remove(['model-test'])
+        self.assertFalse(os.path.exists(folder))
+        self.assertTrue(os.path.isdir(drive))                        # Ollama's models stay
+
+    def test_one_downloaded_before_stays_where_it_is(self):
+        before = os.path.join(self.home.name, 'model-test', 'model')
+        os.makedirs(before)
+        open(os.path.join(before, 'big-00001-of-00002.gguf.ok'), 'w').close()
+        self.models_drive()
+        self.assertEqual(self.x.gguf_folder('model-test'), before)
+
+
+class Room(unittest.TestCase):
+    """Nothing is downloaded when the drive hasn't the room for it."""
+    def setUp(self):
+        self.x = load()
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.lines = [['a' * 64, 'https://example.org/one.gguf'], ['b' * 64, 'https://example.org/two.gguf']]
+
+    def check(self, free, sizes):
+        answers = iter(sizes)
+
+        def urlopen(ask, timeout=0):
+            self.assertEqual(ask.get_method(), 'HEAD')
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.headers = {'Content-Length': str(next(answers))}
+            return answer
+        usage = mock.Mock(free=free)
+        with mock.patch.object(self.x.urllib.request, 'urlopen', urlopen), mock.patch.object(self.x.shutil, 'disk_usage', lambda f: usage):
+            self.x.room_for('model-test', self.home.name, self.lines)
+
+    def test_refused_without_room(self):
+        with self.assertRaisesRegex(OSError, '22 GB'):
+            self.check(free=15 * 10**9, sizes=[10 * 10**9, 10 * 10**9])
+
+    def test_room_enough(self):
+        self.check(free=30 * 10**9, sizes=[10 * 10**9, 10 * 10**9])
+
+    def test_what_is_here_already_counts(self):
+        with open(os.path.join(self.home.name, 'one.gguf'), 'wb') as file:
+            file.truncate(4 * 10**9)            # sparse: half-downloaded
+        open(os.path.join(self.home.name, 'two.gguf.ok'), 'w').close()
+        self.check(free=9 * 10**9, sizes=[10 * 10**9])
 
 
 if __name__ == '__main__':

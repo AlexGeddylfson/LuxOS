@@ -9,7 +9,7 @@ except ImportError:
     cairo = None
 
 if cairo:
-    from luxos_looks.draw import Pen, strip
+    from luxos_looks.draw import GROW, Pen, eased, strip
     from luxos_looks.looks import LOOKS
     from luxos_crane import corner
 
@@ -59,6 +59,37 @@ class Strip(unittest.TestCase):
         self.assertEqual(self.draw(crane='idle', crane_follow=f)[1][-1][4], 'chat:session_1')
         f.stopped = time.monotonic() - corner.LINGER - 1
         self.assertEqual([s[4] for s in self.draw(crane='idle', crane_follow=f)[1]], CLICKABLE)
+
+    def test_it_grows_to_its_words_not_the_whole_bar(self):
+        image, spots = self.draw(crane_follow=self.follow())
+        x, _, width, _, _ = spots[-1]
+        self.assertFalse(self.painted(image, int(x + width + 40)))    # ends where the words end
+
+    def test_it_grows_smoothly_and_settles(self):
+        state = {}
+        self.assertEqual(eased(state, 'strip', 500, now=10), (500, False))     # the first time: there at once
+        at, moving = eased(state, 'strip', 900, now=10)
+        self.assertEqual((at, moving), (500, True))
+        quarter, _ = eased(state, 'strip', 900, now=10 + GROW / 4)
+        half, _ = eased(state, 'strip', 900, now=10 + GROW / 2)
+        self.assertTrue(500 < quarter < half < 900)
+        self.assertGreater(quarter - 500, half - quarter)                     # quick at first, then gently
+        self.assertEqual(eased(state, 'strip', 900, now=10 + GROW), (900, False))
+        eased(state, 'strip', 900, now=20)
+        eased(state, 'strip', 300, now=20)                                    # shrinking back too
+        back, moving = eased(state, 'strip', 300, now=20 + GROW / 2)
+        self.assertTrue(300 < back < 900 and moving)
+        turned, _ = eased(state, 'strip', 700, now=20 + GROW * .6)            # turned around midway: no jump
+        self.assertLess(abs(turned - back), 150)
+
+    def test_while_it_grows_the_words_show_as_it_gets_to_them(self):
+        state = {}
+        self.draw(crane='idle', ease=state)
+        start = state['strip'][1]
+        image, spots = self.draw(crane_follow=self.follow(), ease=state)
+        self.assertTrue(state['moving'])
+        self.assertFalse(self.painted(image, int(start + 60)))              # not yet
+        self.assertTrue(all(spot[0] < start + 1 for spot in spots))         # what isn't shown can't be clicked
 
     def test_a_long_line_keeps_its_newest_words(self):
         image = cairo.ImageSurface(cairo.FORMAT_ARGB32, 10, 10)

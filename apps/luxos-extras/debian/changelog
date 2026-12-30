@@ -1,3 +1,12 @@
+luxos-extras (1.19) noble; urgency=medium
+
+  * Models from Hugging Face are kept with the AI models, on the drive chosen for them, not on
+    the system drive (one downloaded before stays where it is).
+  * Before downloading one, the drive is checked for room: it says how much is needed instead of
+    filling the drive.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 05:47:20 -0500
+
 luxos-extras (1.18) noble; urgency=medium
 
   * Steam starts with -system-composer (a launcher in place of /usr/games/steam):

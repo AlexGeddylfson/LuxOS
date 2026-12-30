@@ -1,3 +1,11 @@
+luxos-mcp (2.11) noble; urgency=medium
+
+  * Modes: a main screen of their own (Modes window, "Main screen"): Gaming can put games on the
+    screen you choose, and the one before comes back afterwards. Set in your session with COSMIC's
+    primary screen; Crane's mode tools do the same.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 06:21:03 -0500
+
 luxos-mcp (2.10) noble; urgency=medium
 
   * AI model window: Engine settings (threads, batch, flash attention, cache types,

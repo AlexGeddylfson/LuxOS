@@ -1,3 +1,12 @@
+luxos-looks (1.17) noble; urgency=medium
+
+  * The strip grows to what Crane is doing and back, smoothly, instead of jumping to the whole
+    width of the bar: as wide as the chat's title and words.
+  * Looks: choose the main screen, where games open (COSMIC's primary screen, which its own
+    settings don't offer); also luxos-look main NAME.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 06:17:29 -0500
+
 luxos-looks (1.16) noble; urgency=medium
 
   * The glass follows the wallpaper: pick another one in COSMIC's settings and

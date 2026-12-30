@@ -243,6 +243,24 @@ def card(pen, w, h, data):
             (w / 2, y + 124, w / 2, 50, 'monitor'), (0, h - 56, w, 56, 'mode')]
 
 
+GROW = 0.25   # seconds the strip takes to grow or shrink to what it shows
+
+
+def eased(state, key, target, now=None):
+    """Where a size is on its way to target, and whether it is still moving. state keeps the way it is
+    going between frames (the window's own dict); without one, it is there at once."""
+    if state is None:
+        return target, False
+    now = time.monotonic() if now is None else now
+    start, end, began = state.get(key) or (target, target, now - GROW)    # the first time: there already
+    part = min(1.0, (now - began) / GROW)
+    at = start + (end - start) * (1 - (1 - part) ** 3)        # quick, then gently into place
+    if target != end:
+        start, end, began, part = at, target, now, 0.0
+    state[key] = (start, end, began)
+    return (end if part >= 1 else at), part < 1
+
+
 def strip(pen, w, h, data):
     pen.c.push_group()       # drawn first, so the background ends where what it shows ends
     x, spots = 14, []
@@ -259,16 +277,26 @@ def strip(pen, w, h, data):
         if what:
             spots.append((x - 14, 0, width + 28, h, what))
         x += width + 26
+    end = x
     if live:
         spots.append(now(pen, x, w - 14 - x, h, follow, data.get('hover', '') == 'chat:' + str(follow.chat)))
+        end = spots[-1][0] + spots[-1][2] + 8                 # as far as its words go, not the whole bar
     shown = pen.c.pop_group()
+    # It grows to what it shows, and back: the words show as it gets to them.
+    width, moving = eased(data.get('ease'), 'strip', min(w, end))
+    if data.get('ease') is not None:
+        data['ease']['moving'] = moving
     if pen.glass:      # a pill floating on the bar
-        pen.pane(3, 4, (w if live else min(w, x)) - 6, h - 8, (h - 8) / 2)
+        pen.pane(3, 4, width - 6, h - 8, (h - 8) / 2)
     else:
-        pen.box(0, 0, w if live else min(w, x), h, pen.back)
+        pen.box(0, 0, width, h, pen.back)
+    pen.c.save()
+    pen.c.rectangle(0, 0, width, h)
+    pen.c.clip()
     pen.c.set_source(shown)
     pen.c.paint()
-    return spots
+    pen.c.restore()
+    return [spot for spot in spots if spot[0] < width]
 
 
 NOW_MOST = 900   # pixels: a long line is cut, not spread across the whole bar

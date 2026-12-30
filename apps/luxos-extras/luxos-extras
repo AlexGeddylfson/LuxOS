@@ -253,16 +253,52 @@ def pull(name, extra):
         use(extra['model'])
 
 
+def gguf_folder(name):
+    """Where a model from Hugging Face is kept: with the AI models, on the drive chosen for them
+    (MODELS: its folder is readable by the model service, which waits for that drive), else in its
+    extra's folder. One downloaded before stays where it is."""
+    before = '{}/{}/model'.format(PLACE, name)
+    if not os.path.exists(MODELS) or any(file.endswith('.ok') for file in (os.listdir(before) if os.path.isdir(before) else [])):
+        return before
+    with open(MODELS) as file:
+        return '{}/gguf/{}'.format(file.read().strip(), name)
+
+
+def room_for(name, folder, lines):
+    """Refuses before downloading when the drive hasn't the room: what is still to come, and 2 GB more."""
+    need = 0
+    for words in lines:
+        kept = '{}/{}'.format(folder, words[2] if len(words) > 2 else os.path.basename(words[1].split('?')[0]))
+        if os.path.exists(kept + '.ok'):
+            continue
+        size = 0
+        try:
+            ask = urllib.request.Request(words[1], method='HEAD', headers={'User-Agent': 'luxos-extras'})
+            with urllib.request.urlopen(ask, timeout=60) as answer:
+                size = int(answer.headers.get('Content-Length') or 0)
+        except (OSError, ValueError):
+            pass
+        if not size:
+            size = int(extras().get(name, {}).get('size', 0) or 0) * 10**6 // max(1, len(lines))
+        need += max(0, size - (os.path.getsize(kept) if os.path.exists(kept) else 0))
+    free = shutil.disk_usage(folder).free
+    if need + 2 * 10**9 > free:
+        raise OSError('{} needs {:.0f} GB, and the drive it goes on has {:.0f} GB free. Make room, or choose another drive for AI models.'
+                      .format(name, (need + 2 * 10**9) / 1e9, free / 1e9))
+
+
 def fetch_gguf(name, extra):
     """A model straight from Hugging Face, for llama.cpp: each line of "gguf" is SHA-256, address and,
     if it differs, the name it is kept by (the parts of a split model must be named alike); "mmproj"
     is its vision part. Kept in its folder, used there, with the settings LuxOS tested for it."""
-    folder = '{}/{}/model'.format(PLACE, name)
+    folder = gguf_folder(name)
     os.makedirs(folder, exist_ok=True)
     os.chmod(folder, 0o755)                 # the model service reads it
+    os.chmod(os.path.dirname(folder), 0o755)
     lines = [line.split() for line in extra['gguf'].splitlines() if line.strip()]
     if extra.get('mmproj'):
         lines.append(extra['mmproj'].split() + ['mmproj-' + name + '.gguf'][:3 - len(extra['mmproj'].split())])
+    room_for(name, folder, lines)
     files = []
     for number, words in enumerate(lines, 1):
         right, url = words[0], words[1]
@@ -543,10 +579,12 @@ def remove(names):
         if 'flatpak' in extra and here(name):    # the runtimes it needed go with it if nothing else uses them
             subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', extra['flatpak']])
             subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', '--unused'])
-        if 'gguf' in extra and os.path.isdir('{}/{}/model'.format(PLACE, name)):
+        if 'gguf' in extra and os.path.isdir(gguf_folder(name)):
             if running_model() == extra['model']:       # its files are about to go
                 subprocess.run(['luxos-model', 'off'])
             subprocess.run(['luxos-model', 'remove', extra['model']])
+            if gguf_folder(name) != '{}/{}/model'.format(PLACE, name):   # that one goes with its extra's folder below
+                shutil.rmtree(gguf_folder(name), ignore_errors=True)
         elif 'model' in extra and here(name):
             subprocess.run(['ollama', 'rm', extra['model']], env={**os.environ, 'HOME': '/root'})
         shutil.rmtree('{}/{}'.format(PLACE, name), ignore_errors=True)

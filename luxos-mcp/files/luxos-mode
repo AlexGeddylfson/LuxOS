@@ -108,6 +108,7 @@ def switch(mode, by='manual'):
         tell('Could not switch', done.stderr.strip() or 'The system did not allow it.')
         return 1
     result = json.loads(done.stdout)
+    written.set_screen(written.find(defined(), result['mode']))      # its main screen: in this session, not as root
     title = '{} mode'.format(name_of(result['mode']))
     if result['mode'] == before:
         print('It is in {}{}.'.format(title, ', until you switch it back' if result.get('by') == 'manual' else ''))

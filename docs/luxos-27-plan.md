@@ -2,8 +2,12 @@
 
 LuxOS 27 is the first full release, after Beta 2.1. Decided on 28 December 2026.
 
-## Where it stands (28 December 2026)
-All six parts are built and their tests pass; none is committed, installed or published yet.
+## Where it stands (30 December 2026)
+All six parts are committed, published and installed on the main PC (28 December). Since then, in
+the feed's next update: Qwen4 35B A3B as the model for 24 GB cards (luxos-extras 1.18/1.19, ollama
+luxos15), engine settings in the AI model window, studio progress and pictures to start from
+(luxos-mcp 2.10, luxos-poly 1.10), the Steam launcher for the dock's window previews, and Oracle 2.1's
+disk space warning (idea C). Still open: the hands-on checks below.
 
 | Part | Packages | Still to try by hand |
 |---|---|---|
@@ -62,20 +66,23 @@ One window that shows how the graphics card is used and lets the person decide, 
   every Crane account on the server the picture, video and song tools of a LuxOS computer (today
   set up by hand for person 1 on .88).
 
-### Not in LuxOS (told to Oracle's agent)
-- **Disk space warning (idea C)**: in Oracle, the file manager. It warns when a drive is getting
-  full, shows what's big, and sends the desktop a notification.
+### Disk space warning (idea C), in Oracle 2.1
+- A user timer (oracle-space.timer, hourly) runs `oracle --check-space`: a notification when a drive
+  passes 90%, again at 95 and 98% or after 3 days, nothing for network drives and disc images.
+- Clicking it opens Oracle's "What takes the space" on that drive, sorted into kinds: AI models,
+  build folders, caches, games, virtual machines, disk images, Trash, snapshots, logs, old downloads.
+- Settings, Files turns it off.
 
 ### Later: 27.1 or 27.2
 - **Laptops (idea J)**: battery-friendly modes; a smaller model, or none, on cards without NVIDIA.
 
 ## Left over from earlier
 - Parental controls: go through them hands on; the VM test of 1.1.
-- The model's memory on 24 GB cards: the settings leave too little for the desktop (`--n-cpu-moe 4`
-  on this PC, not yet applied). Part 1 replaces this with the guard.
-- Crane changes not shipped: the CraneTUI settings sign-in fix, the family rules (bdc393a), the cloud
-  API fixes (6815f32, b0b1116).
 - The pen tablet's buttons on the real XPPen; pen pressure in Prisma3D.
+- Steam: whether -system-composer fixes the dock's window previews (if not, take the launcher out).
+- (Done since: the CraneTUI sign-in fix, the family rules, the cloud API fixes are all shipped; the
+  24 GB memory question is answered by Qwen4's tested settings.)
+- Not wanted: a GRUB password against the boot menu's edit key (decided 30 December).
 - Crane's instructions: restart services with `systemctl`; `hub.conf` on .88.
 
 ## Tests before release

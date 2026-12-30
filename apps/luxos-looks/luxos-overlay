@@ -342,7 +342,7 @@ class Piece(Gtk.Window):
         # The strip is on COSMIC's top bar, which shows the wallpaper through it.
         self.frosted = layer in FROSTED or name == 'strip'
         self.frost = frost(SHOWN['frost']) if self.frosted else None
-        self.pressed = None
+        self.pressed, self.ease, self.ticking = None, {}, 0
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'luxos-' + name)
         GtkLayerShell.set_layer(self, LAYERS[layer])
@@ -374,9 +374,18 @@ class Piece(Gtk.Window):
         area = self.monitor.get_geometry()
         frosted = (self.frost, self.on_screen(0, 0), (area.width, area.height)) if self.frost else None
         self.spots = self.how(Pen(context, self.look, frosted), self.get_allocated_width(), self.get_allocated_height(),
-                              dict(data, hover=self.hover))
+                              dict(data, hover=self.hover, ease=self.ease))
+        if self.ease.get('moving') and not self.ticking:     # each frame until it is where it goes
+            self.ticking = self.add_tick_callback(self.next_frame)
         self.only_spots()
         return True
+
+    def next_frame(self, *_):
+        self.queue_draw()
+        if self.ease.get('moving'):
+            return True
+        self.ticking = 0
+        return False
 
     def only_spots(self):
         """Clicks anywhere else go to what is behind."""

@@ -19,7 +19,12 @@ def load_overlay():
     # The overlay puts /usr/lib/luxos first on the path: this repo's luxos_looks is loaded before it, so
     # that the tests (these and the others after them) use this repo's code and not the installed copy.
     sys.path.insert(0, HERE)
-    import luxos_looks.draw, luxos_looks.looks, luxos_looks.menus  # noqa: F401,E401
+    for name in sorted(os.listdir(os.path.join(HERE, 'luxos_looks'))):    # every one of them, before the overlay looks
+        if name.endswith('.py') and name != '__init__.py':
+            try:
+                importlib.import_module('luxos_looks.' + name[:-3])
+            except ImportError:
+                pass
     loader = importlib.machinery.SourceFileLoader('luxos_overlay', os.path.join(HERE, 'luxos-overlay'))
     spec = importlib.util.spec_from_loader('luxos_overlay', loader)
     module = importlib.util.module_from_spec(spec)

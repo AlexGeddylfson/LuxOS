@@ -73,6 +73,18 @@ class Screens(unittest.TestCase):
         self.assertEqual(screens.bar_output(screens=[]), 'All')
         self.assertTrue(screens.wanted((3440, 287), screens=[]))
 
+    def test_choosing_the_main_screen_tells_cosmic(self):
+        from unittest import mock
+        known = [dict(name='DP-1', width=3440, height=1440, primary=True, x=0, y=0, enabled=True),
+                 dict(name='HDMI-A-1', width=1920, height=1080, primary=False, x=3440, y=287, enabled=True)]
+        with mock.patch.object(screens.subprocess, 'run') as run:
+            screens.set_main('HDMI-A-1', known)
+            self.assertEqual(run.call_args[0][0], ['cosmic-randr', 'xwayland', '--primary', 'HDMI-A-1'])
+            with self.assertRaises(ValueError):
+                screens.set_main('DP-9', known)
+            self.assertEqual(run.call_count, 1)
+        self.assertEqual(screens.describe(known[0]), 'DP-1 (3440×1440)')
+
     def test_nonsense_choice_is_all(self):
         os.makedirs(os.path.dirname(screens.CHOICE))
         open(screens.CHOICE, 'w').write('everywhere\n')

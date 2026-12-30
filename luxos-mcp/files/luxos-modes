@@ -5,6 +5,7 @@ The modes themselves are in /etc/luxos/modes.json (see luxos_mcp/modes.py); savi
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -18,6 +19,22 @@ HELPER = '/usr/lib/luxos/luxos-helper'
 STATE = '/run/luxos/mode.json'
 POWER_NAMES = [('keep', 'Keep yours'), ('battery', 'Battery saving'), ('balanced', 'Balanced'), ('performance', 'Full performance')]
 
+
+
+def screens_here():
+    """[(name, "DP-1, 3440×1440")] of the screens connected now, from cosmic-randr."""
+    try:
+        kdl = subprocess.run(['cosmic-randr', 'list', '--kdl'], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for block in re.split(r'(?m)^output ', kdl or '')[1:]:
+        name = re.match(r'"([^"]+)"', block)
+        if not name or 'enabled=#true' not in block.split('\n', 1)[0]:
+            continue
+        size = re.search(r'^\s*mode (\d+) (\d+) \d+[^\n]*current=#true', block, re.M)
+        found.append((name.group(1), '{}, {}×{}'.format(name.group(1), size.group(1), size.group(2)) if size else name.group(1)))
+    return found
 
 def state():
     try:
@@ -145,6 +162,13 @@ class Window(Gtk.Window):
         default = ', '.join('card {} {} W'.format(index, watts[1]) for index, _, watts in self.cards if watts)
         line('Power limit', limit_box, 'Their own: {}.'.format(default) if default else 'No NVIDIA card with a limit to set.')
 
+        # COSMIC's primary screen: where games (X11, so most through Steam and Proton) open.
+        self.screen = Gtk.ComboBoxText()
+        self.screen.append('', 'As it is')
+        for name, label in screens_here():
+            self.screen.append(name, label)
+        line('Main screen', self.screen, 'Where games open in this mode. The one before comes back afterwards.')
+
         self.stops = Gtk.Entry(placeholder_text='such as syncthing.service')
         line('Also stop', self.stops, 'System services, by name, separated by spaces. They start again afterwards.')
         self.starts = Gtk.Entry()
@@ -166,7 +190,7 @@ class Window(Gtk.Window):
         outer.pack_start(bottom, False, False, 0)
 
         for widget, signal in ((self.name, 'changed'), (self.about, 'changed'), (self.run, 'toggled'), (self.model, 'changed'),
-                               (self.card, 'changed'), (self.games, 'toggled'), (self.power, 'changed'),
+                               (self.card, 'changed'), (self.games, 'toggled'), (self.power, 'changed'), (self.screen, 'changed'),
                                (self.limited, 'toggled'), (self.watts, 'value-changed'), (self.stops, 'changed'),
                                (self.starts, 'changed'), (self.for_games, 'toggled')):
             widget.connect(signal, lambda *_: self.edited())
@@ -216,6 +240,9 @@ class Window(Gtk.Window):
         self.card.set_active_id(mode['card'] or '')
         self.games.set_active(mode['for_games'])
         self.power.set_active_id(mode['power'])
+        if mode.get('screen') and not self.screen.set_active_id(mode['screen']):
+            self.screen.append(mode['screen'], mode['screen'] + ' (not connected)')
+        self.screen.set_active_id(mode.get('screen') or '')
         self.limited.set_active(bool(mode['gpu_limit']))
         if mode['gpu_limit']:
             self.watts.set_value(mode['gpu_limit'])
@@ -234,7 +261,7 @@ class Window(Gtk.Window):
                     models='run' if self.run.get_active() else 'stop',
                     model=self.model.get_active_id() or None, card=self.card.get_active_id() or None,
                     for_games=self.games.get_active() and not self.run.get_active(),
-                    power=self.power.get_active_id() or 'keep',
+                    power=self.power.get_active_id() or 'keep', screen=self.screen.get_active_id() or None,
                     gpu_limit=int(self.watts.get_value()) if self.limited.get_active() else None,
                     stop=self.stops.get_text().replace(',', ' ').split(), start=self.starts.get_text().replace(',', ' ').split())
         if self.for_games.get_active():
