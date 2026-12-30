@@ -131,7 +131,13 @@ def suits():
         room, why = min(memory // 2, 6), 'no graphics card for AI, {} GB of memory'.format(memory)
     fit = [name for name, extra in extras().items() if 'model' in extra and extra.getint('memory') <= room]
     most = max((extras()[name].getint('memory') for name in fit), default=0)
-    return fit[::-1], sum(extras()[name].getint('memory') == most for name in fit), why
+    fit, best = fit[::-1], sum(extras()[name].getint('memory') == most for name in fit)
+    # One tested on this very card ("first"): it alone is recommended, at the top.
+    tested = [name for name in fit if card and any(part.strip() and part.strip() in card[1]
+                                                   for part in extras()[name].get('first', '').split(','))]
+    if tested:
+        fit, best, why = tested[:1] + [name for name in fit if name != tested[0]], 1, why + ', tested on this card'
+    return fit, best, why
 
 
 def offer():
