@@ -130,6 +130,11 @@ use)
     printf 'NAME="%s"\nMODEL="%s"\nMMPROJ="%s"\nARGS="%s"\n' "$want" "$model" "$mmproj" "$FIRST_ARGS" >> "$new"
     printf "$FIRST_FIT" >> "$new"
   fi
+  # The tuning the person's choice picks for it (the card window's "When the model changes"): its own
+  # settings, LuxOS's recommended ones, the one given to this model, or one for every model.
+  first=; [ -e "$SAVED/$(saved_name "$want").conf" ] || first=--first
+  picked="$(/usr/lib/luxos/model-fit pick "$new" "$want" $first 2>/dev/null || true)"
+  [ -z "$picked" ] || echo "$want gets $picked."
   # A model bigger than the graphics card fits only if it can keep layers in main memory: model-fit
   # does that for a model.conf with CONTEXT. One without, as before: refused before anything stops.
   card="$(graphics_mb "$(CARD=; . "$new"; echo "$CARD")")" size=$(( $(stat -Lc %s "$model") / 1048576 ))

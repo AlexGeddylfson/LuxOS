@@ -204,6 +204,30 @@ def markup(text):
     return ''.join(out).strip('\n')
 
 
+def group_turns(text):
+    """[(name, words)] a voice when text is a group talk of Poly's agents (kept as "**Name:** words" a
+    voice, ending with "**Agreed (Lead):** ..."), or None. A bold "**Steps:** " in a turn looks the
+    same, so a name counts only if it opens the talk, sums it up, or is named elsewhere in it."""
+    first = re.match(r"\*\*([A-Z][\w'-]*):\*\* ", text or '')
+    if not first:
+        return None
+    parts = re.split(r"\n\n\*\*([A-Z][\w'-]*|Agreed \([^)]+\)):\*\* ", '\n\n' + text)
+    turns = list(zip(parts[1::2], parts[2::2]))
+    if not any(name.startswith('Agreed (') for name, _ in turns):
+        return None
+
+    def named(name):
+        return name == first.group(1) or name.startswith('Agreed (') or any(
+            who != name and re.search(r'\b' + re.escape(name) + r'\b', words) for who, words in turns)
+    out = []
+    for name, words in turns:
+        if named(name) or not out:
+            out.append([name, words])
+        else:
+            out[-1][1] += '\n\n**{}:** {}'.format(name, words)
+    return [tuple(t) for t in out] if len(out) > 1 else None
+
+
 def styled(widget, *classes):
     for name in classes:
         widget.get_style_context().add_class(name)
@@ -1266,8 +1290,14 @@ class App(Gtk.Application):
 
     # ── the conversation ──
 
-    def bubble(self, text, mine, wrong=False, note=None, made=None, message_id=None):
-        """A said thing, sliding in. Returns its label, for an answer that is still coming."""
+    def bubble(self, text, mine, wrong=False, note=None, made=None, message_id=None, who=None):
+        """A said thing, sliding in. Returns its label, for an answer that is still coming. A group
+        talk of agents is one bubble a voice, each named (who)."""
+        turns = None if mine or who else group_turns(text)
+        if turns:
+            for name, words in turns:
+                said = self.bubble(words, False, message_id=message_id, who=name)
+            return said
         self.talk.set_visible_child_name('chat')
         holder = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=220)
         line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.END if mine else Gtk.Align.START)
@@ -1278,6 +1308,8 @@ class App(Gtk.Application):
         said.connect('populate-popup', self.bubble_menu)
         if wrong:
             styled(said, 'wrong')
+        if who:
+            line.pack_start(label(who.upper(), 'seen', wrap=False), False, False, 0)
         line.pack_start(said, False, False, 0)
         if note:
             line.pack_start(label(note, 'seen', wrap=False), False, False, 0)
@@ -1828,6 +1860,11 @@ class App(Gtk.Application):
                 self.show_reply()
                 if sentences:
                     sentences.add(self.reply)
+            whole = str(event.get('content') or self.reply)
+            if self.reply_label is not None and group_turns(whole):     # one bubble a voice now
+                holder = self.reply_label.get_parent().get_parent()
+                holder.destroy()
+                self.reply_label = self.bubble(whole, False)
         elif kind == 'error':
             said = str(event.get('message') or 'Something went wrong.')
             self.reply += ('\n' if self.reply else '') + said

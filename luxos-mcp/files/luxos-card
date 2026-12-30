@@ -2,7 +2,11 @@
 """luxos-card: the window "AI model and graphics card". It shows how the card's memory is used, and
 lets the person choose the model's context, conversations at once, the room kept free and the layers
 in main memory, with sliders, seeing at once what each choice uses and how fast it is (from what was
-measured or seen). Also the models: switch, remove, get more. Saving asks for the password."""
+measured or seen). Also the models: switch, remove, get more. Saving asks for the password.
+
+Tunings: the settings saved under a name, LuxOS's recommended ones beside them, to load, change and save
+again, and the choice of which one a model gets when it changes (model-fit pick). Under the engine
+settings, every other setting this llama-server has, read from its --help."""
 
 import importlib.machinery
 import importlib.util
@@ -172,6 +176,14 @@ class Window(Gtk.Window):
         self.choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
                                    column_spacing=8, row_spacing=8, homogeneous=True)
         box.pack_start(self.choices, False, False, 0)
+
+        # Tunings
+        if hasattr(self.fit, 'tunings'):       # an older model-fit has none
+            try:
+                self.card_total = (self.fit.the_card(self.saved.get('card') or '') or {}).get('total', 0)
+            except (OSError, ValueError):
+                self.card_total = 0
+            self.make_tunings(box)
 
         # The sliders
         box.pack_start(self.heading('Choose'), False, False, 0)
@@ -356,13 +368,24 @@ class Window(Gtk.Window):
         grid.attach(self.small('Draft-ahead guesses tokens ahead with the model\'s own layer: the same answers, faster. '
                                '3 suits most, 4 code, 2 stories.'), 1, row, 2, 1)
         row += 1
-        self.extra = Gtk.Entry(hexpand=True, placeholder_text='Any other llama-server settings, e.g. --rope-scale 2')
+        row = self.make_every(grid, row)
+        self.extra = Gtk.Entry(hexpand=True, placeholder_text='Settings written out, e.g. --rope-scale 2')
         grid.attach(Gtk.Label(label='Other', xalign=0), 0, row, 1, 1)
         grid.attach(self.extra, 1, row, 2, 1)
         self.show_engine()
 
     def show_engine(self):
         values, extra = self.fit.engine_from_args(self.fit.without_ours(self.saved.get('args') or []))
+        conf = self.fit.settings()
+        draft = conf.get('MTP_DRAFT') or '3'
+        self.fill_engine({k: v for k, v in values.items() if v is not None}, extra,
+                         'off' if conf.get('MTP') == 'off' else 'auto', int(draft) if draft.isdigit() else 3)
+
+    def fill_engine(self, values, extra, mtp, mtp_draft):
+        """The engine settings, the draft-ahead and every other setting, from a tuning or model.conf."""
+        if getattr(self, 'every_widgets', None):
+            chosen_every, extra = self.fit.every_from_words(list(extra), self.every)
+            self.every_fill(chosen_every)
         for name, widget in self.engine_widgets.items():
             value = values.get(name)
             if isinstance(widget, tuple):
@@ -377,11 +400,9 @@ class Window(Gtk.Window):
                     widget.set_active_id('')
             else:
                 widget.set_active(bool(value))
-        conf = self.fit.settings()
-        self.mtp.set_active_id('off' if conf.get('MTP') == 'off' else 'auto')
-        draft = conf.get('MTP_DRAFT') or '3'
-        self.mtp_draft.set_value(int(draft) if draft.isdigit() else 3)
-        self.extra.set_text(' '.join(extra))
+        self.mtp.set_active_id(mtp)
+        self.mtp_draft.set_value(mtp_draft)
+        self.extra.set_text(' '.join(shlex.quote(w) for w in extra))
 
     def engine_chosen(self):
         engine = {}
@@ -400,8 +421,305 @@ class Window(Gtk.Window):
             extra = shlex.split(self.extra.get_text())
         except ValueError:
             extra = self.extra.get_text().split()
+        if getattr(self, 'every_widgets', None):     # raises ValueError for one it can't take
+            extra = self.fit.every_to_words({n: self.every_value(w) for n, w in self.every_widgets.items()},
+                                            self.every) + extra
         return {'engine': engine, 'extra': extra, 'mtp': self.mtp.get_active_id() or 'auto',
                 'mtp_draft': int(self.mtp_draft.get_value())}
+
+    # ---- tunings (model-fit's tunings, recommended and pick)
+
+    PICK_TEXT = {'own': 'Its own last settings (LuxOS\'s recommended ones the first time)',
+                 'recommended': 'LuxOS\'s recommended settings, when it has them for the model',
+                 'assigned': 'The tuning given to each model (its own settings otherwise)',
+                 'one': 'The tuning chosen here, for every model'}
+
+    def make_tunings(self, box):
+        box.pack_start(self.heading('Tunings'), False, False, 0)
+        box.pack_start(self.small('Settings saved under a name: LuxOS\'s recommendations and your own. Load one to '
+                                  'see it below, change what you like, and save it again under its name or a new '
+                                  'one. Saving a tuning doesn\'t change the model until you save its settings.'),
+                       False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.tuning_names = {}
+        self.tuning_list = Gtk.ComboBoxText(hexpand=True)
+        self.tuning_list.connect('changed', lambda _: self.tuning_shown())
+        box.pack_start(self.tuning_list, False, False, 0)
+        for text, act, tip in (('Load', self.tuning_load, 'Put its settings in the controls below'),
+                               ('Save as…', self.tuning_save, 'Save the settings below under a name'),
+                               ('Delete', self.tuning_delete, 'Remove this tuning of yours'),
+                               ('Give to this model', self.tuning_assign, 'This model gets it when it is switched to')):
+            button = Gtk.Button(label=text, tooltip_text=tip)
+            button.connect('clicked', lambda _, a=act: a())
+            row.pack_start(button, False, False, 0)
+            setattr(self, 'tuning_' + text.split()[0].lower().strip('…') + '_button', button)
+        box.pack_start(row, False, False, 0)
+        self.tuning_about = self.small('')
+        box.pack_start(self.tuning_about, False, False, 0)
+        how = Gtk.Box(spacing=8)
+        how.pack_start(Gtk.Label(label='When the model changes, it gets', xalign=0), False, False, 0)
+        self.tuning_pick = Gtk.ComboBoxText()
+        for key in ('own', 'recommended', 'assigned', 'one'):
+            self.tuning_pick.append(key, self.PICK_TEXT[key])
+        self.tuning_pick_handler = self.tuning_pick.connect('changed', lambda _: self.tuning_picked())
+        how.pack_start(self.tuning_pick, False, False, 0)
+        box.pack_start(how, False, False, 0)
+        self.tuning_how = self.small('')
+        box.pack_start(self.tuning_how, False, False, 0)
+        self.fill_tunings()
+
+    def fill_tunings(self, select=None):
+        self.saved_tunings = self.fit.tunings()
+        self.recommended = self.fit.recommended()
+        model_file = os.path.basename(self.saved.get('model') or '')
+        here = self.saved.get('name') or ''
+        keep = select or self.tuning_list.get_active_id()
+        self.tuning_list.remove_all()
+        self.tuning_names = {}
+        for name, t in sorted(self.recommended.items(), key=lambda kv: kv[1].get('model') != model_file):
+            mark = ' (for this model)' if t.get('model') == model_file else ''
+            self.tuning_list.append('r:' + name, name + mark)
+            self.tuning_names['r:' + name] = (name, t, False)
+        for name, t in sorted(self.saved_tunings['tunings'].items()):
+            marks = [m for m, n in self.saved_tunings['assigned'].items() if n == name]
+            mark = ' (given to {})'.format(', '.join(marks)) if marks else ''
+            self.tuning_list.append('t:' + name, name + mark)
+            self.tuning_names['t:' + name] = (name, t, True)
+        if not self.tuning_names:
+            self.tuning_list.append('', 'No tunings yet: save one with Save as…')
+        mine = self.saved_tunings['assigned'].get(here)
+        want = keep if keep in self.tuning_names else ('t:' + mine if mine else next(iter(self.tuning_names), ''))
+        self.tuning_list.set_active_id(want)
+        self.tuning_pick.handler_block(self.tuning_pick_handler)
+        self.tuning_pick.set_active_id(self.saved_tunings['pick'])
+        self.tuning_pick.handler_unblock(self.tuning_pick_handler)
+        self.tuning_explain()
+
+    def tuning_now(self):
+        return self.tuning_names.get(self.tuning_list.get_active_id() or '') or (None, None, False)
+
+    def tuning_shown(self):
+        name, t, mine = self.tuning_now()
+        for button in (self.tuning_load_button, self.tuning_give_button):
+            button.set_sensitive(t is not None)
+        self.tuning_give_button.set_sensitive(bool(mine and self.saved.get('name')))
+        self.tuning_delete_button.set_sensitive(bool(mine))
+        if t is None:
+            self.tuning_about.set_text('')
+            return
+        engine = ', '.join('{} {}'.format(k.replace('_', ' '), 'on' if v is True else v) for k, v in t['engine'].items())
+        parts = ['{} tokens · {} at once · {} kept free · {}'.format(
+            tokens(t['context']), t['chats'], gb(t['room']),
+            'layers as fit' if t['on_card'] == 'auto' else '{} layers in main memory'.format(t['on_card']))]
+        if engine:
+            parts.append('Engine: ' + engine)
+        if t['extra']:
+            parts.append('Also: ' + ' '.join(t['extra']))
+        parts.append('Draft-ahead {}{}'.format(t['mtp'], ', {} tokens'.format(t['mtp_draft']) if t['mtp'] != 'off' else ''))
+        about = [t.get('note') or '', 'Saved with {}'.format(t['model']) if mine and t.get('model') else '',
+                 'For {}'.format(t['model']) if not mine and t.get('model') else '', t.get('saved') or '']
+        if not mine and t.get('card_mb') and getattr(self, 'card_total', 0) and self.card_total < t['card_mb']:
+            about.append('This card has less memory than it was tested with: its context and conversations '
+                         'are LuxOS\'s for that card; try it with Measure first')
+        self.tuning_about.set_text('\n'.join(parts + [' · '.join(a for a in about if a)]))
+
+    def tuning_explain(self):
+        s = self.saved_tunings
+        how = s['pick']
+        if how == 'one':
+            text = 'Every model gets "{}".'.format(s['one'])
+        elif how == 'assigned':
+            given = ['{} → {}'.format(m, n) for m, n in sorted(s['assigned'].items())]
+            text = 'Given: ' + ('; '.join(given) if given else 'none yet. Choose a tuning and press Give to this model.')
+        elif how == 'recommended':
+            text = 'A model LuxOS has tested gets its recommended settings each time; any other keeps its own.'
+        else:
+            text = 'Each model keeps the settings it last had. The first time, LuxOS\'s recommended ones if it has them.'
+        self.tuning_how.set_text(text)
+
+    def tuning_load(self):
+        name, t, _ = self.tuning_now()
+        if t is None:
+            return
+        self.loading = True
+        if t['context'] not in self.steps:
+            self.steps = sorted(set(self.steps + [t['context']]))
+            self.context.set_range(0, len(self.steps) - 1)
+        self.context.set_value(self.steps.index(t['context']))
+        self.chats.set_value(t['chats'])
+        self.room.set_value(t['room'])
+        self.auto.set_active(t['on_card'] == 'auto')
+        if isinstance(t['on_card'], int):
+            self.layers.set_value(t['on_card'])
+        self.loading = False
+        if hasattr(self, 'engine_widgets'):
+            self.fill_engine(t['engine'], t['extra'], t['mtp'], t['mtp_draft'])
+        self.problem.set_text('Loaded "{}". Change what you like, then save it as a tuning or save and restart '
+                              'the model with it.'.format(name))
+        self.changed()
+
+    def tuning_ask_name(self, suggest):
+        ask = Gtk.Dialog(title='Save as a tuning', transient_for=self, modal=True)
+        ask.add_buttons('Cancel', Gtk.ResponseType.CANCEL, 'Save', Gtk.ResponseType.OK)
+        ask.set_default_response(Gtk.ResponseType.OK)
+        area = ask.get_content_area()
+        area.set_spacing(6)
+        area.set_border_width(12)
+        name = Gtk.Entry(text=suggest, activates_default=True, max_length=80)
+        note = Gtk.Entry(placeholder_text='A note: what it is for (optional)', activates_default=True, max_length=400)
+        area.add(Gtk.Label(label='Its name', xalign=0))
+        area.add(name)
+        area.add(note)
+        ask.show_all()
+        ok = ask.run() == Gtk.ResponseType.OK
+        got = (name.get_text().strip(), note.get_text().strip())
+        ask.destroy()
+        return got if ok and got[0] else None
+
+    def tuning_save(self):
+        name, t, mine = self.tuning_now()
+        try:
+            settings = dict(self.chosen(), **self.engine_chosen()) if hasattr(self, 'engine_widgets') else self.chosen()
+        except ValueError as problem:
+            self.problem.set_text(str(problem))
+            return
+        got = self.tuning_ask_name(name if mine else '')
+        if not got:
+            return
+        settings.update(note=got[1] or (t or {}).get('note', '') if mine and got[0] == name else got[1],
+                        model=os.path.basename(self.saved.get('model') or ''))
+        done = self.helper('model-tuning', stdin=json.dumps({'do': 'save', 'name': got[0], 'tuning': settings}))
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
+            return
+        self.problem.set_text('Saved the tuning "{}".'.format(got[0]))
+        self.fill_tunings(select='t:' + got[0])
+
+    def tuning_delete(self):
+        name, _, mine = self.tuning_now()
+        if not mine:
+            return
+        done = self.helper('model-tuning', stdin=json.dumps({'do': 'delete', 'name': name}))
+        self.problem.set_text(done.stderr.strip() if done.returncode else 'Removed the tuning "{}".'.format(name))
+        self.fill_tunings()
+
+    def tuning_assign(self):
+        name, _, mine = self.tuning_now()
+        model = self.saved.get('name') or ''
+        if not (mine and model):
+            return
+        done = self.helper('model-tuning', stdin=json.dumps({'do': 'assign', 'model': model, 'name': name}))
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
+            return
+        self.problem.set_text('{} gets "{}" when it is switched to{}.'.format(
+            model, name, '' if self.saved_tunings['pick'] == 'assigned' else
+            ' (once "When the model changes" is set to the tuning given to each model)'))
+        self.fill_tunings(select='t:' + name)
+
+    def tuning_picked(self):
+        how = self.tuning_pick.get_active_id()
+        name, _, mine = self.tuning_now()
+        asked = {'do': 'pick', 'pick': how}
+        if how == 'one':
+            if not mine:
+                self.problem.set_text('Choose one of your own tunings in the list first (save one with Save as…).')
+                return self.fill_tunings()
+            asked['one'] = name
+        done = self.helper('model-tuning', stdin=json.dumps(asked))
+        if done.returncode:
+            self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
+        self.fill_tunings()
+
+    # ---- every other setting of llama-server (model-fit's every)
+
+    def make_every(self, grid, row):
+        self.every = self.fit.every() if hasattr(self.fit, 'every') else []
+        self.every_widgets = {}
+        if not self.every:
+            return row
+        expander = Gtk.Expander(label='Every engine setting ({})'.format(len(self.every)))
+        grid.attach(expander, 0, row, 3, 1)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
+        expander.add(inner)
+        find = Gtk.Box(spacing=8)
+        self.every_search = Gtk.SearchEntry(placeholder_text='Find a setting: rope, seed, draft, moe…', hexpand=True)
+        self.every_only = Gtk.CheckButton(label='Only those set')
+        find.pack_start(self.every_search, True, True, 0)
+        find.pack_start(self.every_only, False, False, 0)
+        inner.pack_start(find, False, False, 0)
+        inner.pack_start(self.small('Straight from this llama-server. Unset leaves its default. Each is set as written: '
+                                    'a wrong one stops the model from starting, and it starts again without '
+                                    'trouble once the setting is unset.'), False, False, 0)
+        self.every_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        inner.pack_start(self.every_list, False, False, 0)
+        for one in self.every:
+            line = Gtk.Box(spacing=10, margin=4)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+            title = Gtk.Label(xalign=0, selectable=True)
+            title.set_markup('<tt>{}</tt>  <small>{}</small>'.format(
+                GLib.markup_escape_text(one['name']), GLib.markup_escape_text(one['section'])))
+            words.pack_start(title, False, False, 0)
+            hint = one['help'] + ('' if not one['value'] or one['kind'] != 'value' else '  Takes: {}'.format(one['value']))
+            about = self.small(hint)
+            about.set_max_width_chars(70)
+            words.pack_start(about, False, False, 0)
+            line.pack_start(words, True, True, 0)
+            if one['kind'] == 'switch':
+                widget = Gtk.CheckButton(label='On', valign=Gtk.Align.CENTER)
+                widget.connect('toggled', lambda *_: self.every_filter())
+            elif one['kind'] in ('onoff', 'choice'):
+                widget = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
+                widget.append('', 'Unset')
+                for choice in (['on', 'off'] if one['kind'] == 'onoff' else one['choices']):
+                    widget.append(choice, choice)
+                widget.set_active_id('')
+            else:
+                widget = Gtk.Entry(valign=Gtk.Align.CENTER, width_chars=18,
+                                   placeholder_text=(one['default'] or one['value'] or '')[:30])
+            line.pack_end(widget, False, False, 0)
+            holder = Gtk.ListBoxRow(activatable=False)
+            holder.add(line)
+            holder.luxos_haystack = ' '.join([one['name'], ' '.join(one['flags']), one['off'] or '', one['help'], one['section'],
+                                              ' '.join(one['choices'] or []), one['value']]).lower()
+            holder.luxos_control = widget
+            self.every_list.add(holder)
+            self.every_widgets[one['name']] = widget
+        self.every_list.set_filter_func(self.every_row_shown)
+        self.every_search.connect('search-changed', lambda *_: self.every_filter())
+        self.every_only.connect('toggled', lambda *_: self.every_filter())
+        return row + 1
+
+    def every_value(self, widget):
+        if isinstance(widget, Gtk.CheckButton):
+            return True if widget.get_active() else None
+        if isinstance(widget, Gtk.ComboBoxText):
+            return widget.get_active_id() or None
+        return widget.get_text().strip() or None
+
+    def every_row_shown(self, holder):
+        wanted = self.every_search.get_text().strip().lower()
+        if self.every_only.get_active() and self.every_value(holder.luxos_control) is None:
+            return False
+        return all(word in holder.luxos_haystack for word in wanted.split())
+
+    def every_filter(self):
+        self.every_list.invalidate_filter()
+
+    def every_fill(self, values):
+        for name, widget in self.every_widgets.items():
+            value = values.get(name)
+            if isinstance(widget, Gtk.CheckButton):
+                widget.set_active(bool(value))
+            elif isinstance(widget, Gtk.ComboBoxText):
+                if value is not None and not widget.set_active_id(str(value)):
+                    widget.append(str(value), str(value))
+                    widget.set_active_id(str(value))
+                elif value is None:
+                    widget.set_active_id('')
+            else:
+                widget.set_text('' if value is None else str(value))
+        self.every_filter()
 
     # ---- small pieces
 
@@ -738,7 +1056,12 @@ class Window(Gtk.Window):
             ask.destroy()
             if not sure:
                 return
-        done = self.helper('model-settings', stdin=json.dumps(dict(c, **self.engine_chosen()) if hasattr(self, 'engine_widgets') else c))
+        try:
+            asked = dict(c, **self.engine_chosen()) if hasattr(self, 'engine_widgets') else c
+        except ValueError as problem:
+            self.problem.set_text('Not saved: {}'.format(problem))
+            return
+        done = self.helper('model-settings', stdin=json.dumps(asked))
         if done.returncode:
             self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
             return

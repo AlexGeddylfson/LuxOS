@@ -1,3 +1,13 @@
+ollama (0.40.25+luxos16) noble; urgency=medium
+
+  * Tunings: the model's settings saved under a name (/etc/luxos/model-tunings.json), LuxOS's
+    recommended ones beside them, and a choice of which one a model gets when luxos-model switches
+    to it: its own last settings, LuxOS's recommended ones, the tuning given to that model, or one
+    tuning for every model (model-fit tunings, model-fit pick).
+  * model-fit every: every setting of this llama-server, read from its --help, for the card window.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 12:08:35 -0500
+
 ollama (0.40.25+luxos15) noble; urgency=medium
 
   * model-fit: the engine's settings as a table (ENGINE), read from and written to ARGS,

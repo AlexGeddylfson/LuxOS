@@ -360,3 +360,141 @@ class Qwen4Kinds(Base):
         for one in shipped['models']:
             self.fit.engine_check(one['engine'])
             self.assertTrue(one['file'].endswith('.gguf') and one['mb'] > 0)
+
+
+HELP = '''----- common params -----
+
+-h,    --help, --usage                  print usage and exit
+-c,    --ctx-size N                     size of the prompt context (default: 4096)
+-ot,   --override-tensor <tensor name pattern>=<buffer type>,...
+                                        override tensor buffer type
+-kvo,  --kv-offload, -nkvo, --no-kv-offload
+                                        whether to enable KV cache offloading (default: enabled)
+--swa-full                              use full-size SWA cache (default: false)
+--rope-scaling {none,linear,yarn}       RoPE frequency scaling method, defaults to linear unless specified by
+                                        the model
+-dev,  --device <dev1,dev2,..>          comma-separated list of devices to use for offloading
+--control-vector-layer-range START END
+                                        layer range to apply the control vector(s) to, start and end inclusive
+
+----- sampling params -----
+
+-s,    --seed SEED                      RNG seed (default: -1, use random seed for -1)
+--port PORT                             port to listen (default: 8080)
+'''
+
+
+class EverySetting(Base):
+    """llama-server's --help as settings, and the words for them both ways."""
+
+    def setUp(self):
+        super().setUp()
+        self.every = self.fit.parse_help(HELP)
+        self.by = {s['name']: s for s in self.every}
+
+    def test_the_help_is_read(self):
+        self.assertEqual(sorted(self.by), ['--control-vector-layer-range', '--device', '--kv-offload', '--override-tensor',
+                                           '--rope-scaling', '--seed', '--swa-full'])    # not -h, -c (ours) or --port
+        self.assertEqual((self.by['--kv-offload']['kind'], self.by['--kv-offload']['off']), ('onoff', '--no-kv-offload'))
+        self.assertEqual(self.by['--swa-full']['kind'], 'switch')
+        self.assertEqual(self.by['--rope-scaling']['choices'], ['none', 'linear', 'yarn'])
+        self.assertIn('unless specified by the model', self.by['--rope-scaling']['help'])     # the next line too
+        self.assertEqual(self.by['--device']['kind'], 'value')              # a list to write, not a choice
+        self.assertEqual(self.by['--seed']['section'], 'sampling')
+        self.assertEqual(self.by['--control-vector-layer-range']['words'], 2)
+
+    def test_words_both_ways(self):
+        words = ['-ot', 'per_layer_token_embd=CPU', '-nkvo', '--swa-full', '--rope-scaling=yarn',
+                 '--control-vector-layer-range', '2', '9', '--weird', '1']
+        values, rest = self.fit.every_from_words(words, self.every)
+        self.assertEqual(values, {'--override-tensor': 'per_layer_token_embd=CPU', '--kv-offload': 'off',
+                                  '--swa-full': True, '--rope-scaling': 'yarn', '--control-vector-layer-range': '2 9'})
+        self.assertEqual(rest, ['--weird', '1'])
+        again = self.fit.every_to_words(values, self.every)
+        self.assertEqual(self.fit.every_from_words(again, self.every), (values, []))
+        for wrong in ({'--rope-scaling': 'cubic'}, {'--control-vector-layer-range': '3'}, {'--seed': '1\n2'}):
+            with self.assertRaises(ValueError, msg=wrong):
+                self.fit.every_to_words(wrong, self.every)
+
+    def test_no_server_no_settings(self):
+        self.assertEqual(self.fit.every(os.path.join(self.dir, 'nothing')), [])
+
+
+class Tunings(Base):
+    """Saved tunings, LuxOS's recommended ones, and which one a model gets when it changes."""
+
+    MINE = {'context': 32768, 'chats': 2, 'room': 20, 'on_card': 'auto', 'engine': {'batch': 1024, 'temp': 0.6},
+            'extra': ['--swa-full'], 'mtp': 'off', 'mtp_draft': 4}
+
+    def setUp(self):
+        super().setUp()
+        self.fit.TUNINGS = os.path.join(self.dir, 'tunings.json')
+        Qwen4Kinds.known(self, card_mb=50)
+
+    def save(self, **data):
+        with open(self.fit.TUNINGS, 'w') as f:
+            json.dump(data, f)
+
+    def test_checked(self):
+        t = self.fit.tuning_check(dict(self.MINE, on_card='3', extra=['-c', '9', '--swa-full']))
+        self.assertEqual((t['on_card'], t['extra']), (3, ['--swa-full']))      # the context is CONTEXT's
+        for wrong in (dict(self.MINE, context=5), dict(self.MINE, chats=0), dict(self.MINE, on_card='most'),
+                      dict(self.MINE, engine={'cache_k': 'q9'}), dict(self.MINE, mtp='sometimes'), 'x',
+                      {'chats': 1}, dict(self.MINE, extra='--swa-full'), dict(self.MINE, extra=['--x', '$(id)']),
+                      dict(self.MINE, extra=['--x', 'a"b'])):
+            with self.assertRaises(ValueError, msg=wrong):
+                self.fit.tuning_check(wrong)
+
+    def test_saved_ones_read(self):
+        self.assertEqual(self.fit.tunings(), {'pick': 'own', 'one': '', 'assigned': {}, 'tunings': {}})
+        self.save(pick='assigned', one='gone', assigned={'test': 'Mine', 'other': 'gone'},
+                  tunings={'Mine': self.MINE, 'Broken': {'context': 'lots'}})
+        got = self.fit.tunings()
+        self.assertEqual((got['pick'], got['one'], got['assigned'], list(got['tunings'])),
+                         ('assigned', '', {'test': 'Mine'}, ['Mine']))      # one written wrongly is left out
+        self.save(pick='sometimes')
+        self.assertEqual(self.fit.tunings()['pick'], 'own')
+
+    def test_recommended(self):
+        got = self.fit.recommended()
+        self.assertEqual(list(got), ['LuxOS: Test'])
+        self.assertEqual((got['LuxOS: Test']['context'], got['LuxOS: Test']['model'], got['LuxOS: Test']['card_mb']),
+                         (16384, 'test.gguf', 50))
+
+    def test_a_tuning_goes_in_and_comes_back(self):
+        self.write_conf(args='--no-webui --temp 1.0')
+        self.fit.apply_tuning(self.conf, self.MINE)
+        conf = self.fit.settings(self.conf)
+        self.assertEqual((conf['CONTEXT'], conf['CHATS'], conf['ROOM'], conf['MTP'], conf['MTP_DRAFT']),
+                         ('32768', '2', '20', 'off', '4'))
+        for words in ('--no-webui', '--temp 0.6', '--batch-size 1024', '--swa-full'):
+            self.assertIn(words, conf['ARGS'])
+        self.assertNotIn('1.0', conf['ARGS'])
+        back = self.fit.tuning_of(conf)
+        self.assertEqual({k: back[k] for k in ('context', 'chats', 'room', 'mtp', 'mtp_draft')},
+                         {'context': 32768, 'chats': 2, 'room': 20, 'mtp': 'off', 'mtp_draft': 4})
+        self.assertEqual((back['engine'].get('temp'), back['engine'].get('batch')), (0.6, 1024))
+
+    def test_what_is_picked(self):
+        self.write_conf(args='--temp 1.0')
+        before = open(self.conf).read()
+        saved = {'pick': 'own', 'one': '', 'assigned': {}, 'tunings': {'Mine': self.fit.tuning_check(self.MINE)}}
+        self.assertEqual(self.fit.pick(self.conf, 'test', saved=saved), '')           # its own: nothing changes
+        self.assertEqual(open(self.conf).read(), before)
+        self.assertIn('recommended', self.fit.pick(self.conf, 'test', first=True, saved=saved))     # the first time
+        self.assertIn('--temp 0.7', self.fit.settings(self.conf)['ARGS'])
+        self.assertIn('Mine', self.fit.pick(self.conf, 'test', saved=dict(saved, pick='assigned', assigned={'test': 'Mine'})))
+        self.assertEqual(self.fit.settings(self.conf)['CONTEXT'], '32768')
+        self.write_conf(args='--temp 1.0')
+        self.assertEqual(self.fit.pick(self.conf, 'test', saved=dict(saved, pick='assigned')), '')     # none given to it
+        self.assertIn('every model', self.fit.pick(self.conf, 'other', saved=dict(saved, pick='one', one='Mine')))
+        self.write_conf(args='--temp 1.0')
+        self.assertIn('recommended', self.fit.pick(self.conf, 'test', saved=dict(saved, pick='recommended')))
+
+    def test_pick_from_the_command_line(self):
+        self.save(pick='one', one='Mine', tunings={'Mine': self.MINE})
+        env = dict(os.environ, LUXOS_MODEL_TUNINGS=self.fit.TUNINGS, LUXOS_KNOWN=self.fit.KNOWN)
+        done = subprocess.run([sys.executable, TOOL, 'pick', self.conf, 'test'], capture_output=True, text=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('Mine', done.stdout)
+        self.assertEqual(self.fit.settings(self.conf)['CONTEXT'], '32768')

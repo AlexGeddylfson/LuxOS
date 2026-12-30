@@ -455,6 +455,48 @@ class Helper(unittest.TestCase):
         with open(self.helper.MODEL_CONFIG) as file:
             return done, file.read(), calls
 
+    def tune(self, asked):
+        """model_tuning with asked on stdin, its file in the temporary folder."""
+        self.helper.MODEL_FIT = os.path.join(os.path.dirname(__file__), '..', '..', 'apps', 'ollama', 'model-fit')
+        self.helper.MODEL_TUNINGS = os.path.join(os.path.dirname(self.helper.MODEL_CONFIG), 'model-tunings.json')
+
+        def put(path, content, mode=0o644, owner=(0, 0)):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as file:
+                file.write(content)
+        with mock.patch.object(self.helper, 'put', put), mock.patch('sys.stdin', io.StringIO(json.dumps(asked))):
+            return self.helper.model_tuning()
+
+    def saved_tunings(self):
+        with open(self.helper.MODEL_TUNINGS) as file:
+            return json.load(file)
+
+    def test_tunings(self):
+        mine = {'context': 262144, 'chats': 3, 'room': 1024, 'on_card': 'auto', 'engine': {'batch': 2048, 'kv_unified': True},
+                'extra': ['--override-tensor', 'per_layer_token_embd=CPU'], 'mtp': 'auto', 'mtp_draft': 2, 'note': 'mine'}
+        done = self.tune({'do': 'save', 'name': 'Long chats', 'tuning': mine})
+        self.assertEqual(done['names'], ['Long chats'])
+        kept = self.saved_tunings()['tunings']['Long chats']
+        self.assertEqual((kept['context'], kept['extra'], kept['note']), (262144, ['--override-tensor', 'per_layer_token_embd=CPU'], 'mine'))
+        self.assertTrue(kept['saved'])
+        self.tune({'do': 'assign', 'model': 'qwen4-orca', 'name': 'Long chats'})
+        self.tune({'do': 'pick', 'pick': 'one', 'one': 'Long chats'})
+        saved = self.saved_tunings()
+        self.assertEqual((saved['pick'], saved['one'], saved['assigned']), ('one', 'Long chats', {'qwen4-orca': 'Long chats'}))
+        self.tune({'do': 'delete', 'name': 'Long chats'})            # and what pointed at it
+        saved = self.saved_tunings()
+        self.assertEqual((saved['tunings'], saved['pick'], saved['one'], saved['assigned']), ({}, 'own', '', {}))
+        for asked in ({'do': 'save', 'name': 'LuxOS: mine', 'tuning': mine},          # LuxOS's own names
+                      {'do': 'save', 'name': 'a/b', 'tuning': mine},
+                      {'do': 'save', 'name': 'x', 'tuning': dict(mine, context=10)},
+                      {'do': 'save', 'name': 'x', 'tuning': dict(mine, engine={'cache_k': 'q9'})},
+                      {'do': 'save', 'name': 'x', 'tuning': dict(mine, extra=['--a\nb'])},
+                      {'do': 'delete', 'name': 'nothing'}, {'do': 'pick', 'pick': 'random'},
+                      {'do': 'pick', 'pick': 'one', 'one': 'nothing'}, {'do': 'assign', 'model': 'a b', 'name': ''},
+                      {'do': 'assign', 'model': 'm', 'name': 'nothing'}, {'do': 'burn'}):
+            with self.assertRaises(SystemExit, msg=asked):
+                self.tune(asked)
+
     def test_engine_settings(self):
         self.helper.MODEL_FIT = os.path.join(os.path.dirname(__file__), '..', '..', 'apps', 'ollama', 'model-fit')
         old = 'NAME=x\nMTP=auto\nARGS="--no-webui -kvu --cache-type-k q8_0 -b 512 -c 9999"\n'

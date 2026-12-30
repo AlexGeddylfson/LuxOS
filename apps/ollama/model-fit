@@ -9,6 +9,11 @@
   model-fit seen                  what was seen when the model ran, as JSON
   model-fit known [MODEL]         LuxOS's tested settings for this model file, if it is one it knows
   model-fit use-known             puts them in model.conf (as root), for the model in it
+  model-fit every                 every setting this llama-server has, as JSON (from its --help)
+  model-fit tunings               the saved tunings, LuxOS's recommended ones and how one is picked
+  model-fit pick FILE NAME [--first]
+                                  as root, when luxos-model switches to NAME (its settings in FILE):
+                                  puts in the tuning the person's choice picks for it
   model-fit watch -- COMMAND...   runs the engine: passes on what it says, writes down the memory and
                                   speed it was seen with, and keeps one more layer in main memory
                                   the next time if it ran out of graphics memory
@@ -135,6 +140,289 @@ def engine_to_args(values, extra=()):
         flag = ENGINE[name][0][-1]
         words += [flag] if ENGINE[name][1] in ('flag', 'noflag') else [flag, ('%g' % value) if isinstance(value, float) else str(value)]
     return words + list(extra)
+
+
+# ---- every setting llama-server has, read from its --help (the window's "Every engine setting")
+
+LLAMA = os.environ.get('LUXOS_LLAMA_SERVER', '/usr/lib/ollama/llama-server')
+# Set elsewhere (luxos-model-run, OURS, the sliders) or not for a service: never offered.
+NOT_OFFERED = set(OURS) | {
+    '-h', '--help', '--usage', '--version', '-cl', '--cache-list', '--completion-bash', '--list-devices',
+    '-m', '--model', '-mu', '--model-url', '-dr', '--docker-repo', '-hf', '-hfr', '--hf-repo', '-hff', '--hf-file',
+    '-hft', '--hf-token', '-a', '--alias', '--host', '--port', '--metrics', '--offline', '--log-disable',
+    '--log-file', '-v', '--verbose', '--log-verbose', '-lv', '--verbosity', '--log-verbosity', '--log-colors',
+    '--log-prefix', '--no-log-prefix', '--log-timestamps', '--no-log-timestamps', '--log-jsonl', '--no-log-jsonl',
+    '--path', '--api-prefix', '--webui', '--no-webui', '--ssl-key-file', '--ssl-cert-file', '--mmproj', '-mm',
+    '--mmproj-url', '-mmu', '--spec-draft-hf', '-hfd', '-hfrd', '--hf-repo-draft'}
+_EVERY = {}
+
+
+def every(binary=None):
+    """[{name, flags, off (the flag that turns it off, or None), kind: switch|onoff|choice|value, choices,
+    value (what it takes, as --help says), default, help, section}], from llama-server --help. Settings
+    already in ENGINE (the window shows those above) and NOT_OFFERED are left out."""
+    binary = binary or LLAMA
+    if binary in _EVERY:
+        return _EVERY[binary]
+    try:
+        text = subprocess.run([binary, '--help'], capture_output=True, text=True, timeout=20,
+                              env=dict(os.environ, LD_LIBRARY_PATH=os.path.dirname(binary))).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    _EVERY[binary] = found = parse_help(text)
+    return found
+
+
+def parse_help(text):
+    shown = {flag for flags, _, _ in ENGINE.values() for flag in flags}
+    found, section, entry = [], '', None
+    for line in text.splitlines():
+        head = re.match(r'^-{3,} (.+?) -{3,}$', line.strip())
+        if head:
+            section, entry = head.group(1).replace(' params', '').strip(), None
+            continue
+        if line.startswith('-'):
+            # The flags end at the first gap of two spaces not followed by another flag.
+            cut = next((m for m in re.finditer(r' {2,}', line) if not line[m.end():].startswith('-')), None)
+            names, about = (line[:cut.start()], line[cut.end():]) if cut else (line, '')
+            flags = re.findall(r'(?:^|[\s,])(--?[A-Za-z0-9][\w-]*)', names)
+            taken = names
+            for flag in flags:
+                taken = taken.replace(flag, '', 1)
+            entry = {'flags': flags, 'value': ' '.join(w.strip(',') for w in taken.split() if w.strip(',')),
+                     'help': about.strip(), 'section': section}
+            found.append(entry)
+        elif entry is not None and line.strip():
+            entry['help'] = (entry['help'] + ' ' + line.strip()).strip()
+    out = []
+    for e in found:
+        flags = e['flags']
+        if not flags or any(f in NOT_OFFERED or f in shown for f in flags):
+            continue
+
+        def turns_off(f):
+            return any(g != f and (f == '--no-' + g[2:] or (not f.startswith('--') and f == '-n' + g.lstrip('-')))
+                       for g in flags)
+        offs = [f for f in flags if turns_off(f)]
+        ons = [f for f in flags if f not in offs]
+        value, choices = e['value'], None
+        listed = re.fullmatch(r'[\[{<]([\w.-]+(?:[|,][\w.-]+)+)[\]}>]', value)
+        if listed and '..' not in listed.group(1):       # <dev1,dev2,..> is a list to write, not a choice
+            choices = re.split(r'[|,]', listed.group(1))
+        default = re.search(r'\(default: ([^)]*)\)', e['help'])
+        out.append({'name': max(ons or flags, key=len), 'flags': ons, 'off': max(offs, key=len) if offs else None,
+                    'offs': offs,
+                    'kind': ('choice' if choices else 'value') if value else ('onoff' if offs else 'switch'),
+                    'choices': choices, 'value': value, 'default': default.group(1).strip() if default else None,
+                    'help': re.sub(r'\s+', ' ', e['help']), 'section': e['section'],
+                    'words': 2 if re.fullmatch(r'[A-Z]+ [A-Z]+', value) else 1})     # START END
+    return out
+
+
+def every_from_words(words, found=None):
+    """The words (ARGS beyond ENGINE) as {name: value} for every(): a value, True for a switch, 'on'/'off'
+    for one that can be turned off; and the words none of them covers."""
+    found = every() if found is None else found
+    by_flag = {}
+    for s in found:
+        for flag in s['flags']:
+            by_flag[flag] = (s, 'on')
+        for flag in s.get('offs') or ([s['off']] if s['off'] else []):
+            by_flag[flag] = (s, 'off')
+    values, rest, i = {}, [], 0
+    while i < len(words):
+        word = words[i]
+        flag, eq, inline = word.partition('=')
+        hit = by_flag.get(flag)
+        if hit is None:
+            rest.append(word)
+            i += 1
+            continue
+        s, way = hit
+        if s['kind'] in ('switch', 'onoff'):
+            values[s['name']] = True if s['kind'] == 'switch' else way
+            i += 1
+        elif eq:
+            values[s['name']] = inline
+            i += 1
+        elif i + s.get('words', 1) < len(words):
+            values[s['name']] = ' '.join(words[i + 1:i + 1 + s.get('words', 1)])
+            i += 1 + s.get('words', 1)
+        else:
+            rest.append(word)
+            i += 1
+    return values, rest
+
+
+def every_to_words(values, found=None):
+    """The words for {name: value} of every(); raises ValueError for a value it can't take."""
+    found = every() if found is None else found
+    words = []
+    for s in found:
+        value = (values or {}).get(s['name'])
+        if value in (None, '', False):
+            continue
+        if s['kind'] == 'switch':
+            words.append(s['name'])
+        elif s['kind'] == 'onoff':
+            words.append(s['off'] if value == 'off' else s['name'])
+        else:
+            value = str(value).strip()
+            if s['kind'] == 'choice' and s['choices'] and value not in s['choices']:
+                raise ValueError('{} is one of {}'.format(s['name'], ', '.join(s['choices'])))
+            if '\n' in value:
+                raise ValueError('{} is one line'.format(s['name']))
+            given = value.split() if s.get('words', 1) > 1 else [value]
+            if len(given) != s.get('words', 1):
+                raise ValueError('{} takes {}'.format(s['name'], s['value']))
+            words += [s['name'], *given]
+    return words
+
+
+# ---- tunings: the settings, saved under a name, and how one is picked when the model changes
+
+TUNINGS = os.environ.get('LUXOS_MODEL_TUNINGS', '/etc/luxos/model-tunings.json')
+# own: a model's own last settings (the first time, LuxOS's recommended ones if it has them).
+# recommended: LuxOS's recommended settings when it has them for the model, else its own.
+# assigned: the tuning the person gave the model, else its own. one: the same tuning for every model.
+PICKS = ('own', 'recommended', 'assigned', 'one')
+
+
+def tuning_check(t):
+    """The tuning, checked (raises ValueError with what is wrong): context, chats, room, on_card, engine,
+    extra, mtp and mtp_draft, as the card window's Save sends them, and a note, the model it was saved
+    with and when."""
+    if not isinstance(t, dict):
+        raise ValueError('a tuning is a set of settings')
+    out = {}
+    try:
+        out['context'], out['chats'], out['room'] = int(t['context']), int(t['chats']), int(t.get('room', DEFAULT_ROOM))
+    except (KeyError, TypeError, ValueError):
+        raise ValueError('a tuning has its context, conversations and room')
+    if not (1024 <= out['context'] <= 4194304 and 1 <= out['chats'] <= 16 and 0 <= out['room'] <= 65536):
+        raise ValueError('context is 1024 to 4194304 tokens, conversations 1 to 16, room 0 to 65536 MB')
+    on_card = t.get('on_card', 'auto')
+    if isinstance(on_card, str) and on_card.isdigit():
+        on_card = int(on_card)
+    if on_card not in (None, 'auto') and not (isinstance(on_card, int) and 0 <= on_card <= 512):
+        raise ValueError('on the card is auto or a number of layers')
+    out['on_card'] = 'auto' if on_card is None else on_card
+    out['engine'] = engine_check(t.get('engine') or {})
+    extra = t.get('extra') or []
+    if not isinstance(extra, list) or not all(isinstance(w, str) and '\n' not in w for w in extra):
+        raise ValueError('the other settings are a list of words')
+    for word in extra:
+        if any(c in word for c in '$`"\\'):     # model.conf is read by the shell
+            raise ValueError('{} has a character model.conf can\'t keep ($, `, " or \\)'.format(word))
+    out['extra'] = without_ours(extra)
+    out['mtp'] = t.get('mtp') or 'auto'
+    if out['mtp'] not in ('auto', 'off'):
+        raise ValueError('draft-ahead is auto or off')
+    draft = t.get('mtp_draft', 3)
+    if not (isinstance(draft, int) and 1 <= draft <= 8):
+        raise ValueError('draft-ahead drafts 1 to 8 tokens')
+    out['mtp_draft'] = draft
+    for key, most in (('note', 400), ('model', 300), ('saved', 40)):
+        if isinstance(t.get(key), str) and t[key].strip():
+            out[key] = t[key].strip()[:most]
+    return out
+
+
+def tunings(path=None):
+    """{pick, one, assigned: {model name: tuning name}, tunings: {name: tuning}}, as saved."""
+    data = load(path or TUNINGS) or {}
+    saved = {}
+    for name, t in (data.get('tunings') or {}).items():
+        try:
+            saved[str(name)[:80]] = tuning_check(t)
+        except ValueError:
+            pass        # one written by hand wrongly is left out, not the rest
+    assigned = {str(m): str(n) for m, n in (data.get('assigned') or {}).items() if str(n) in saved}
+    return {'pick': data.get('pick') if data.get('pick') in PICKS else 'own',
+            'one': data.get('one') if data.get('one') in saved else '', 'assigned': assigned, 'tunings': saved}
+
+
+def recommended():
+    """LuxOS's tested settings (model-known.json) as tunings: {"LuxOS: NAME": tuning}, each with the
+    model file it is for and the graphics memory it was tested with (card_mb)."""
+    out = {}
+    for one in load(KNOWN).get('models', []):
+        try:
+            t = tuning_check({'context': one.get('context') or 32768, 'chats': one.get('chats') or 1,
+                              'room': one.get('room') or DEFAULT_ROOM, 'on_card': one.get('on_card', 'auto'),
+                              'engine': one.get('engine') or {}, 'extra': one.get('extra') or [],
+                              'mtp_draft': int(one.get('mtp_draft') or 3), 'model': one.get('file') or '',
+                              'note': 'Tested on a card with {} GB'.format(round(int(one.get('card_mb') or 0) / 1024))
+                              if one.get('card_mb') else 'Tested by LuxOS'})
+        except (ValueError, TypeError):
+            continue
+        out['LuxOS: ' + (one.get('name') or one.get('file') or '?')] = dict(t, card_mb=int(one.get('card_mb') or 0))
+    return out
+
+
+def tuning_of(conf):
+    """What model.conf (its settings()) has now, as a tuning."""
+    c = chosen(conf)
+    engine, extra = engine_from_args(without_ours(c['args']))
+    draft = conf.get('MTP_DRAFT') or '3'
+    return tuning_check({'context': c['context'], 'chats': c['chats'], 'room': c['room'], 'on_card': c['on_card'],
+                         'engine': {k: v for k, v in engine.items() if v is not None}, 'extra': extra,
+                         'mtp': 'off' if conf.get('MTP') == 'off' else 'auto',
+                         'mtp_draft': int(draft) if draft.isdigit() else 3})
+
+
+def write_conf(path, changes):
+    """Sets these NAME=value lines in model.conf (ARGS quoted), keeping everything else as it is."""
+    with open(path) as file:
+        lines = file.read().splitlines()
+    out, done = [], set()
+
+    def line_of(name, value):
+        return '{}="{}"'.format(name, value) if name == 'ARGS' else '{}={}'.format(name, value)
+    for line in lines:
+        name = line.split('=', 1)[0]
+        if name in changes and '=' in line and not line.lstrip().startswith('#'):
+            if name not in done:
+                out.append(line_of(name, changes[name]))
+                done.add(name)
+            continue
+        out.append(line)
+    out += [line_of(n, v) for n, v in changes.items() if n not in done]
+    new = path + '.new'
+    with open(new, 'w') as file:
+        file.write('\n'.join(out) + '\n')
+    os.chmod(new, 0o644)
+    os.replace(new, path)
+
+
+def apply_tuning(path, t):
+    """Puts the tuning into model.conf: its sliders, draft-ahead and engine settings (ARGS made anew;
+    --no-webui stays, as luxos-model-run needs no web page)."""
+    t = tuning_check(t)
+    words = engine_to_args(t['engine'], t['extra'])
+    if '--no-webui' in shlex.split(settings(path).get('ARGS', '')) and '--no-webui' not in words:
+        words = ['--no-webui'] + words
+    write_conf(path, {'CONTEXT': str(t['context']), 'CHATS': str(t['chats']), 'ROOM': str(t['room']),
+                      'ON_CARD': str(t['on_card']), 'MTP': t['mtp'], 'MTP_DRAFT': str(t['mtp_draft']),
+                      'ARGS': ' '.join(shlex.quote(w) for w in words)})
+
+
+def pick(path, name, first=False, saved=None):
+    """When luxos-model switches to the model NAME (its settings in path): puts in the tuning that the
+    person's choice (tunings()['pick']) picks for it. first: the model has no settings of its own yet.
+    Returns what it did, as words; '' when the settings stay as they are."""
+    saved = tunings() if saved is None else saved
+    how = saved['pick']
+    if how == 'one' and saved['one']:
+        apply_tuning(path, saved['tunings'][saved['one']])
+        return 'the tuning "{}", as for every model'.format(saved['one'])
+    if how == 'assigned' and saved['assigned'].get(name):
+        apply_tuning(path, saved['tunings'][saved['assigned'][name]])
+        return 'its tuning "{}"'.format(saved['assigned'][name])
+    if how == 'recommended' or first:
+        said = use_known(path)
+        return 'LuxOS\'s recommended settings ({})'.format(said) if said else ''
+    return ''
 
 
 # ---- the model file
@@ -685,23 +973,7 @@ def use_known(path=CONFIG):
         for name in ('context', 'chats', 'on_card'):
             if preset.get(name) is not None:
                 changes[name.upper()] = str(preset[name])
-    with open(path) as file:
-        lines = file.read().splitlines()
-    out, done = [], set()
-    for line in lines:
-        name = line.split('=', 1)[0]
-        if name in changes and '=' in line and not line.lstrip().startswith('#'):
-            if name not in done:
-                out.append('{}="{}"'.format(name, changes[name]) if name == 'ARGS' else '{}={}'.format(name, changes[name]))
-                done.add(name)
-            continue
-        out.append(line)
-    out += ['{}="{}"'.format(n, v) if n == 'ARGS' else '{}={}'.format(n, v) for n, v in changes.items() if n not in done]
-    new = path + '.new'
-    with open(new, 'w') as file:
-        file.write('\n'.join(out) + '\n')
-    os.chmod(new, 0o644)
-    os.replace(new, path)
+    write_conf(path, changes)
     return '{}: {}'.format(preset.get('name') or os.path.basename(conf['MODEL']), ', '.join(
         '{}={}'.format(n, v) for n, v in changes.items() if n != 'ARGS') + (' and its engine settings' if changes else ''))
 
@@ -888,6 +1160,18 @@ def main(argv):
     elif what == 'use-known':
         said = use_known()
         print(said or 'model-fit: LuxOS has no tested settings for this model', file=sys.stderr if not said else sys.stdout)
+    elif what == 'every':
+        print(json.dumps(every(), indent=1))
+    elif what == 'tunings':
+        print(json.dumps(dict(tunings(), recommended=recommended()), indent=1))
+    elif what == 'pick':
+        names = [w for w in rest if not w.startswith('--')]
+        if len(names) < 2:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        said = pick(names[0], names[1], first='--first' in rest)
+        if said:
+            print(said)
     elif what == 'seen':
         print(json.dumps(load(SEEN), indent=1))
     elif what == 'watch':

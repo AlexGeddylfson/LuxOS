@@ -494,6 +494,73 @@ def model_settings_save():
     return dict(done, restarted=restarted)
 
 
+MODEL_TUNINGS = '/etc/luxos/model-tunings.json'
+
+
+def model_tuning():
+    """The card window's tunings, as JSON on stdin, written into /etc/luxos/model-tunings.json (undoable):
+      {"do": "save", "name": N, "tuning": {...}}   a tuning, as the window's Save sends its settings
+      {"do": "delete", "name": N}
+      {"do": "pick", "pick": own|recommended|assigned|one, "one": N}   how one is picked when the model changes
+      {"do": "assign", "model": MODEL, "name": N or ""}                the tuning a model gets
+    luxos-model puts the picked one in when it switches models (model-fit pick)."""
+    try:
+        asked = json.loads(sys.stdin.read(262144))
+        do = asked['do']
+    except (ValueError, KeyError, TypeError):
+        stop('That is not a tuning.')
+    fit = _model_fit()
+    data = fit.tunings(MODEL_TUNINGS)
+    name = str(asked.get('name') or '').strip()
+    if do in ('save', 'delete') and not re.fullmatch(r'[^\x00-\x1f/]{1,80}', name):
+        stop('A tuning\'s name is 1 to 80 letters, without /.')
+    if do == 'save':
+        if name.startswith('LuxOS: '):
+            stop('Names starting "LuxOS: " are LuxOS\'s own recommendations.')
+        try:
+            tuning = fit.tuning_check(dict(asked.get('tuning') or {}, saved=time.strftime('%Y-%m-%d %H:%M')))
+            fit.engine_to_args(tuning['engine'], tuning['extra'])
+        except (ValueError, TypeError) as problem:
+            stop('That tuning is not usable: {}'.format(problem))
+        if len(data['tunings']) >= 200 and name not in data['tunings']:
+            stop('There are 200 tunings: remove some first.')
+        data['tunings'][name] = tuning
+        why = 'Saved the model tuning "{}"'.format(name)
+    elif do == 'delete':
+        if name not in data['tunings']:
+            stop('There is no tuning "{}".'.format(name))
+        del data['tunings'][name]
+        data['assigned'] = {m: n for m, n in data['assigned'].items() if n != name}
+        if data['one'] == name:
+            data['one'], data['pick'] = '', 'own' if data['pick'] == 'one' else data['pick']
+        why = 'Removed the model tuning "{}"'.format(name)
+    elif do == 'pick':
+        how = asked.get('pick')
+        if how not in fit.PICKS:
+            stop('How a tuning is picked is one of: {}.'.format(', '.join(fit.PICKS)))
+        one = str(asked.get('one') or '')
+        if how == 'one' and one not in data['tunings']:
+            stop('Choose the tuning for every model first.')
+        data['pick'], data['one'] = how, one if one in data['tunings'] else data['one']
+        why = 'Model tunings are picked: {}'.format(how)
+    elif do == 'assign':
+        model_name = str(asked.get('model') or '')
+        if not re.fullmatch(r'[A-Za-z0-9._:/-]{1,200}', model_name):
+            stop('That is not a model name.')
+        if name and name not in data['tunings']:
+            stop('There is no tuning "{}".'.format(name))
+        if name:
+            data['assigned'][model_name] = name
+        else:
+            data['assigned'].pop(model_name, None)
+        why = 'The model {} gets {}'.format(model_name, 'the tuning "{}"'.format(name) if name else 'its own settings')
+    else:
+        stop('That is not something done with tunings.')
+    os.makedirs(os.path.dirname(MODEL_TUNINGS), exist_ok=True)
+    done = change(MODEL_TUNINGS, json.dumps(data, indent=1) + '\n', why)
+    return dict(done, pick=data['pick'], one=data['one'], assigned=data['assigned'], names=sorted(data['tunings']))
+
+
 def model_remove(name):
     """Removes a model that isn't running (luxos-model remove)."""
     if not re.fullmatch(r'[A-Za-z0-9._:/-]{1,200}', name) or '..' in name or name.startswith('/'):
@@ -568,6 +635,7 @@ ACTIONS = {
     'model': model,
     'model-settings': model_settings_save,
     'model-remove': model_remove,
+    'model-tuning': model_tuning,
     'lend': lend,
 }
 

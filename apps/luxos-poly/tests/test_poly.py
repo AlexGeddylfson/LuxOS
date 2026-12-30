@@ -438,3 +438,23 @@ class SpeechBothWays(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GroupTalk(unittest.TestCase):
+    """A group talk of Poly's agents is shown one bubble a voice (group_turns in the window's script)."""
+
+    def setUp(self):
+        import re
+        source = open(os.path.join(os.path.dirname(__file__), '..', 'luxos-poly')).read()
+        found = {'re': re}
+        exec(source[source.index('def group_turns'):source.index('def styled')], found)
+        self.turns = found['group_turns']
+
+    def test_one_a_voice(self):
+        talk = '**Cygnus:** Hi Marvin.\n\n**Steps:** one\n\n**Marvin:** Cygnus, no.\n\n**Agreed (Cygnus):** Done.'
+        self.assertEqual(self.turns(talk), [('Cygnus', 'Hi Marvin.\n\n**Steps:** one'), ('Marvin', 'Cygnus, no.'),
+                                            ('Agreed (Cygnus)', 'Done.')])
+
+    def test_an_ordinary_answer_is_not_split(self):
+        for text in ('**Note:** plain answer', 'Hello **Marvin:** there', '**Cygnus:** a\n\n**Marvin:** b', ''):
+            self.assertIsNone(self.turns(text), text)

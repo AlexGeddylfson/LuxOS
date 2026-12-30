@@ -1,3 +1,12 @@
+luxos-mcp (2.12) noble; urgency=medium
+
+  * AI model and graphics card: Tunings. Load a saved tuning or one of LuxOS's recommendations into
+    the controls, change it, save it under a name, give it to a model, and choose which tuning a model
+    gets when it changes. Saved through the helper's new model-tuning action (password asked once).
+  * Every engine setting: all of llama-server's other settings, searchable, each set or left unset.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 12:08:35 -0500
+
 luxos-mcp (2.11) noble; urgency=medium
 
   * Modes: a main screen of their own (Modes window, "Main screen"): Gaming can put games on the
