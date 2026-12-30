@@ -21,7 +21,7 @@ DIRECT_SITE="${LUXOS_DIRECT:-http://192.168.1.112:3000}"
 LUX="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${LUXOS_BUILD:-$HOME/.cache/luxos-build}"
 REL="$BUILD/release" BUILT="$BUILD/iso/luxos/24.04/amd64/luxos_24.04_amd64.iso"
-ISO="luxos-$TAG-amd64-nvidia.iso"
+ISO="luxos-${TAG#luxos-}-amd64-nvidia.iso"     # luxos-27 → luxos-27-amd64-nvidia.iso, beta-2.1 → luxos-beta-2.1-…
 NOTES="$LUX/docs/releases/$TAG.md"
 GENERIC="$SITE/api/packages/$OWNER/generic/luxos/$TAG"
 stop() { echo; echo "STOPPED: $*" >&2; exit 1; }

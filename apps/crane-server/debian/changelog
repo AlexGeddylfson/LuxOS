@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos13) noble; urgency=medium
+
+  * Crane: group talks with named helpers (a pool of bird names), on the second model, the
+    main one or both, each seeing the chat cut to its share; Crane always leads.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 16:20:00 -0500
+
 crane-server (0.1.0+luxos12) noble; urgency=medium
 
   * Crane: the hand-off writer's window is read for the model that really writes, so a
