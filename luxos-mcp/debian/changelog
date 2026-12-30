@@ -1,3 +1,11 @@
+luxos-mcp (2.13) noble; urgency=medium
+
+  * AI model and graphics card: scrolling the window no longer changes the sliders, number boxes or
+    lists the pointer passes over (the drafting count and the context changed by themselves).
+  * With no NVIDIA card the window's heading says so (it was empty).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 14:20:05 -0500
+
 luxos-mcp (2.12) noble; urgency=medium
 
   * AI model and graphics card: Tunings. Load a saved tuning or one of LuxOS's recommendations into

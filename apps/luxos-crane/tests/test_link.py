@@ -4,6 +4,7 @@ and Crane's key files in a folder of their own."""
 import http.server
 import json
 import os
+import pwd
 import shutil
 import tempfile
 import threading
@@ -33,6 +34,8 @@ class Why(unittest.TestCase):
         self.url = 'http://127.0.0.1:%d' % self.server.server_port
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
+        old_no_ai, link.NO_AI = link.NO_AI, os.path.join(self.dir, 'no-ai')
+        self.addCleanup(setattr, link, 'NO_AI', old_no_ai)
         self.old = link.CONFIG, link.LOCAL_KEY, link.RUN, link.STATE
         link.CONFIG, link.LOCAL_KEY = self.dir, os.path.join(self.dir, 'nokey')
         link.RUN, link.STATE = self.dir, os.path.join(self.dir, 'crane-link.json')
@@ -56,6 +59,19 @@ class Why(unittest.TestCase):
     def test_signed_out(self):
         self.keys('old')
         self.assertEqual(link.why({'online': False}, self.url), 'signed-out')
+
+    def test_a_parent_has_the_ai_off(self):
+        # Parental controls block a child's own Crane server too: that is the reason, not the server.
+        me = pwd.getpwuid(os.getuid()).pw_name
+        with open(link.NO_AI, 'w') as f:
+            f.write('someone\n' + me + '\n')
+        self.assertEqual(link.why({'online': False}, 'http://127.0.0.1:1'), 'no-ai')
+        self.assertEqual(link.why(None, self.url), 'no-ai')
+        self.assertEqual(link.WORDS['no-ai'][0], 'Turned off')
+        self.assertEqual(link.why({'online': True, 'server_url': self.url}, None), 'online')
+        with open(link.NO_AI, 'w') as f:
+            f.write('someone\n')
+        self.assertEqual(link.why(None, self.url), 'no-service')
 
     def test_unreachable(self):
         port = self.server.server_port

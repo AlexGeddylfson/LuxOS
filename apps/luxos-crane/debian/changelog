@@ -1,3 +1,10 @@
+luxos-crane (1.7) noble; urgency=medium
+
+  * Crane's status says "Turned off: a parent has turned the AI off for this account" on a child's
+    desktop with no AI, not "No server" (parental controls block their own Crane server too).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 14:39:44 -0500
+
 luxos-crane (1.6) noble; urgency=medium
 
   * In LuxOS's glass looks, Crane's bar and corner are glass: see-through,

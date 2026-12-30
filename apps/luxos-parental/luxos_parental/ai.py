@@ -20,6 +20,9 @@ import time
 MODEL_PORTS = (1234, 11434)            # LuxOS's model, and Ollama's
 CRANE_FIRST, CRANE_LAST = 8888, 8888 + 1000   # each account's Crane server: 8888 + (uid - 1000)
 MODEL_CONF = '/etc/luxos/model.conf'
+# The children with no AI now, a name a line, for everyone to read: Crane's status on their desktop says
+# a parent turned it off, not that the server is off (luxos-crane's link.py reads it).
+NO_AI = os.path.join(os.environ.get('LUXOS_PARENTAL_RUN', '/run/luxos-parental'), 'no-ai')
 SETTLE = 10        # seconds a desktop is in front before the model changes for it
 
 
@@ -71,6 +74,14 @@ def nft_rules(rules):
 ''' % '\n'.join(lines)
 
 
+def write_no_ai(names):
+    os.makedirs(os.path.dirname(NO_AI), exist_ok=True)
+    with open(NO_AI + '.new', 'w') as file:
+        file.write(''.join(name + '\n' for name in names))
+    os.chmod(NO_AI + '.new', 0o644)
+    os.replace(NO_AI + '.new', NO_AI)
+
+
 class Model:
     def __init__(self):
         self.front = None, 0.0           # (user, since)
@@ -97,14 +108,17 @@ class Model:
                 self.switch(config['grown_up_model'])
 
         # What each child can reach.
-        blocked = {}
+        blocked, names = {}, []
         for user, settings in config['children'].items():
             try:
                 uid = pwd.getpwnam(user).pw_uid
             except KeyError:
                 continue
             blocked[uid] = not (settings.get('ai') == 'family' and family and current == family)
+            if blocked[uid]:
+                names.append(user)
         if blocked != self.blocked:
+            write_no_ai(sorted(names))
             subprocess.run(['nft', 'delete', 'table', 'inet', 'luxos_parental_ai'], capture_output=True)
             rules = nft_rules(blocked)
             if rules:

@@ -1,3 +1,11 @@
+luxos-parental (1.3) noble; urgency=medium
+
+  * The lock screen says "That isn't the parent's password." after a wrong one (it showed nothing).
+  * The children with no AI now are listed in /run/luxos-parental/no-ai, so Crane's status on their
+    desktop can say a parent turned it off.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 14:39:44 -0500
+
 luxos-parental (1.2) noble; urgency=medium
 
   * The app wears the desktop's look: its colours and font, and in the glass

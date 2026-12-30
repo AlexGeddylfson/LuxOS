@@ -1,3 +1,11 @@
+luxos-settings (1.14) noble; urgency=medium
+
+  * The screen reader stays off at the first login on slow computers too: COSMIC's setup switched it
+    on 30 s after it started there, after LuxOS had stopped watching. It now watches until setup's
+    switch-on is caught, or setup has run 60 s.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 14:20:05 -0500
+
 luxos-settings (1.13) noble; urgency=medium
 
   * Named LuxOS 27 where people see it: PRETTY_NAME and VERSION in os-release, lsb-release's

@@ -25,7 +25,8 @@ CONFIG = '/etc/timeshift/timeshift.json'
 STAMP = '/var/lib/luxos/snapshot'     # when the last one was made, and that there is a first one
 WHY = 'Before an update'
 KEEP = 3
-ROOM = 1.6                            # times the size of the system has to be free for the first one
+ROOM = 1.0                            # times the size of the system has to be free for the first one: a full copy
+                                      # (15 GB for 17.6 GB measured, in the LuxOS 27 VM test); the later ones share its files
 LEAVE = 10 * 2**30                    # and this much has to stay free
 # Not the system, or large and easy to get again.
 EXCLUDE = ['/home/**', '/root/**', '/var/lib/ollama/**', '/usr/share/ollama/**', '/var/lib/luxos/models/**', '/var/lib/luxos/extras/**',

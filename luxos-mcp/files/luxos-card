@@ -21,7 +21,7 @@ import urllib.request
 
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import GLib, GObject, Gtk, Pango  # noqa: E402
 
 HELPER = '/usr/lib/luxos/luxos-helper'
 FIT = os.environ.get('LUXOS_MODEL_FIT', '/usr/lib/luxos/model-fit')
@@ -895,6 +895,7 @@ class Window(Gtk.Window):
         card = self.fit.the_card(self.fit.settings().get('CARD') or '')
         if not card:
             self.now_label.set_text('No NVIDIA graphics card answered.')
+            self.title.set_markup('<big><b>No NVIDIA graphics card found</b></big>')
             return True
         on = self.fit.users()
         lines = {}
@@ -1129,6 +1130,21 @@ class Window(Gtk.Window):
         return False
 
 
+def _to_the_page(widget, _event):
+    # Not this control's own handler: the event goes on to the page, which scrolls.
+    GObject.signal_stop_emission_by_name(widget, 'scroll-event')
+    return False
+
+
+def leave_scrolling_to_the_page(widget):
+    """Sliders, number boxes and lists don't change when the wheel passes over them while the page
+    is scrolled; they are changed by dragging, clicking or the keyboard."""
+    if isinstance(widget, (Gtk.Scale, Gtk.SpinButton, Gtk.ComboBox)):
+        widget.connect('scroll-event', _to_the_page)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(leave_scrolling_to_the_page)
+
+
 def main():
     if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
         sys.exit('luxos-card is a window; in a terminal: /usr/lib/luxos/model-fit plan')
@@ -1136,6 +1152,7 @@ def main():
         sys.exit('luxos-card needs a newer ollama package (with /usr/lib/luxos/model-fit): sudo apt upgrade')
     win = Window()
     win.connect('destroy', Gtk.main_quit)
+    leave_scrolling_to_the_page(win)
     win.show_all()
     Gtk.main()
 

@@ -141,7 +141,10 @@ class Requests(unittest.TestCase):
         self.core.handle({'op': 'lock', 'user': 'kid', 'message': 'Dinner'}, root)
         self.assertEqual(open(os.path.join(daemon.LOCKED, 'kid')).read(), 'parent\nDinner\n')
         self.assertFalse(self.core.handle({'op': 'check', 'user': 'kid', 'password': 'kid-pw'}, {'uid': 1001})['ok'])
-        self.assertTrue(os.path.exists(os.path.join(daemon.LOCKED, 'kid')))
+        # The lock screen asks again saying the password was wrong: the time of it is the third line.
+        self.assertRegex(open(os.path.join(daemon.LOCKED, 'kid')).read(), r'^parent\nDinner\nwrong \d+\n$')
+        self.core.look()      # keeping to the settings leaves the note
+        self.assertIn('\nwrong ', open(os.path.join(daemon.LOCKED, 'kid')).read())
         self.assertTrue(self.core.handle({'op': 'check', 'user': 'kid', 'password': 'parent-pw'}, {'uid': 1001})['ok'])
         self.assertFalse(os.path.exists(os.path.join(daemon.LOCKED, 'kid')))
         self.assertFalse(self.core.config['children']['kid']['locked'])
@@ -199,6 +202,13 @@ class AiRules(unittest.TestCase):
 
     def test_nothing_to_block(self):
         self.assertIsNone(ai.nft_rules({}))
+
+    def test_the_children_with_no_ai_are_listed_for_everyone(self):
+        ai.write_no_ai(['kid', 'other'])
+        self.assertEqual(open(ai.NO_AI).read(), 'kid\nother\n')
+        self.assertEqual(os.stat(ai.NO_AI).st_mode & 0o777, 0o644)
+        ai.write_no_ai([])
+        self.assertEqual(open(ai.NO_AI).read(), '')
 
 
 class PamModule(unittest.TestCase):

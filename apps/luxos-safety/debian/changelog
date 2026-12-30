@@ -1,3 +1,10 @@
+luxos-safety (1.8) noble; urgency=medium
+
+  * The first snapshot needs the system's size free plus 10 GB, not 1.6 times it: a 52 GB disk
+    never got one (the copy was 15 GB, and 29 GB was free).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 14:39:44 -0500
+
 luxos-safety (1.7) noble; urgency=medium
 
   * The start menu shows for 5 seconds on computers that start with GRUB, so

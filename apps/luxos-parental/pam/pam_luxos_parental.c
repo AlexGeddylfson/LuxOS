@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <syslog.h>
 #include <unistd.h>
 
@@ -57,6 +58,22 @@ static int locked(const char *user, char *reason, size_t size, char *message, si
     }
     fclose(file);
     return 1;
+}
+
+/* Whether the lock file's third line says a wrong parent's password was given in the last two
+   minutes: the daemon writes "wrong SECONDS" there. */
+static int wrong_lately(const char *user) {
+    char path[sizeof LOCKED_DIR + 65], line[256];
+    if (!user_ok(user)) return 0;
+    snprintf(path, sizeof path, LOCKED_DIR "%s", user);
+    FILE *file = fopen(path, "r");
+    if (!file) return 0;
+    long when = 0;
+    for (int n = 0; n < 3 && fgets(line, sizeof line, file); n++)
+        if (n == 2 && sscanf(line, "wrong %ld", &when) != 1) when = 0;
+    fclose(file);
+    long now = (long)time(NULL);
+    return when > 0 && now >= when && now - when < 120;
 }
 
 /* JSON string escaping for the password and user name. Returns 0 if out doesn't fit. */
@@ -124,15 +141,17 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, cons
         !locked(user, reason, sizeof reason, message, sizeof message))
         return PAM_IGNORE;
 
-    /* As an error message: COSMIC's lock screen shows those under the password, and not info ones. */
+    /* As an error message: COSMIC's lock screen shows those under the password, and not info ones.
+       It shows only the last one, and starts over after each try, so a wrong password goes in front. */
+    const char *wrong = wrong_lately(user) ? "That isn't the parent's password. " : "";
     if (strcmp(reason, "time") == 0)
-        pam_error(pamh, "No screen time left today. A parent can give more.");
+        pam_error(pamh, "%sNo screen time left today. A parent can give more.", wrong);
     else if (strcmp(reason, "hours") == 0)
-        pam_error(pamh, "Not allowed at this time. A parent can give more.");
+        pam_error(pamh, "%sNot allowed at this time. A parent can give more.", wrong);
     else if (message[0])
-        pam_error(pamh, "Locked by a parent: %s", message);
+        pam_error(pamh, "%sLocked by a parent: %s", wrong, message);
     else
-        pam_error(pamh, "Locked by a parent.");
+        pam_error(pamh, "%sLocked by a parent.", wrong);
     char *password = NULL;
     if (pam_prompt(pamh, PAM_PROMPT_ECHO_OFF, &password, "Parent's password: ") != PAM_SUCCESS || !password)
         return PAM_AUTH_ERR;

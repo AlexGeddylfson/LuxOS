@@ -197,6 +197,7 @@ class Core:
         if op == 'check':      # the PAM module: the parent's password at the lock or login screen
             user = request['user']
             if not self.password_ok(request.get('password', ''), self.place(who)):
+                self.note_wrong(user)
                 return {'ok': False}
             self.parent_at_pc(user, now)
             return {'ok': True}
@@ -413,6 +414,20 @@ class Core:
             self.locked_now[user] = (reason, message)
         else:
             self.locked_now.pop(user, None)
+
+    def note_wrong(self, user):
+        """A wrong parent's password at the lock screen: a third line in the lock file says when, so
+        the lock screen says so as it asks again (it starts over after each try)."""
+        path = os.path.join(LOCKED, os.path.basename(str(user)))
+        try:
+            with open(path) as file:
+                lines = (file.read().split('\n') + ['', ''])[:2]
+        except OSError:
+            return
+        with open(path + '.new', 'w') as file:
+            file.write('\n'.join(lines + ['wrong {}'.format(int(time.time()))]) + '\n')
+        os.chmod(path + '.new', 0o644)
+        os.replace(path + '.new', path)
 
     def look(self, now=None, elapsed=0.0):
         now = now or datetime.datetime.now()

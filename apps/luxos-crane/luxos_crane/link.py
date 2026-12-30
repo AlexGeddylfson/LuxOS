@@ -9,6 +9,7 @@ starting the service again: the others need the server, the network or the perso
 
 import json
 import os
+import pwd
 import socket
 import time
 import urllib.error
@@ -20,10 +21,12 @@ AT_MOST_EVERY = 600       # seconds between such restarts
 RUN = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/run/user/%d' % os.getuid(), 'luxos')
 STATE = os.path.join(RUN, 'crane-link.json')
 CONFIG = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'crane')
+NO_AI = os.environ.get('LUXOS_NO_AI', '/run/luxos-parental/no-ai')    # children whose AI a parent has off
 LOCAL_KEY = os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state'), 'crane', 'key')
 
 WORDS = {
     'online': ('Ready', 'Connected to the Crane server.'),
+    'no-ai': ('Turned off', 'A parent has turned the AI off for this account.'),
     'no-service': ('Off', 'Crane isn\'t running in the background.'),
     'unreachable': ('No server', 'The Crane server can\'t be reached: it is off, or the network is down. Crane '
                                  'connects again by itself when it is back.'),
@@ -91,8 +94,21 @@ def signed_in(url, within=8):
         return None
 
 
+def ai_off_here():
+    """True if parental controls have the AI off for this account: then its own Crane server can't
+    be reached either, on purpose."""
+    try:
+        me = pwd.getpwuid(os.getuid()).pw_name
+        with open(NO_AI) as f:
+            return me in f.read().split()
+    except (OSError, KeyError):
+        return False
+
+
 def why(service, url):
     """The reason, from the service's state ({'online', 'state', 'server_url'} or None) and the server."""
+    if not (service or {}).get('online') and ai_off_here():
+        return 'no-ai'
     if service is None:
         return 'no-service'
     if service.get('online'):
