@@ -1,3 +1,10 @@
+crane-tui (0.2.0+luxos7) noble; urgency=medium
+
+  * The last words of a streamed answer show when the model pauses, not with the next chunk
+    (CraneTUI 7729c81).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 06:46:32 -0500
+
 crane-tui (0.2.0+luxos6) noble; urgency=medium
 
   * Sign in to servers with accounts, sign out, and switch (CraneTUI 988e100, with the Settings fix).

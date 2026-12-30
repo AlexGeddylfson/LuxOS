@@ -1,3 +1,11 @@
+crane-server (0.1.0+luxos10) noble; urgency=medium
+
+  * Crane: no compaction every step when the prompt and the last note fill the model's window
+    (it folds again once a tenth of the window has come since, and shortens big messages till then).
+  * Crane web page: thinking text and scrolling once a frame, not once per token.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 06:46:32 -0500
+
 crane-server (0.1.0+luxos9) noble; urgency=medium
 
   * Crane: the notes that change while it works go at the end of the request, so the model

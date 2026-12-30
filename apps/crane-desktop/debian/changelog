@@ -1,3 +1,12 @@
+crane-desktop (0.1.0+luxos11) noble; urgency=medium
+
+  * Text no longer runs over other text: the status line keeps to one line, the box's title doesn't
+    wrap, wide tables scroll in their message; glass tool cards without their blur (faster, and
+    WebKitGTK left pieces of old text behind it).
+  * The streamed answer is drawn about 10 times a second, its last words when it ends.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 06:46:32 -0500
+
 crane-desktop (0.1.0+luxos10) noble; urgency=medium
 
   * A new folder moves the open chat on this computer, and the chat shows where it works now.
