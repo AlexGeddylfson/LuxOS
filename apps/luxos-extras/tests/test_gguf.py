@@ -37,6 +37,7 @@ class Gguf(unittest.TestCase):
         self.room = []
         for patch in (mock.patch.object(self.x, 'PLACE', self.home.name), mock.patch.object(self.x, 'download', download),
                       mock.patch.object(self.x, 'MODELS', os.path.join(self.home.name, 'no-models-folder')),
+                      mock.patch.object(self.x, 'MODEL', os.path.join(self.home.name, 'crane-model')),
                       mock.patch.object(self.x, 'room_for', lambda *a: self.room.append(a)),
                       mock.patch.object(self.x, 'tell', lambda *a, **k: None),
                       mock.patch.object(self.x, 'for_everybody', lambda *a: self.ran.append(('everybody',) + a)),
@@ -61,6 +62,8 @@ class Gguf(unittest.TestCase):
         names = [r[0] for r in self.ran]
         self.assertLess(names.index('luxos-model'), names.index('/usr/lib/luxos/model-fit'))
         self.assertIn(('everybody', 'try-restart', 'crane-server.service'), self.ran)
+        with open(self.x.MODEL) as file:                        # Crane's model now, as an Ollama one's is
+            self.assertEqual(file.read().strip(), 'test-model')
         self.x.fetch_gguf('model-test', self.extra)             # again: what was checked isn't fetched twice
         self.assertEqual(set(self.got.values()), {1})
 
@@ -82,12 +85,15 @@ class Gguf(unittest.TestCase):
 
     def test_removing_turns_it_off_first(self):
         os.makedirs(os.path.join(self.home.name, 'model-test', 'model'))
+        with open(self.x.MODEL, 'w') as file:
+            file.write('test-model\n')
         with mock.patch.object(self.x, 'extras', lambda: {'model-test': self.extra}), \
                 mock.patch.object(self.x, 'running_model', lambda: 'test-model'), \
                 mock.patch.object(self.x, 'wanted', lambda: []), mock.patch.object(self.x, 'want', lambda names: None), \
                 mock.patch.object(self.x, 'status', lambda: {}):
             self.x.remove(['model-test'])
         self.assertEqual([r for r in self.ran if r[0] == 'luxos-model'], [('luxos-model', 'off'), ('luxos-model', 'remove', 'test-model')])
+        self.assertFalse(os.path.exists(self.x.MODEL))          # Crane no longer named the gone model
         self.assertFalse(any(r[0] == 'ollama' for r in self.ran))
         self.assertFalse(os.path.exists(os.path.join(self.home.name, 'model-test')))
 
