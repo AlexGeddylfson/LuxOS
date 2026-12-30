@@ -269,10 +269,11 @@ public class ExtrasView : AbstractInstallerView {
         string[] megabytes = OtherDrives.get_all (drives, drive, "windows_steam_sizes");
         for (int i = 0; i < libraries.length && i < games.length && i < megabytes.length; i++) {
             int count = int.parse (games[i]);
-            add_use (ngettext ("<b>Steam games of Windows, on %s</b>\n%d game, %s. Copied to the drive LuxOS is on, as many as fit, so they don't download again. Steam runs them with Proton.",
-                               "<b>Steam games of Windows, on %s</b>\n%d games, %s. Copied to the drive LuxOS is on, as many as fit, so they don't download again. Steam runs them with Proton.", count)
+            // Not ticked: games are large, and they stay where they are unless asked for.
+            add_use (ngettext ("<b>Steam games of Windows, on %s</b>\n%d game, %s. Tick to copy it to the drive LuxOS is on, if it fits with a quarter of that drive left free, so it doesn't download again. Steam runs it with Proton.",
+                               "<b>Steam games of Windows, on %s</b>\n%d games, %s. Tick to copy them to the drive LuxOS is on, as many as fit with a quarter of that drive left free, so they don't download again. Steam runs them with Proton.", count)
                 .printf (name, count, OtherDrives.gigabytes (megabytes[i])),
-                "windows %s steam:%s".printf (drive, libraries[i]));
+                "windows %s steam:%s".printf (drive, libraries[i]), false);
         }
     }
 

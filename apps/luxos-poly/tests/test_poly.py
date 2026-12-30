@@ -59,6 +59,11 @@ class Server(unittest.TestCase):
         self.assertEqual(person['shown'], 'Sam')
         self.assertEqual(poly.me()['person']['name'], 'sam')
 
+    def test_how_far_a_video_is(self):
+        poly, _, _ = self.signed_in()
+        self.assertEqual(poly.studio_progress(), [{'job': 'abc', 'chat': 's1', 'kind': 'video', 'percent': 40, 'stage': ''}])
+        self.assertEqual(client.Poly('http://127.0.0.1:9').studio_progress(), [])   # no Poly: nothing, no error
+
     def test_made_files_are_fetched_once_with_the_key(self):
         poly, key, _ = self.signed_in()
         with tempfile.TemporaryDirectory() as folder:

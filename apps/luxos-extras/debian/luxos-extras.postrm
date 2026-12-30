@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+# Steam as it comes again.
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if [ -L /usr/games/steam ] && [ "$(readlink /usr/games/steam)" = /usr/lib/luxos/steam-launch ]; then
+        rm -f /usr/games/steam
+    fi
+    dpkg-divert --quiet --package luxos-extras --remove --rename --divert /usr/games/steam.real /usr/games/steam
+fi
+#DEBHELPER#

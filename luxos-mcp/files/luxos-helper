@@ -395,6 +395,19 @@ FIT_WORDS = {'-c': 1, '--ctx-size': 1, '-np': 1, '--parallel': 1, '-ngl': 1, '--
              '--fit-target': 1, '-fitc': 1, '--fit-ctx': 1}
 
 
+MODEL_FIT = '/usr/lib/luxos/model-fit'      # never from the environment: this runs as root
+
+
+def _model_fit():
+    """model-fit, which knows the engine's settings (ENGINE)."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader('model_fit', MODEL_FIT)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('model_fit', loader))
+    loader.exec_module(module)
+    return module
+
+
 def model_settings_save():
     """The card window's choice, as JSON on stdin: {"context", "chats", "room", "on_card"}. Written into
     /etc/luxos/model.conf (undoable, like every settings change), ARGS without what they replace, and
@@ -409,11 +422,31 @@ def model_settings_save():
         stop('Context is 1024 to 4194304 tokens, chats 1 to 16, room 0 to 65536 MB.')
     if on_card != 'auto' and not (isinstance(on_card, int) and 0 <= on_card <= 512):
         stop('On the card is auto or a number of layers.')
+    # The engine's other settings (the window's "Engine settings"), when it sends them: ARGS is made anew.
+    engine_words = None
+    if 'engine' in asked:
+        fit = _model_fit()
+        extra = asked.get('extra') or []
+        if not isinstance(extra, list) or not all(isinstance(w, str) for w in extra):
+            stop('The other settings are a list of words.')
+        try:
+            engine_words = fit.without_ours(fit.engine_to_args(asked['engine'], extra))
+        except (ValueError, TypeError, AttributeError) as problem:
+            stop('Those engine settings are not usable: {}'.format(problem))
+    mtp, mtp_draft = asked.get('mtp'), asked.get('mtp_draft')
+    if mtp is not None and mtp not in ('auto', 'off'):
+        stop('Draft-ahead is auto or off.')
+    if mtp_draft is not None and not (isinstance(mtp_draft, int) and 1 <= mtp_draft <= 8):
+        stop('Draft-ahead drafts 1 to 8 tokens.')
     text = read(MODEL_CONFIG)
     if text is None:
         stop('There is no model set up yet.')
     lines, seen = [], set()
     values = {'CONTEXT': str(context), 'CHATS': str(chats), 'ROOM': str(room), 'ON_CARD': str(on_card)}
+    if mtp is not None:
+        values['MTP'] = mtp
+    if mtp_draft is not None:
+        values['MTP_DRAFT'] = str(mtp_draft)
     for line in text.splitlines():
         key = line.split('=', 1)[0].strip()
         if key in values:
@@ -428,6 +461,8 @@ def model_settings_save():
             except ValueError:
                 stop('ARGS in {} could not be read.'.format(MODEL_CONFIG))
             kept, skip = [], 0
+            if engine_words is not None:
+                words = engine_words
             for word in words:
                 if skip:
                     skip -= 1
@@ -442,6 +477,8 @@ def model_settings_save():
                 kept.append(word)
             line = 'ARGS="{}"'.format(' '.join(kept))
         lines.append(line)
+    if engine_words is not None and not any(line.split('=', 1)[0].strip() == 'ARGS' for line in lines):
+        lines.append('ARGS="{}"'.format(' '.join(engine_words)))
     missing = [k for k in values if k not in seen]
     if missing:
         lines += ['', '# How it uses the graphics card: set by the window "AI model and graphics card".']

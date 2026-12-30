@@ -494,9 +494,10 @@ def copy_one(top, home, person, room=2000):
 STEAM_SKIP = ('shadercache', 'compatdata', 'downloading', 'temp', 'sourcemods')
 
 
-def copy_steam(top, path, person, room=5000):
+def copy_steam(top, path, person, room=None):
     """Copies a Windows Steam library's games into ~/Games/SteamLibrary, one game after the other,
-    while there is room; Steam is given that library at sign-in. Proton runs the same files."""
+    while there is room; Steam is given that library at sign-in. Proton runs the same files. room:
+    the megabytes left free; a quarter of the drive (at least 5 GB), so the system never fills up."""
     source = inside(top, path) + '/steamapps'
     library = os.path.join(person.pw_dir, 'Games', 'SteamLibrary')
     target = library + '/steamapps'
@@ -504,6 +505,9 @@ def copy_steam(top, path, person, room=5000):
     for folder in (os.path.dirname(library), library, target, target + '/common'):
         os.makedirs(folder, exist_ok=True)
         os.chown(folder, person.pw_uid, person.pw_gid)
+    if room is None:
+        drive = os.statvfs(target)
+        room = max(5000, drive.f_blocks * drive.f_frsize // 4 // 1000000)
     games = 0
     for manifest in sorted(glob.glob(glob.escape(source) + '/appmanifest_*.acf')):
         with open(manifest, errors='replace') as file:

@@ -93,6 +93,26 @@ class Studio(unittest.TestCase):
         self.assertEqual((told['state'], told['name']), ('done', 'song.flac'))
         self.assertEqual(self.ask('GET', '/api/jobs/{}/file'.format(job)), (200, b'fLaC-song'))
 
+    def test_a_picture_from_a_picture_and_its_progress(self):
+        import base64
+        import io
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new('RGB', (32, 32), 'green').save(out, 'PNG')
+        code, told = self.ask('POST', '/api/jobs', {'kind': 'picture', 'prompt': 'make it night',
+                                                    'picture': base64.b64encode(out.getvalue()).decode(), 'strength': 0.4})
+        self.assertEqual(code, 202)
+        saved = pictures.read_job(told['id'])
+        self.assertEqual(saved['strength'], 0.4)
+        self.assertEqual(pictures.job_start(saved)[:4], b'\x89PNG')
+        self.assertNotIn('picture', saved)                      # the file, not the base64, is kept
+        for bad in ({'picture': 'not base64!'}, {'picture': base64.b64encode(b'xx').decode()},
+                    {'picture': base64.b64encode(out.getvalue()).decode(), 'strength': 3}):
+            self.assertEqual(self.ask('POST', '/api/jobs', dict({'kind': 'picture', 'prompt': 'x'}, **bad))[0], 409, bad)
+        pictures.write_job(told['id'], state='working')
+        pictures.write_job(told['id'], progress={'percent': 30, 'step': 6, 'steps': 20})
+        self.assertEqual(self.ask('GET', '/api/jobs/' + told['id'])[1]['progress']['percent'], 30)
+
     def test_crane_jobs_are_not_shown(self):
         job = pictures.start_job('video', prompt='a cat')
         self.assertEqual(self.ask('GET', '/api/jobs/' + job)[0], 404)

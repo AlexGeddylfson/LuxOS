@@ -283,3 +283,80 @@ class Watching(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Qwen4Kinds(Base):
+    """A model in parts, the micro-batch's memory, and the settings LuxOS tested for some models."""
+
+    def split(self):
+        first = os.path.join(self.dir, 'big-00001-of-00002.gguf')
+        gguf_file(first, table_mb=1)      # part 2's table takes its place
+        gguf_file(os.path.join(self.dir, 'big-00002-of-00002.gguf'), layers=0, table_mb=8)
+        return first
+
+    def test_every_part_is_counted(self):
+        first = self.split()
+        self.assertEqual(len(self.fit.parts(first)), 2)
+        got = self.fit.info(first, ['-ot', 'per_layer_token_embd=CPU'])
+        self.assertEqual((got['on_card_mb'], got['off_card_mb']), (48, 9))     # the table in part 2 stays off the card
+        self.assertEqual(self.fit.info(first, [])['on_card_mb'], 56)
+        os.remove(os.path.join(self.dir, 'big-00002-of-00002.gguf'))
+        self.fit._INFO.clear()
+        with self.assertRaises(ValueError):
+            self.fit.info(first, ['-x'])
+        self.assertEqual(self.fit.parts(self.model), [self.model])
+
+    def test_working_memory_grows_with_the_micro_batch(self):
+        self.assertEqual(self.fit.ubatch(['-b', '2048', '-ub', '2048']), 2048)
+        self.assertEqual(self.fit.ubatch(['--ubatch-size=1024']), 1024)
+        self.assertEqual(self.fit.ubatch([]), 512)
+        self.assertEqual(self.fit.info(self.model, ['-ub', '2048'])['compute_mb'], 20)     # COMPUTE_MB is 5 here
+        self.assertEqual(self.fit.info(self.model, ['-ub', '256'])['compute_mb'], 5)
+
+    def known(self, card_mb):
+        known = os.path.join(self.dir, 'known.json')
+        with open(known, 'w') as f:
+            json.dump({'models': [{'name': 'Test', 'file': 'test.gguf', 'mb': os.path.getsize(self.model) // 1048576,
+                                   'card_mb': card_mb, 'context': 16384, 'chats': 2, 'mtp_draft': 2,
+                                   'engine': {'ubatch': 2048, 'batch': 2048, 'temp': 0.7, 'top_k': 20},
+                                   'extra': ['-ot', 'per_layer_token_embd=CPU', '--lazy-mode', 'on']}]}, f)
+        self.fit.KNOWN = known
+
+    def test_tested_settings_go_into_model_conf(self):
+        self.known(card_mb=50)
+        self.write_conf(args='--no-webui --temp 1.0 -ub 512 -c 4096 -ot per_layer_token_embd=CPU')
+        self.assertIn('Test', self.fit.use_known(self.conf))
+        conf = self.fit.settings(self.conf)
+        args = conf['ARGS']
+        for words in ('--temp 0.7', '--top-k 20', '--ubatch-size 2048', '--no-webui', '--lazy-mode on'):
+            self.assertIn(words, args)
+        self.assertEqual(args.count('per_layer_token_embd=CPU'), 1)       # not twice
+        self.assertNotIn('-c 4096', args)                                 # the context is CONTEXT's
+        self.assertEqual((conf['CONTEXT'], conf['CHATS'], conf['MTP_DRAFT']), ('16384', '2', '2'))
+        self.assertEqual(open(self.conf).read().count('CONTEXT='), 1)
+
+    def test_a_smaller_card_gets_only_what_isnt_about_memory(self):
+        self.known(card_mb=1000)                # the card here has 100
+        self.write_conf(args='-ub 512')
+        self.fit.use_known(self.conf)
+        conf = self.fit.settings(self.conf)
+        self.assertIn('--temp 0.7', conf['ARGS'])
+        self.assertIn('--ubatch-size 512', conf['ARGS'])
+        self.assertEqual(conf['CONTEXT'], '8192')
+
+    def test_another_file_gets_nothing(self):
+        self.known(card_mb=50)
+        with open(self.fit.KNOWN) as f:
+            data = json.load(f)
+        data['models'][0]['mb'] += 50
+        with open(self.fit.KNOWN, 'w') as f:
+            json.dump(data, f)
+        before = open(self.conf).read()
+        self.assertEqual(self.fit.use_known(self.conf), '')
+        self.assertEqual(open(self.conf).read(), before)
+
+    def test_the_shipped_table_reads(self):
+        shipped = json.load(open(os.path.join(os.path.dirname(TOOL), 'data', 'model-known.json')))
+        for one in shipped['models']:
+            self.fit.engine_check(one['engine'])
+            self.assertTrue(one['file'].endswith('.gguf') and one['mb'] > 0)

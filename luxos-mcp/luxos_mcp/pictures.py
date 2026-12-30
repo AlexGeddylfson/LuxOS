@@ -21,6 +21,7 @@ to do while Crane waits for a tool, so it makes room for ComfyUI then, and is ba
 luxos-lend.service does that, and puts the model back by itself if this ends early."""
 
 import base64
+import io
 import json
 import os
 import random
@@ -32,8 +33,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
-from . import comfy_graph, registry
+from . import comfy_graph, comfy_progress, registry
 from .models import OLLAMA, _config, fetch, mode, models_run, reserved
 from .registry import ToolError, run, tool
 
@@ -137,6 +139,64 @@ def build(nodes, prompt, avoid, width, height, seed):
         return old, plain(prompt, avoid, width // 2 // 8 * 8, height // 2 // 8 * 8, seed, 28, 7.0, 'dpmpp_2m', 'karras', *checkpoint(old), latent='EmptyLatentImage')
     raise ToolError('ComfyUI has no picture model that this knows how to use. The person can choose one of their own saved workflows '
                     'in ComfyUI\'s Settings for Crane (right-click ComfyUI), or in Poly\'s Settings → Studio.')
+
+
+EMPTY = re.compile(r'^Empty.*Latent')
+LONGEST_SIDE = 1600             # a picture given to start from is made this small first
+
+
+def rework(graph, picture, strength):
+    """The graph, starting from the uploaded picture instead of an empty canvas: its sampler's empty latent becomes
+    the picture (scaled to the canvas's size), and strength (0.1-1) says how much it may change. False if the graph
+    has no sampler that starts from an empty latent, or no way to read the picture into the model's space."""
+    for name, node in list(graph.items()):
+        inputs = node.get('inputs') or {}
+        link = inputs.get('latent_image')
+        if not ('denoise' in inputs and isinstance(link, list) and link and str(link[0]) in graph):
+            continue
+        canvas = graph[str(link[0])]
+        if not EMPTY.match(str(canvas.get('class_type', ''))):
+            continue
+        vae = next((one['inputs']['vae'] for one in graph.values() if one.get('class_type') == 'VAEDecode'
+                    and isinstance(one.get('inputs', {}).get('vae'), list)), None)
+        if vae is None:
+            return False
+        size = canvas.get('inputs') or {}
+        graph['crane_given'] = {'class_type': 'LoadImage', 'inputs': {'image': picture}}
+        graph['crane_sized'] = {'class_type': 'ImageScale', 'inputs': {
+            'image': ['crane_given', 0], 'upscale_method': 'lanczos', 'width': int(size.get('width') or 1024),
+            'height': int(size.get('height') or 1024), 'crop': 'center'}}
+        graph['crane_start'] = {'class_type': 'VAEEncode', 'inputs': {'pixels': ['crane_sized', 0], 'vae': vae}}
+        inputs['latent_image'] = ['crane_start', 0]
+        inputs['denoise'] = round(min(1.0, max(0.1, float(strength))), 2)
+        return True
+    return False
+
+
+def small_enough(data):
+    """The picture as PNG, its longest side at most LONGEST_SIDE; ToolError if it isn't a picture."""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.load()
+            picture = picture.convert('RGBA' if 'A' in picture.getbands() else 'RGB')
+            picture.thumbnail((LONGEST_SIDE, LONGEST_SIDE))
+            out = io.BytesIO()
+            picture.save(out, 'PNG')
+            return out.getvalue()
+    except (OSError, ValueError, ImportError) as problem:
+        raise ToolError('That is not a picture this can read ({}).'.format(type(problem).__name__))
+
+
+def read_picture(path):
+    """A picture file the person pointed at, as bytes."""
+    path = os.path.expanduser(str(path or '').strip())
+    if not os.path.isfile(path):
+        raise ToolError('There is no picture at {}.'.format(path))
+    if os.path.getsize(path) > 40 * 1024 * 1024:
+        raise ToolError('That picture is too big (over 40 MB).')
+    with open(path, 'rb') as file:
+        return file.read()
 
 
 def own(file, prompt, avoid, width, height, seed, resize=True, info=None, picture=None):
@@ -436,15 +496,18 @@ def upload(data, name):
     return (told.get('subfolder') + '/' if told.get('subfolder') else '') + told['name']
 
 
-def paint(prompt, avoid, shape, stop, video=False, room=None, longest=LONGEST):
-    """Makes it in ComfyUI. room: how the card is borrowed and given back (make_room, give_back)."""
+def paint(prompt, avoid, shape, stop, video=False, room=None, longest=LONGEST, progress=None, start=None, strength=0.6):
+    """Makes it in ComfyUI. room: how the card is borrowed and given back (make_room, give_back). progress:
+    called with {'percent', 'step', 'steps', 'stage'} as ComfyUI works (comfy_progress). start: a picture (bytes)
+    to begin from: a video's first frame, or a picture reworked by strength (0.1 a little, 1 all of it); an
+    editing workflow (one with Load Image) is given it as it is."""
     take, give = room or (make_room, give_back)
     width, height = SHAPES[shape]
     seed = random.randrange(2 ** 48)
     running = answers(COMFY + '/system_stats')
     if running and any(comfy('/queue').values()):
         raise ToolError('ComfyUI is busy with something the person started. Ask them whether to wait.')
-    lent, job = False, None
+    lent, job, watch, client, stage = False, None, None, uuid.uuid4().hex, ['']
     try:
         lent = take()
         if not running:
@@ -455,31 +518,59 @@ def paint(prompt, avoid, shape, stop, video=False, room=None, longest=LONGEST):
             if stop.is_set() or time.monotonic() > end or not running and state not in ('active', 'activating'):
                 raise ToolError('ComfyUI did not start. The person can see why with: journalctl --user -u comfyui -e')
             time.sleep(1)
+        if progress:
+            watch = comfy_progress.Watch(COMFY, client, told=lambda said: progress(dict(said, stage=stage[0])))
         file = chosen('videos' if video else 'pictures')
         info = node_info()
+        given = upload(small_enough(start), 'crane-start.png') if start else None
         if video:
             saved = comfy_graph.load(file) if file else None
             first = None
-            if saved is not None and comfy_graph.survey(saved)['needs_picture']:
+            takes_picture = saved is not None and comfy_graph.survey(saved)['needs_picture']
+            if given and not takes_picture:
+                raise ToolError('The workflow chosen for videos makes them from words only, so it cannot start from a picture. '
+                                'The person can choose one that animates a picture (with a Load Image node).')
+            if given:
+                first = given
+            elif takes_picture:
                 # The workflow animates a picture: one is made first, from the same words.
                 picture_file = chosen('pictures')
                 if picture_file and comfy_graph.survey(comfy_graph.load(picture_file))['needs_picture']:
                     picture_file = None         # an editing workflow: the best model instead
                 still_graph = own(picture_file, prompt, avoid, *SHAPES['wide'], seed, info=info)[1] if picture_file else \
                     build(info, prompt, avoid, *SHAPES['wide'], seed)
-                job = comfy('/prompt', {'prompt': still_graph}, timeout=120)['prompt_id']
+                stage[0] = 'first frame'
+                job = comfy('/prompt', {'prompt': still_graph, 'client_id': client}, timeout=120)['prompt_id']
+                if watch:
+                    watch.follow(job, len(still_graph))
                 data, ending = fetch_made(wait_for(job, False, not running, stop, end, longest), False)
                 job = None
                 first = upload(data, 'crane-first-frame' + ending)
                 free_memory()           # the picture model makes way for the video's
             name, graph = own(file, prompt, avoid, width, height, seed, resize=False, info=info, picture=first)
         else:
-            name, graph = own(file, prompt, avoid, width, height, seed, info=info) if file else build(info, prompt, avoid, width, height, seed)
-        job = comfy('/prompt', {'prompt': graph}, timeout=120)['prompt_id']
+            editing = bool(file) and comfy_graph.survey(comfy_graph.load(file))['needs_picture']
+            if editing and not given:
+                file = None             # an editing workflow needs a picture: the best model instead
+            if file:
+                name, graph = own(file, prompt, avoid, width, height, seed, info=info, picture=given if editing else None)
+            else:
+                name, graph = build(info, prompt, avoid, width, height, seed)
+            if given and not editing and not rework(graph, given, strength):
+                if file:            # the person's workflow has no empty canvas to swap: the best model reworks it
+                    name, graph = build(info, prompt, avoid, width, height, seed)
+                if not rework(graph, given, strength):
+                    raise ToolError('This model cannot start from a picture.')
+        stage[0] = ''
+        job = comfy('/prompt', {'prompt': graph, 'client_id': client}, timeout=120)['prompt_id']
+        if watch:
+            watch.follow(job, len(graph))
         data, ending = fetch_made(wait_for(job, video, not running, stop, end, longest), video)
         job = None
         return data, name, ending
     finally:
+        if watch:
+            watch.close()
         try:
             if job:
                 comfy('/queue', {'delete': [job]})
@@ -502,9 +593,13 @@ def paint(prompt, avoid, shape, stop, video=False, room=None, longest=LONGEST):
       'without being asked. The result says where the picture is saved.',
       {'prompt': {'type': 'string', 'description': 'What to show, in English: the subject, surroundings, style, light and colours.'},
        'avoid': {'type': 'string', 'description': 'What should not be in it. Optional.'},
-       'shape': {'type': 'string', 'enum': list(SHAPES), 'description': 'square unless something else suits it better.'}},
+       'shape': {'type': 'string', 'enum': list(SHAPES), 'description': 'square unless something else suits it better.'},
+       'from_picture': {'type': 'string', 'description': 'A picture file to start from (absolute path), to change or restyle '
+                        'it, or to use as a reference. Optional.'},
+       'strength': {'type': 'number', 'description': 'With from_picture: how much may change, 0.1 (a touch) to 1 (only a '
+                    'loose reference). 0.6 if left out.'}},
       required=('prompt',), changes=True)
-def generate_image(prompt, avoid='', shape='square'):
+def generate_image(prompt, avoid='', shape='square', from_picture='', strength=0.6):
     if not os.path.exists(HERE):
         raise ToolError('ComfyUI is not on this computer. The person can get it in the app Extras.')
     if reserved():
@@ -514,10 +609,11 @@ def generate_image(prompt, avoid='', shape='square'):
         raise ToolError('Describe the picture.')
     if running_job() or not ONE.acquire(blocking=False):
         raise ToolError('Another picture or video is being made. Wait for it.')
+    start = read_picture(from_picture) if str(from_picture or '').strip() else None
     call = getattr(registry.CURRENT, 'id', None)
     stop = STOP[call] = threading.Event()
     try:
-        data, name, _ = paint(prompt.strip(), avoid.strip(), shape, stop)
+        data, name, _ = paint(prompt.strip(), avoid.strip(), shape, stop, start=start, strength=strength)
     finally:
         STOP.pop(call, None)
         ONE.release()
@@ -618,13 +714,19 @@ def read_job(job):
         return None
 
 
+JOB_LOCK = threading.Lock()     # progress comes from another thread
+
+
 def write_job(job, **changes):
-    told = {**(read_job(job) or {'id': job}), **changes}
-    os.makedirs(jobs_folder(), exist_ok=True)
-    with open(job_file(job) + '.new', 'w') as file:
-        json.dump(told, file, indent=1)
-    os.replace(job_file(job) + '.new', job_file(job))
-    return told
+    with JOB_LOCK:
+        told = {**(read_job(job) or {'id': job}), **changes}
+        if 'progress' in changes and told.get('state') != 'working':
+            return told             # late news of a job that has ended
+        os.makedirs(jobs_folder(), exist_ok=True)
+        with open(job_file(job) + '.new', 'w') as file:
+            json.dump(told, file, indent=1)
+        os.replace(job_file(job) + '.new', job_file(job))
+        return told
 
 
 def unit_of(job):
@@ -638,6 +740,13 @@ MADE = {'picture': ('PICTURES', '~/Pictures', 'ComfyUI'), 'video': ('VIDEOS', '~
 def start_job(kind, who='Crane', **fields):
     """A job of its own (a user unit), that waits its turn behind the others. Returns its id."""
     job = '{:012x}'.format(random.randrange(16 ** 12))
+    start = fields.pop('start', None)
+    if start:
+        os.makedirs(jobs_folder(), exist_ok=True)
+        with open(job_file(job)[:-5] + '.start.png', 'wb') as file:
+            file.write(start)
+        fields['start'] = os.path.basename(job_file(job)[:-5] + '.start.png')
+        fields['strength'] = round(min(1.0, max(0.1, float(fields.get('strength') or 0.6))), 2)
     write_job(job, kind=kind, state='waiting', asked=time.strftime('%Y-%m-%d %H:%M:%S'), asked_at=time.time(),
               **({'from': who} if who != 'Crane' or fields.get('via') else {}), **fields)
     try:
@@ -699,9 +808,11 @@ def running_job():
       'the person that, and that a notice shows when it is ready (with Stop meanwhile). Make one video for each '
       'request, and never repeat a call without being asked. made_jobs says how it went and where it is saved.',
       {'prompt': {'type': 'string', 'description': 'What happens, in English: the subject, the movement, the camera, the setting and the light.'},
-       'avoid': {'type': 'string', 'description': 'What should not be in it. Optional.'}},
+       'avoid': {'type': 'string', 'description': 'What should not be in it. Optional.'},
+       'from_picture': {'type': 'string', 'description': 'A picture file to bring to life (absolute path): the video '
+                        'starts from it. Optional; it needs a workflow that animates a picture.'}},
       required=('prompt',), changes=True)
-def generate_video(prompt, avoid=''):
+def generate_video(prompt, avoid='', from_picture=''):
     if not os.path.exists(HERE):
         raise ToolError('ComfyUI is not on this computer. The person can get it in the app Extras.')
     if not chosen('videos'):
@@ -714,7 +825,8 @@ def generate_video(prompt, avoid=''):
         raise ToolError('Describe the video.')
     if ONE.locked() or running_job():
         raise ToolError('Another picture or video is being made. Wait for it.')
-    job = start_job('video', prompt=prompt.strip(), avoid=avoid.strip())
+    start = small_enough(read_picture(from_picture)) if str(from_picture or '').strip() else None
+    job = start_job('video', prompt=prompt.strip(), avoid=avoid.strip(), start=start)
     return {'job': job, 'state': 'starts when you have finished this answer',
             'saved_in': os.path.join(user_dir('VIDEOS', '~/Videos'), 'Crane')}
 
@@ -750,7 +862,7 @@ def generate_song(prompt, lyrics='', seconds=None):
 
 
 @tool('The videos and songs you started (generate_video, generate_song), newest first: waiting, working, done (with the '
-      'file), failed or stopped (with why).', {}, changes=False)
+      'file), failed or stopped (with why). A working one says how far it is (progress percent).', {}, changes=False)
 def made_jobs():
     try:
         names = [name for name in os.listdir(jobs_folder()) if name.endswith('.json')]
@@ -758,7 +870,8 @@ def made_jobs():
         return []
     told = [read_job(name[:-5]) for name in names]
     told = sorted((one for one in told if one), key=lambda one: one.get('asked', ''), reverse=True)[:10]
-    return [{key: one[key] for key in ('id', 'kind', 'state', 'prompt', 'asked', 'file', 'made_with', 'problem', 'minutes') if key in one} for one in told]
+    return [{key: one[key] for key in ('id', 'kind', 'state', 'prompt', 'asked', 'file', 'made_with', 'problem', 'minutes')
+             + (('progress',) if one.get('state') == 'working' else ()) if key in one} for one in told]
 
 
 # ---- the job, run as `luxos-mcp comfy-job ID` in its own user unit
@@ -809,10 +922,14 @@ def job_room():
     return take, give
 
 
-def notice(title, body, buttons=(), wait=False):
+def notice(title, body, buttons=(), wait=False, replace=None):
     """A desktop notice. With wait, returns [the button clicked] or [None]; with buttons alone, the running
-    notify-send, which prints the button clicked."""
+    notify-send, which prints its id and then the button clicked. replace: the id of one to show in its place."""
     command = ['notify-send', '--app-name=Crane', '--icon=comfyui', title, body]
+    if buttons and not wait:
+        command[1:1] = ['--print-id']
+    if replace:
+        command[1:1] = ['--replace-id={}'.format(int(replace))]
     for key, label in buttons:
         command[1:1] = ['--action={}={}'.format(key, label)]
     if wait:
@@ -823,6 +940,18 @@ def notice(title, body, buttons=(), wait=False):
         return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def job_start(told):
+    """The picture a job starts from, or None."""
+    name = told.get('start')
+    if not name or os.path.basename(name) != name:
+        return None
+    try:
+        with open(os.path.join(jobs_folder(), name), 'rb') as file:
+            return file.read()
+    except OSError:
+        raise ToolError('The picture it was to start from is gone.')
 
 
 def job_main(job):
@@ -836,14 +965,33 @@ def job_main(job):
     while ahead_of(job) and not stop.is_set():          # its turn: no clock, the others end by themselves
         time.sleep(5)
     began = time.monotonic()
-    asking = notice('Making a {} for {}'.format(thing, who), 'The AI model is off the graphics card until it is done.', [('stop', 'Stop')])
+    title, body = 'Making a {} for {}'.format(thing, who), 'The AI model is off the graphics card until it is done.'
+    shown = {'asking': notice(title, body, [('stop', 'Stop')]), 'id': None, 'percent': -10}
 
-    def heard():
+    def heard(asking):
         if asking and asking.stdout:
             for line in asking.stdout:
                 if line.strip() == 'stop':
                     stop.set()
-    threading.Thread(target=heard, daemon=True).start()
+                elif line.strip().isdigit() and asking is shown['asking']:
+                    shown['id'] = line.strip()
+    threading.Thread(target=heard, args=(shown['asking'],), daemon=True).start()
+
+    def progress(said):
+        """How far ComfyUI is: in the job (the studio tells Poly) and in the notice, every 10%."""
+        write_job(job, progress=said)
+        if shown['id'] and said['percent'] - shown['percent'] >= 10 and not stop.is_set():
+            shown['percent'] = said['percent']
+            old = shown['asking']
+            again = notice(title, '{}% done{}. {}'.format(said['percent'], ' (its first frame)' if said.get('stage') else '', body),
+                           [('stop', 'Stop')], replace=shown['id'])
+            if again:
+                shown['asking'] = again
+                threading.Thread(target=heard, args=(again,), daemon=True).start()
+                try:
+                    old.terminate()
+                except (OSError, AttributeError):
+                    pass
     # systemctl --user stop (or the Stop button) ends it the same way: ComfyUI is put away, the card given back.
     try:
         wait_for_quiet(stop)
@@ -856,7 +1004,8 @@ def job_main(job):
             lent_already()      # the jobs before it gave the card back: ACE Music or a render has it now
             write_job(job, state='working', started_comfy=not answers(COMFY + '/system_stats'))
             data, name, ending = paint(told['prompt'], told.get('avoid', ''), told.get('shape') or ('wide' if thing == 'video' else 'square'),
-                                       stop, video=thing == 'video', room=job_room(), longest=JOB_LONGEST)
+                                       stop, video=thing == 'video', room=job_room(), longest=JOB_LONGEST, progress=progress,
+                                       start=job_start(told), strength=told.get('strength') or 0.6)
             ending = ending or ('.mp4' if thing == 'video' else '.png')
         file = keep(data, place, usual, told['prompt'], ending, who)
         write_job(job, state='done', file=file, made_with=name.replace('|', ' '), minutes=round((time.monotonic() - began) / 60, 1))
@@ -865,12 +1014,17 @@ def job_main(job):
     except Exception as problem:  # noqa: BLE001: the job must say how it ended
         write_job(job, state='failed', problem='{}: {}'.format(type(problem).__name__, problem))
     finally:
-        if asking:
+        if shown['asking']:
             try:
-                asking.terminate()
+                shown['asking'].terminate()
             except OSError:
                 pass
     told = read_job(job)
+    if told.get('start'):
+        try:
+            os.remove(os.path.join(jobs_folder(), os.path.basename(told['start'])))
+        except OSError:
+            pass
     if told['state'] == 'done':
         if who != 'Crane':      # it goes to them; the notice only says so
             notice('{} for {} is ready'.format(thing.capitalize(), who), os.path.basename(told['file']))

@@ -1,3 +1,17 @@
+luxos-extras (1.18) noble; urgency=medium
+
+  * Steam starts with -system-composer (a launcher in place of /usr/games/steam):
+    its own composer needs GLX texture-from-pixmap, which XWayland on NVIDIA lacks,
+    and drew broken window previews in the dock. LUXOS_STEAM_PLAIN=1 starts it as before.
+  * Copying Steam games from Windows is now asked for, not ticked, and keeps a quarter
+    of the drive free.
+  * The first model download goes into llama.cpp when nothing is set up yet.
+  * Models straight from Hugging Face for llama.cpp (gguf= and mmproj=): checked downloads,
+    split parts kept under matching names, imported with their tested settings.
+  * Qwen4 35B A3B (IQ3_S): the model for 24 GB cards from now on.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 04:07:54 -0500
+
 luxos-extras (1.17) noble; urgency=medium
 
   * Hey Poly: the keyword model (18 MB) for saying "Hey Poly" to Poly.

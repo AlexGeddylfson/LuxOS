@@ -15,6 +15,7 @@ override_dh_auto_install:
 	install -Dm755 model-fit $D/usr/lib/luxos/model-fit
 	install -Dm755 model-measure $D/usr/lib/luxos/model-measure
 	install -Dm644 data/model-measured.json $D/usr/share/luxos/model-measured.json
+	install -Dm644 data/model-known.json $D/usr/share/luxos/model-known.json
 	install -Dm755 luxos-ollama $D/usr/lib/luxos/luxos-ollama
 	install -Dm644 model.conf $D/etc/luxos/model.conf
 	install -Dm644 ollama.service $D/usr/lib/systemd/system/ollama.service

@@ -240,6 +240,41 @@ class RoundTrip(unittest.TestCase):
 
 
 
+class StartFrom(unittest.TestCase):
+    """Making a picture from another one: the empty canvas becomes the picture."""
+
+    def test_a_built_graph_starts_from_the_picture(self):
+        graph = pictures.plain('a fox', '', 1024, 768, 1, 8, 1.0, 'euler', 'simple',
+                               {'files': {'class_type': 'CheckpointLoaderSimple', 'inputs': {'ckpt_name': 'x.safetensors'}}},
+                               ['files', 0], ['files', 1], ['files', 2], latent='EmptyLatentImage')
+        self.assertTrue(pictures.rework(graph, 'crane-start.png', 0.45))
+        self.assertEqual(graph['make']['inputs']['latent_image'], ['crane_start', 0])
+        self.assertEqual(graph['make']['inputs']['denoise'], 0.45)
+        self.assertEqual(graph['crane_given']['inputs']['image'], 'crane-start.png')
+        self.assertEqual((graph['crane_sized']['inputs']['width'], graph['crane_sized']['inputs']['height']), (1024, 768))
+        self.assertEqual(graph['crane_start']['inputs']['vae'], ['files', 2])
+        graph = pictures.plain('a', '', 64, 64, 1, 8, 1.0, 'euler', 'simple', {}, ['m', 0], ['c', 0], ['v', 0])
+        pictures.rework(graph, 'p.png', 7)
+        self.assertEqual(graph['make']['inputs']['denoise'], 1.0)          # kept to 0.1-1
+
+    def test_no_empty_canvas_no_rework(self):
+        self.assertFalse(pictures.rework({'1': {'class_type': 'KSampler', 'inputs': {'denoise': 1, 'latent_image': ['2', 0]}},
+                                          '2': {'class_type': 'LoadLatent', 'inputs': {}}}, 'p.png', 0.5))
+
+    def test_pictures_are_read_and_made_smaller(self):
+        from PIL import Image
+        import io
+        out = io.BytesIO()
+        Image.new('RGB', (4000, 1000), 'red').save(out, 'JPEG')
+        small = pictures.small_enough(out.getvalue())
+        with Image.open(io.BytesIO(small)) as picture:
+            self.assertEqual((picture.format, picture.size), ('PNG', (1600, 400)))
+        with self.assertRaises(ToolError):
+            pictures.small_enough(b'not a picture')
+        with self.assertRaises(ToolError):
+            pictures.read_picture('/nowhere/at/all.png')
+
+
 class Jobs(unittest.TestCase):
     """A video is a job of its own: started at once, watched rather than timed, and always giving back."""
 
@@ -292,17 +327,39 @@ class Jobs(unittest.TestCase):
         self.assertIsNone(pictures.running_job())
         self.assertEqual(pictures.read_job(job)['state'], 'failed')
 
+    def test_a_video_from_a_picture(self):
+        from PIL import Image
+        picture = os.path.join(self.home.name, 'cat.png')
+        Image.new('RGB', (64, 64), 'blue').save(picture)
+        job = pictures.generate_video('the cat waves', from_picture=picture)['job']
+        told = pictures.read_job(job)
+        kept = os.path.join(pictures.jobs_folder(), told['start'])
+        self.assertTrue(os.path.isfile(kept))
+        self.assertEqual(pictures.job_start(told)[:4], b'\x89PNG')
+        seen = {}
+
+        def paint(prompt, avoid, shape, stop, video=False, room=None, longest=None, progress=None, start=None, strength=None):
+            seen['start'] = start[:4]
+            return b'MP4', 'flow.json', '.mp4'
+        with mock.patch.object(pictures, 'paint', paint), mock.patch.object(pictures, 'wait_for_quiet', lambda stop: None), \
+                mock.patch.object(pictures, 'answers', lambda a: False), mock.patch.object(pictures.signal, 'signal', lambda *a: None):
+            pictures.job_main(job)
+        self.assertEqual(seen['start'], b'\x89PNG')
+        self.assertFalse(os.path.exists(kept))                 # put away afterwards
+
     def test_the_job_done(self):
         job = pictures.generate_video('a fox runs')['job']
         seen = {}
 
-        def paint(prompt, avoid, shape, stop, video=False, room=None, longest=None):
+        def paint(prompt, avoid, shape, stop, video=False, room=None, longest=None, progress=None, start=None, strength=None):
             seen.update(prompt=prompt, video=video, longest=longest, room=room is not None)
+            progress({'percent': 40, 'step': 8, 'steps': 20, 'stage': ''})
+            seen['progress'] = pictures.read_job(job).get('progress', {}).get('percent')
             return b'MP4', 'flow.json', '.mp4'
         with mock.patch.object(pictures, 'paint', paint), mock.patch.object(pictures, 'wait_for_quiet', lambda stop: None), \
                 mock.patch.object(pictures, 'answers', lambda a: False), mock.patch.object(pictures.signal, 'signal', lambda *a: None):
             self.assertEqual(pictures.job_main(job), 0)
-        self.assertEqual(seen, {'prompt': 'a fox runs', 'video': True, 'longest': pictures.JOB_LONGEST, 'room': True})
+        self.assertEqual(seen, {'prompt': 'a fox runs', 'video': True, 'longest': pictures.JOB_LONGEST, 'room': True, 'progress': 40})
         told = pictures.read_job(job)
         self.assertEqual(told['state'], 'done')
         with open(told['file'], 'rb') as file:

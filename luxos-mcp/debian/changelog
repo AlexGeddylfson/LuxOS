@@ -1,3 +1,14 @@
+luxos-mcp (2.10) noble; urgency=medium
+
+  * AI model window: Engine settings (threads, batch, flash attention, cache types,
+    longest answer, sampling, draft-ahead, other llama-server flags), saved by the helper.
+  * Pictures and videos show how far ComfyUI is: in the notice, in made_jobs, and to Poly
+    through the studio.
+  * Pictures and videos can start from a picture: generate_image/generate_video
+    from_picture (with strength), and Poly's studio jobs with a picture.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 04:07:54 -0500
+
 luxos-mcp (2.9) noble; urgency=medium
 
   * The card window calls luxos-nvidia (luxos-safety 1.6), its new name.

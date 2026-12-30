@@ -1,3 +1,16 @@
+ollama (0.40.25+luxos15) noble; urgency=medium
+
+  * model-fit: the engine's settings as a table (ENGINE), read from and written to ARGS,
+    for the AI model window.
+  * model-fit: counts every part of a model in parts, and the engine's working memory grows
+    with -ub (2048 takes about four times what 512 does). For Qwen4 IQ3_S at 256K it now
+    plans 20.1 GB where 21.2 GB were seen (it said 18.3 GB).
+  * model-known.json: settings LuxOS tested for some model files; model-fit known/use-known.
+    First: Qwen4 35B A3B IQ3_S on 24 GB cards (256K, 3 chats, -b/-ub 2048, draft 2,
+    temp 0.7, top-p 0.8, top-k 20, presence 1.5).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 04:07:54 -0500
+
 ollama (0.40.25+luxos14) noble; urgency=medium
 
   * model-fit: the model is fitted to the graphics card each time it starts.

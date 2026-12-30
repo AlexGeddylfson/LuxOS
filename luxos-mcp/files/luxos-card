@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -221,6 +222,9 @@ class Window(Gtk.Window):
         for label in (self.uses, self.speed, self.source):
             inner.pack_start(label, False, False, 0)
 
+        if hasattr(self.fit, 'engine_from_args'):     # an older model-fit (ollama package) has no engine table
+            self.make_engine(box)
+
         buttons = Gtk.Box(spacing=8)
         box.pack_start(buttons, False, False, 0)
         self.measure_button = Gtk.Button(label='Measure this choice')
@@ -275,6 +279,130 @@ class Window(Gtk.Window):
         self.refresh_card()
         GLib.timeout_add_seconds(3, self.refresh_card)
 
+    # ---- the engine's other settings (model-fit's ENGINE)
+
+    NUMBERS = [  # name, label, low, high, step, digits, hint
+        ('threads', 'Processor threads', 1, 256, 1, 0, 'For layers in main memory. Unset: llama.cpp chooses.'),
+        ('max_tokens', 'Longest answer', -1, 262144, 1024, 0, 'Tokens. -1 has no limit.'),
+        ('temp', 'Temperature', 0, 2, 0.05, 2, 'Higher is more varied, lower more certain.'),
+        ('top_p', 'Top P', 0, 1, 0.01, 2, 'Picks among the likeliest words that make up this share.'),
+        ('top_k', 'Top K', 0, 200, 1, 0, 'Picks among this many likeliest words. 0: any.'),
+        ('min_p', 'Min P', 0, 1, 0.01, 2, 'Leaves out words less likely than this share of the likeliest.'),
+        ('repeat_penalty', 'Repeat penalty', 0, 2, 0.01, 2, '1 is none; higher repeats less.'),
+        ('presence_penalty', 'Presence penalty', -2, 2, 0.1, 1, 'Higher brings up new things more.'),
+    ]
+    # What a number starts at when it's ticked: llama.cpp's own defaults.
+    STARTS = {'threads': os.cpu_count() or 8, 'max_tokens': -1, 'temp': 0.8, 'top_p': 0.95, 'top_k': 40, 'min_p': 0.05,
+              'repeat_penalty': 1.0, 'presence_penalty': 0.0}
+    WORDS = [  # name, label, choices, hint
+        ('batch', 'Batch', ['128', '256', '512', '1024', '2048', '4096', '8192'], 'Tokens read at once: more is faster to read a long prompt, and uses more memory.'),
+        ('ubatch', 'Micro-batch', ['128', '256', '512', '1024', '2048', '4096'], 'The part of a batch worked on at once.'),
+        ('flash_attn', 'Flash attention', ['on', 'off', 'auto'], 'Faster and smaller. Needed for a compressed cache.'),
+        ('cache_k', 'Cache (keys)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0'], 'q8_0 halves the context\'s memory and is nearly as good.'),
+        ('cache_v', 'Cache (values)', ['f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0'], ''),
+    ]
+    FLAGS = [
+        ('kv_unified', 'One cache shared by the conversations (recommended)'),
+        ('mlock', 'Keep the model in memory (never swapped out)'),
+        ('no_mmap', 'Read the whole model at start instead of as needed'),
+    ]
+
+    def make_engine(self, box):
+        expander = Gtk.Expander(label='Engine settings')
+        box.pack_start(expander, False, False, 0)
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6, margin_top=8)
+        expander.add(grid)
+        self.engine_widgets, row = {}, 0
+        grid.attach(self.small('Unset leaves llama.cpp\'s own default, or the model\'s for sampling. Programs can '
+                               'still ask for their own sampling.'), 0, row, 3, 1)
+        row += 1
+        for name, label, low, high, step, digits, hint in self.NUMBERS:
+            check = Gtk.CheckButton(label=label)
+            spin = Gtk.SpinButton.new_with_range(low, high, step)
+            spin.set_digits(digits)
+            check.connect('toggled', lambda c, sp=spin: sp.set_sensitive(c.get_active()))
+            grid.attach(check, 0, row, 1, 1)
+            grid.attach(spin, 1, row, 1, 1)
+            grid.attach(self.small(hint), 2, row, 1, 1)
+            self.engine_widgets[name] = (check, spin)
+            row += 1
+        for name, label, choices, hint in self.WORDS:
+            combo = Gtk.ComboBoxText()
+            combo.append('', 'Unset')
+            for choice in choices:
+                combo.append(choice, choice)
+            grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+            grid.attach(combo, 1, row, 1, 1)
+            grid.attach(self.small(hint), 2, row, 1, 1)
+            self.engine_widgets[name] = combo
+            row += 1
+        for name, label in self.FLAGS:
+            check = Gtk.CheckButton(label=label)
+            grid.attach(check, 0, row, 3, 1)
+            self.engine_widgets[name] = check
+            row += 1
+        self.mtp = Gtk.ComboBoxText()
+        self.mtp.append('auto', 'When the model has it')
+        self.mtp.append('off', 'Off')
+        self.mtp_draft = Gtk.SpinButton.new_with_range(1, 8, 1)
+        draft = Gtk.Box(spacing=8)
+        draft.pack_start(self.mtp, False, False, 0)
+        draft.pack_start(Gtk.Label(label='drafting'), False, False, 0)
+        draft.pack_start(self.mtp_draft, False, False, 0)
+        draft.pack_start(Gtk.Label(label='tokens'), False, False, 0)
+        grid.attach(Gtk.Label(label='Draft-ahead', xalign=0), 0, row, 1, 1)
+        grid.attach(draft, 1, row, 2, 1)
+        row += 1
+        grid.attach(self.small('Draft-ahead guesses tokens ahead with the model\'s own layer: the same answers, faster. '
+                               '3 suits most, 4 code, 2 stories.'), 1, row, 2, 1)
+        row += 1
+        self.extra = Gtk.Entry(hexpand=True, placeholder_text='Any other llama-server settings, e.g. --rope-scale 2')
+        grid.attach(Gtk.Label(label='Other', xalign=0), 0, row, 1, 1)
+        grid.attach(self.extra, 1, row, 2, 1)
+        self.show_engine()
+
+    def show_engine(self):
+        values, extra = self.fit.engine_from_args(self.fit.without_ours(self.saved.get('args') or []))
+        for name, widget in self.engine_widgets.items():
+            value = values.get(name)
+            if isinstance(widget, tuple):
+                widget[0].set_active(value is not None)
+                widget[1].set_sensitive(value is not None)
+                widget[1].set_value(value if value is not None else self.STARTS.get(name, 0))
+            elif isinstance(widget, Gtk.ComboBoxText):
+                if value is not None and not widget.set_active_id(str(value)):
+                    widget.append(str(value), str(value))
+                    widget.set_active_id(str(value))
+                elif value is None:
+                    widget.set_active_id('')
+            else:
+                widget.set_active(bool(value))
+        conf = self.fit.settings()
+        self.mtp.set_active_id('off' if conf.get('MTP') == 'off' else 'auto')
+        draft = conf.get('MTP_DRAFT') or '3'
+        self.mtp_draft.set_value(int(draft) if draft.isdigit() else 3)
+        self.extra.set_text(' '.join(extra))
+
+    def engine_chosen(self):
+        engine = {}
+        for name, widget in self.engine_widgets.items():
+            if isinstance(widget, tuple):
+                if widget[0].get_active():
+                    kind = self.fit.ENGINE[name][1]
+                    engine[name] = int(widget[1].get_value()) if kind == 'int' else round(widget[1].get_value(), 3)
+            elif isinstance(widget, Gtk.ComboBoxText):
+                chosen = widget.get_active_id()
+                if chosen:
+                    engine[name] = int(chosen) if self.fit.ENGINE[name][1] == 'int' else chosen
+            elif widget.get_active():
+                engine[name] = True
+        try:
+            extra = shlex.split(self.extra.get_text())
+        except ValueError:
+            extra = self.extra.get_text().split()
+        return {'engine': engine, 'extra': extra, 'mtp': self.mtp.get_active_id() or 'auto',
+                'mtp_draft': int(self.mtp_draft.get_value())}
+
     # ---- small pieces
 
     def heading(self, text):
@@ -314,6 +442,8 @@ class Window(Gtk.Window):
         if isinstance(s['on_card'], int):
             self.layers.set_value(s['on_card'])
         self.loading = False
+        if hasattr(self, 'engine_widgets'):
+            self.show_engine()
         self.changed()
 
     def saved_choice(self):
@@ -608,12 +738,14 @@ class Window(Gtk.Window):
             ask.destroy()
             if not sure:
                 return
-        done = self.helper('model-settings', stdin=json.dumps(c))
+        done = self.helper('model-settings', stdin=json.dumps(dict(c, **self.engine_chosen()) if hasattr(self, 'engine_widgets') else c))
         if done.returncode:
             self.problem.set_text(done.stderr.strip() or 'Not saved: the system did not allow it.')
             return
         said = json.loads(done.stdout)
         self.saved = self.fit.chosen()
+        if hasattr(self, 'engine_widgets'):
+            self.show_engine()
         self.problem.set_text('Saved. The model is starting again with these settings.' if said.get('restarted')
                               else 'Saved. The model uses these settings when it next runs.')
         self.changed()

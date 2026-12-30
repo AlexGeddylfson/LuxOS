@@ -455,6 +455,25 @@ class Helper(unittest.TestCase):
         with open(self.helper.MODEL_CONFIG) as file:
             return done, file.read(), calls
 
+    def test_engine_settings(self):
+        self.helper.MODEL_FIT = os.path.join(os.path.dirname(__file__), '..', '..', 'apps', 'ollama', 'model-fit')
+        old = 'NAME=x\nMTP=auto\nARGS="--no-webui -kvu --cache-type-k q8_0 -b 512 -c 9999"\n'
+        engine = {'batch': 1024, 'cache_k': 'q4_0', 'kv_unified': True, 'temp': 0.6, 'top_k': 20, 'flash_attn': 'on'}
+        done, text, _ = self.save_model({'context': 65536, 'chats': 1, 'room': 1024, 'on_card': 'auto', 'engine': engine,
+                                         'extra': ['--no-webui', '-c', '5'], 'mtp': 'off', 'mtp_draft': 4}, old)
+        args = text.split('ARGS="')[1].split('"')[0].split()
+        for words in (['--batch-size', '1024'], ['--cache-type-k', 'q4_0'], ['--temp', '0.6'], ['--top-k', '20'], ['--flash-attn', 'on']):
+            self.assertIn(' '.join(words), ' '.join(args))
+        self.assertIn('--kv-unified', args)
+        self.assertIn('--no-webui', args)
+        self.assertNotIn('-c', args)                    # context is the window's own setting
+        self.assertIn('MTP=off\n', text)
+        self.assertIn('MTP_DRAFT=4\n', text)
+        for bad in ({'engine': {'temp': 9}}, {'engine': {'cache_k': 'big'}}, {'engine': {}, 'extra': ['$(reboot)']},
+                    {'engine': {}, 'mtp': 'sometimes'}):
+            with self.assertRaises(SystemExit):
+                self.save_model(dict({'context': 65536, 'chats': 1, 'room': 1024, 'on_card': 'auto'}, **bad), old)
+
     def test_model_settings(self):
         old = 'NAME=x\nARGS="--no-webui -c 163840 -np 3 -ngl 99 --n-cpu-moe 3 -ot per_layer_token_embd=CPU --fit=on"\nCARD=\n'
         done, text, calls = self.save_model({'context': 65536, 'chats': 2, 'room': 1536, 'on_card': 'auto'}, old)

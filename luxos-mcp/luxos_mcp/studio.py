@@ -17,6 +17,7 @@ this network are answered, and only Poly's own jobs are shown. It runs as the us
 for the person who switched it on: what is made is kept in their Pictures, Videos and Music, in "Poly".
 """
 
+import base64
 import hmac
 import ipaddress
 import json
@@ -86,6 +87,8 @@ def asker(asked):
 
 def shown(told):
     out = {key: told[key] for key in ('id', 'kind', 'state', 'problem', 'minutes') if key in told}
+    if told.get('state') == 'working' and isinstance(told.get('progress'), dict):
+        out['progress'] = told['progress']
     if told.get('state') == 'waiting':
         out['ahead'] = len(pictures.ahead_of(told['id']))
     if told.get('state') == 'done' and told.get('file'):
@@ -122,6 +125,18 @@ def start(asked):
         fields['avoid'] = str(asked.get('avoid') or '').strip()[:1000]
         if kind == 'picture':
             fields['shape'] = asked.get('shape') if asked.get('shape') in SHAPES else 'square'
+        if asked.get('picture'):        # to start from: base64, as Poly sends it
+            try:
+                data = base64.b64decode(str(asked['picture']), validate=True)
+            except (ValueError, TypeError):
+                raise ToolError('picture is a picture in base64.')
+            if len(data) > 40 * 1024 * 1024:
+                raise ToolError('That picture is too big (over 40 MB).')
+            fields['start'] = pictures.small_enough(data)
+            strength = asked.get('strength', 0.6)
+            if not isinstance(strength, (int, float)) or not 0.1 <= strength <= 1:
+                raise ToolError('strength is 0.1 to 1.')
+            fields['strength'] = strength
     return pictures.start_job(kind, who=asker(asked), **fields)
 
 
@@ -239,10 +254,11 @@ class Door(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             length = -1
-        if not 0 <= length <= 65536:
+        path = self.path.split('?')[0]
+        # A new job may carry a picture to start from (base64, at most 40 MB); the rest are small.
+        if not 0 <= length <= (56 * 1024 * 1024 if path == '/api/jobs' else 65536):
             return self.send(413, {'error': 'Too long.'})
         body = self.rfile.read(length)
-        path = self.path.split('?')[0]
         if path == '/api/workflows':
             try:
                 return self.send(200, set_workflows(json.loads(body or b'{}')))

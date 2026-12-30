@@ -1,3 +1,12 @@
+crane-server (0.1.0+luxos9) noble; urgency=medium
+
+  * Crane: the notes that change while it works go at the end of the request, so the model
+    server doesn't read the whole conversation again each time one changes.
+  * Crane: a chat can be moved to another folder; group talk (main model, second model and a
+    checker) with POST /api/sessions/{id}/group.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 05:27:39 -0500
+
 crane-server (0.1.0+luxos8) noble; urgency=medium
 
   * Crane with accounts (54633a9); the local server for each LuxOS account stays without sign-in.

@@ -246,7 +246,49 @@ def pull(name, extra):
                 tell(name, 'Downloading', min(1, sum(part[0] for part in parts.values()) / max(extra.getint('size') * 1e6, sum(part[1] for part in parts.values()))))
     if not good:
         raise OSError('the download stopped early')
-    use(extra['model'])
+    # On first install, import to llama.cpp (1234) so Crane defaults to it, not Ollama (11434).
+    if not os.path.exists(READY):
+        brain(extra['model'])
+    else:
+        use(extra['model'])
+
+
+def fetch_gguf(name, extra):
+    """A model straight from Hugging Face, for llama.cpp: each line of "gguf" is SHA-256, address and,
+    if it differs, the name it is kept by (the parts of a split model must be named alike); "mmproj"
+    is its vision part. Kept in its folder, used there, with the settings LuxOS tested for it."""
+    folder = '{}/{}/model'.format(PLACE, name)
+    os.makedirs(folder, exist_ok=True)
+    os.chmod(folder, 0o755)                 # the model service reads it
+    lines = [line.split() for line in extra['gguf'].splitlines() if line.strip()]
+    if extra.get('mmproj'):
+        lines.append(extra['mmproj'].split() + ['mmproj-' + name + '.gguf'][:3 - len(extra['mmproj'].split())])
+    files = []
+    for number, words in enumerate(lines, 1):
+        right, url = words[0], words[1]
+        kept = words[2] if len(words) > 2 else os.path.basename(url.split('?')[0])
+        if not re.fullmatch(r'[0-9a-f]{64}', right) or not url.startswith('https://') or not re.fullmatch(r'[A-Za-z0-9._-]+\.gguf', kept):
+            raise ValueError('the model\'s downloads are not written right')
+        files.append('{}/{}'.format(folder, kept))
+        if not os.path.exists(files[-1] + '.ok'):     # checked already: not again
+            download(name, url, right, files[-1], ' {} of {}'.format(number, len(lines)))
+            open(files[-1] + '.ok', 'w').close()
+        os.chmod(files[-1], 0o644)
+    model, mmproj = files[0], files[-1] if extra.get('mmproj') else None
+    tell(name, 'Setting it up')
+    subprocess.run(['luxos-model', 'import', model, '--in-place', '--name', extra['model'], *(['--mmproj', mmproj] if mmproj else [])], check=True)
+    subprocess.run(['/usr/lib/luxos/model-fit', 'use-known'])         # its tested settings, if LuxOS has them
+    subprocess.run(['systemctl', 'restart', 'luxos-model'])
+    for_everybody('try-restart', 'crane-server.service')
+
+
+def running_model():
+    """NAME in /etc/luxos/model.conf: the model llama.cpp runs."""
+    try:
+        with open('/etc/luxos/model.conf') as file:
+            return next((line.split('=', 1)[1].strip().strip('"\'') for line in file if line.startswith('NAME=')), '')
+    except OSError:
+        return ''
 
 
 def use(model):
@@ -261,7 +303,8 @@ def use(model):
 
 def brain(model):
     """Crane uses this model of Ollama's from now on. One that nearly fills a large graphics card is kept
-    running, with room for long chats: /etc/luxos/model.conf is made for that."""
+    running, with room for long chats: /etc/luxos/model.conf is made for that. On first install,
+    import to llama.cpp (1234) always — it runs on CPU if the card is too small."""
     if not re.fullmatch(r'[A-Za-z0-9._:/-]+', model) or '..' in model:
         raise ValueError('that is not a model')
     folder = '/var/lib/ollama/models'
@@ -277,7 +320,10 @@ def brain(model):
              for kind in ('model', 'projector')}
     large = os.path.getsize(files['model']) / 2**30
     card = graphics()
-    if card and card[0] >= 20 and 12 <= large <= card[0] * 0.75:
+    # Import to llama.cpp (1234) if:
+    #   1. GPU is large enough and model fits (the fast path), OR
+    #   2. No .ready exists yet (first install — always use llama.cpp as the default)
+    if (card and card[0] >= 20 and 12 <= large <= card[0] * 0.75) or not os.path.exists(READY):
         subprocess.run(['luxos-model', 'import', files['model'], '--in-place', '--name', model, *(['--mmproj', files['projector']] if files['projector'] else [])], check=True)
     elif os.path.exists(READY):
         subprocess.run(['luxos-model', 'off'], check=True)
@@ -347,7 +393,9 @@ def get(name, extra):
     for number, (right, url) in enumerate(downloads, 1):
         files.append('{}/downloads/{}'.format(place, os.path.basename(url)))
         download(name, url, right, files[-1], ' {} of {}'.format(number, len(downloads)) if len(downloads) > 1 else '')
-    if 'model' in extra:
+    if 'gguf' in extra:
+        fetch_gguf(name, extra)
+    elif 'model' in extra:
         pull(name, extra)
     packages = extra.get('packages', '').split() + [file for file in files if file.endswith('.deb')]
     if packages:
@@ -495,14 +543,18 @@ def remove(names):
         if 'flatpak' in extra and here(name):    # the runtimes it needed go with it if nothing else uses them
             subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', extra['flatpak']])
             subprocess.run(['flatpak', 'uninstall', '--system', '-y', '--noninteractive', '--unused'])
-        if 'model' in extra and here(name):
+        if 'gguf' in extra and os.path.isdir('{}/{}/model'.format(PLACE, name)):
+            if running_model() == extra['model']:       # its files are about to go
+                subprocess.run(['luxos-model', 'off'])
+            subprocess.run(['luxos-model', 'remove', extra['model']])
+        elif 'model' in extra and here(name):
             subprocess.run(['ollama', 'rm', extra['model']], env={**os.environ, 'HOME': '/root'})
         shutil.rmtree('{}/{}'.format(PLACE, name), ignore_errors=True)
-        if 'model' in extra and os.path.exists(MODEL):
+        if 'model' in extra and 'gguf' not in extra and os.path.exists(MODEL):
             with open(MODEL) as file:
                 was = file.read().strip()
             if was == extra['model']:
-                use(next((other['model'] for key, other in extras().items() if 'model' in other and here(key)), None))
+                use(next((other['model'] for key, other in extras().items() if 'model' in other and 'gguf' not in other and here(key)), None))
     if wanted():
         subprocess.run(['systemctl', 'restart', '--no-block', 'luxos-extras.service'])
     return 0

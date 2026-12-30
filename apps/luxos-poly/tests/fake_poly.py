@@ -72,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'person': {'name': self.person(), 'level': 'user'}})
         if self.path == '/api/voices/own':
             return self.reply(200, {'enabled': True, 'voices': list(self.server.voices.values())})
+        if self.path == '/api/studio/progress':
+            return self.reply(200, [{'job': 'abc', 'chat': 's1', 'kind': 'video', 'percent': 40, 'stage': ''}, {'job': 'bad'}])
         if self.path == '/api/sessions':
             return self.reply(200, [{'id': chat, 'last_ts': '2026-12-27T14:05:00', 'preview': said[0]['content'], 'persona_name': 'Poly'}
                                     for chat, said in self.server.chats.items()])

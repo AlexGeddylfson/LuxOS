@@ -380,6 +380,8 @@ class App(Gtk.Application):
             self.wake.start()
         # Another look, or another wallpaper under a glass one, while the window is open.
         GLib.timeout_add_seconds(3, lambda: (self.window.get_visible() and look_stamp() != self.look_seen and self.restyle(), True)[1])
+        self.making = ''        # what the status shows of a picture being made, while nothing else is said there
+        GLib.timeout_add_seconds(5, self.look_at_making)
 
     def do_activate(self):
         pass  # the service starts it: it stays out of sight until asked for
@@ -1192,6 +1194,34 @@ class App(Gtk.Application):
     def toggle_chats(self):
         self.save_setting(chats_shown=not self.config['chats_shown'])
         self.side.set_reveal_child(self.config['chats_shown'])
+
+    def look_at_making(self):
+        if self.window.get_visible() and not getattr(self, 'looking_at_making', False):
+            self.looking_at_making = True
+            threading.Thread(target=self.ask_making, daemon=True).start()
+        return True
+
+    def ask_making(self):
+        try:
+            jobs = self.poly().studio_progress()
+        except Exception:  # noqa: BLE001: only a status line
+            jobs = []
+        finally:
+            self.looking_at_making = False
+        later(self.show_making, jobs)
+
+    def show_making(self, jobs):
+        """'Making a video: 40%' under the conversation, when nothing else is shown there."""
+        mine = [one for one in jobs if one.get('chat') == getattr(self, 'session', '')] or jobs
+        text = ''
+        if mine:
+            one = mine[0]
+            text = 'Making a {}{}: {}%'.format(one.get('kind') or 'picture', ' (first frame)' if one.get('stage') else '', one['percent'])
+        if self.status.get_text() in ('', self.making):
+            self.making = text
+            self.says(text, 'thinking' if text else '')
+            if text:
+                self.stop_button.set_visible(False)     # it stops answers; the job has its own Stop in the notice
 
     def says(self, state, mode=''):
         """What Poly is doing, under the conversation: '' puts it away."""

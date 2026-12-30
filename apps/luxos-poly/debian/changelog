@@ -1,3 +1,9 @@
+luxos-poly (1.10) noble; urgency=medium
+
+  * Shows how far a picture, video or song being made is, under the conversation.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 04:07:54 -0500
+
 luxos-poly (1.9) noble; urgency=medium
 
   * Glass in the glass looks: the frosted wallpaper behind the window, the

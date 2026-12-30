@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "about": "Settings LuxOS tested for these model files (model-fit known / use-known). Matched by file name and size in MB (the first part's, for a model in parts). card_mb: the graphics memory they were tested with; on a smaller card only the engine settings that aren't about memory are used.",
+ "models": [
+  {
+   "name": "Qwen4 35B A3B (IQ3_S)",
+   "file": "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-abliterated-00001-of-00002.gguf",
+   "mb": 15844,
+   "card_mb": 23000,
+   "context": 262144,
+   "chats": 3,
+   "on_card": "auto",
+   "mtp_draft": 2,
+   "engine": {"batch": 2048, "ubatch": 2048, "flash_attn": "on", "cache_k": "q8_0", "cache_v": "q8_0", "kv_unified": true,
+              "max_tokens": 16384, "temp": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0, "presence_penalty": 1.5},
+   "extra": ["-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on"],
+   "why": "Tested 2026-12-30 on an RTX 3090: 111-129 tokens a second writing, ~3,200 reading a 95K prompt, 33 of 33 tool tasks with prompts of 43K-180K. The model's own sampling defaults made it loop on tool calls with thinking off. Part 2 is a per-layer token table, kept in main memory."
+  }
+ ]
+}

@@ -147,6 +147,15 @@ class Poly:
     def remove_agent(self, agent):
         self.json('DELETE', '/api/personas/' + urllib.parse.quote(agent, safe=''))
 
+    def studio_progress(self):
+        """How far the pictures, videos and songs being made are: job, chat, kind, percent, stage. [] from an
+        older Poly without it."""
+        try:
+            got = self.json('GET', '/api/studio/progress')
+        except Trouble:
+            return []
+        return [one for one in got if isinstance(one, dict) and isinstance(one.get('percent'), int)] if isinstance(got, list) else []
+
     def chats(self):
         """Past chats, newest first: id, last_ts, preview, persona_name."""
         got = self.json('GET', '/api/sessions')

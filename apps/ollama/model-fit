@@ -7,6 +7,8 @@
   model-fit choices [--room MB]   a few good settings for this model and card, as JSON
   model-fit args                  the settings luxos-model-run adds (one word a line); why, on stderr
   model-fit seen                  what was seen when the model ran, as JSON
+  model-fit known [MODEL]         LuxOS's tested settings for this model file, if it is one it knows
+  model-fit use-known             puts them in model.conf (as root), for the model in it
   model-fit watch -- COMMAND...   runs the engine: passes on what it says, writes down the memory and
                                   speed it was seen with, and keeps one more layer in main memory
                                   the next time if it ran out of graphics memory
@@ -39,13 +41,100 @@ MINE = os.path.join(os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.l
 DEFAULT_ROOM = 1024         # MB kept free when nothing says otherwise: llama.cpp's own margin
 DEFAULT_DESKTOP = 1024      # MB the desktop and programs take, before any was seen
 LOOK_EVERY = float(os.environ.get('LUXOS_FIT_EVERY', 30))     # seconds between looks at a running engine
-COMPUTE_MB = 600            # the engine's working memory, before any load was seen
+COMPUTE_MB = 600            # the engine's working memory at -ub 512, before any load was seen; it grows with -ub
+KNOWN = os.environ.get('LUXOS_KNOWN', '/usr/share/luxos/model-known.json')   # tested settings for some models
+SPLIT = re.compile(r'^(.*)-(\d{5})-of-(\d{5})\.gguf$')
 CONTEXT_STEPS = [4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 163840, 196608, 262144, 393216, 524288, 1048576]
 
 # The settings model-fit chooses; any of them in ARGS are taken out first.
 OURS = {'-c': 1, '--ctx-size': 1, '-np': 1, '--parallel': 1, '-ngl': 1, '--gpu-layers': 1,
         '--n-gpu-layers': 1, '-ncmoe': 1, '--n-cpu-moe': 1, '-fit': 1, '--fit': 1, '-fitt': 1,
         '--fit-target': 1, '-fitc': 1, '--fit-ctx': 1}
+
+
+# ---- the engine's other settings (llama-server), as the window "AI model and graphics card" shows them
+
+# name: (flags, kind, choices). kind: int, float, word (one of choices), flag (there or not), noflag (there
+# means off). A value of None leaves it out: llama-server's own default, or the model's for sampling.
+ENGINE = {
+    'threads': (('-t', '--threads'), 'int', None),
+    'batch': (('-b', '--batch-size'), 'int', None),
+    'ubatch': (('-ub', '--ubatch-size'), 'int', None),
+    'flash_attn': (('-fa', '--flash-attn'), 'word', ('on', 'off', 'auto')),
+    'cache_k': (('-ctk', '--cache-type-k'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0')),
+    'cache_v': (('-ctv', '--cache-type-v'), 'word', ('f16', 'bf16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0')),
+    'max_tokens': (('-n', '--n-predict'), 'int', None),
+    'kv_unified': (('-kvu', '--kv-unified'), 'flag', None),
+    'mlock': (('--mlock',), 'flag', None),
+    'no_mmap': (('--no-mmap',), 'flag', None),
+    'temp': (('--temp',), 'float', None),
+    'top_p': (('--top-p',), 'float', None),
+    'top_k': (('--top-k',), 'int', None),
+    'min_p': (('--min-p',), 'float', None),
+    'repeat_penalty': (('--repeat-penalty',), 'float', None),
+    'presence_penalty': (('--presence-penalty',), 'float', None),
+}
+LIMITS = {'threads': (1, 512), 'batch': (32, 65536), 'ubatch': (32, 65536), 'max_tokens': (-1, 1048576),
+          'temp': (0, 5), 'top_p': (0, 1), 'top_k': (0, 1000), 'min_p': (0, 1),
+          'repeat_penalty': (0, 5), 'presence_penalty': (-2, 2)}
+
+
+def engine_from_args(args):
+    """ARGS (words, without OURS) as the engine's settings, and the words they don't cover."""
+    flags = {flag: name for name, (names, _, _) in ENGINE.items() for flag in names}
+    values, extra, i = {name: None for name in ENGINE}, [], 0
+    while i < len(args):
+        word = args[i]
+        flag, eq, inline = word.partition('=')
+        name = flags.get(flag)
+        if name is None:
+            extra.append(word)
+            i += 1
+            continue
+        kind = ENGINE[name][1]
+        if kind in ('flag', 'noflag'):
+            values[name] = True
+            i += 1
+            continue
+        raw = inline if eq else (args[i + 1] if i + 1 < len(args) else '')
+        i += 1 if eq else 2
+        try:
+            values[name] = int(raw) if kind == 'int' else float(raw) if kind == 'float' else raw
+        except ValueError:
+            extra += [word] if eq else [word, raw]
+    return values, extra
+
+
+def engine_check(values):
+    """The settings, checked; raises ValueError with what is wrong."""
+    out = {}
+    for name, value in (values or {}).items():
+        if name not in ENGINE or value is None or value == '':
+            continue
+        _, kind, choices = ENGINE[name]
+        if kind in ('flag', 'noflag'):
+            if value is True:
+                out[name] = True
+            continue
+        if kind == 'word':
+            if value not in choices:
+                raise ValueError('{} is one of {}'.format(name, ', '.join(choices)))
+        else:
+            value = int(value) if kind == 'int' else float(value)
+            low, high = LIMITS[name]
+            if not low <= value <= high:
+                raise ValueError('{} is {} to {}'.format(name, low, high))
+        out[name] = value
+    return out
+
+
+def engine_to_args(values, extra=()):
+    """The words for ARGS: the settings (checked), then the other words as they were."""
+    words = []
+    for name, value in engine_check(values).items():
+        flag = ENGINE[name][0][-1]
+        words += [flag] if ENGINE[name][1] in ('flag', 'noflag') else [flag, ('%g' % value) if isinstance(value, float) else str(value)]
+    return words + list(extra)
 
 
 # ---- the model file
@@ -135,8 +224,33 @@ def info(path, args=()):
     return dict(_INFO[remembered])
 
 
+def parts(path):
+    """A model split in parts (NAME-00001-of-00003.gguf): every part, in order. Others: just the file.
+    llama.cpp finds the parts itself, beside the first, by these names."""
+    m = SPLIT.match(path)
+    if not m or int(m.group(2)) != 1:
+        return [path]
+    found = ['{}-{:05d}-of-{}.gguf'.format(m.group(1), n, m.group(3)) for n in range(1, int(m.group(3)) + 1)]
+    missing = [one for one in found if not os.path.exists(one)]
+    if missing:
+        raise ValueError('a part of the model is missing: ' + os.path.basename(missing[0]))
+    return found
+
+
+def ubatch(args):
+    """The engine's -ub (micro-batch), 512 when unset."""
+    for i, word in enumerate(args):
+        if i and args[i - 1] in ('-ub', '--ubatch-size') and word.isdigit():
+            return int(word)
+        if word.startswith('--ubatch-size=') and word.split('=', 1)[1].isdigit():
+            return int(word.split('=', 1)[1])
+    return 512
+
+
 def _info(path, args):
     meta, sizes = gguf(path)
+    for more in parts(path)[1:]:    # the other parts hold tensors only; "-ot ...=CPU" can keep them off the card
+        sizes.update(gguf(more)[1])
     arch = meta.get('general.architecture', '')
     get = lambda key, default=0: meta.get('{}.{}'.format(arch, key), default) or default
     layers = int(get('block_count'))
@@ -168,7 +282,9 @@ def _info(path, args):
             'context_most': int(get('context_length', 0)) or None,
             'moe': any(experts), 'layer_mb': [round(x / MB, 1) for x in (experts if any(experts) else block)],
             'on_card_mb': round((total - off_card) / MB), 'off_card_mb': round(off_card / MB),
-            'kv_mb_per_1k': round(per_token * 1024 / MB, 2), 'draft': bool(get('nextn_predict_layers'))}
+            'kv_mb_per_1k': round(per_token * 1024 / MB, 2), 'draft': bool(get('nextn_predict_layers')),
+            # The working memory grows with the micro-batch: 2048 takes about four times what 512 does.
+            'compute_mb': round(COMPUTE_MB * max(1.0, ubatch(args) / 512))}
 
 
 # ---- settings
@@ -313,7 +429,7 @@ def the_card(card_setting=''):
 def calibrated(facts, model_key, card_name):
     """facts with fixed_mb (what the model takes at no context, all on the card), kv_mb_per_1k and
     chat_mb corrected by what was seen."""
-    fixed = facts['on_card_mb'] + COMPUTE_MB
+    fixed = facts['on_card_mb'] + facts.get('compute_mb', COMPUTE_MB)
     kv, chat = facts['kv_mb_per_1k'], 40.0
     seen = [r for r in records(model_key, card_name) if r.get('model_used_mb') and r.get('on_card') is not None
             and isinstance(r.get('on_card'), int)]
@@ -521,6 +637,75 @@ def run_args():
     return words, why
 
 
+# ---- models LuxOS has tested (model-known.json)
+
+def known(model):
+    """LuxOS's tested settings for this model file, or None. Matched by the file's name and size (of the
+    first part, for a model in parts), so another file with the same name doesn't get them."""
+    try:
+        mb = os.path.getsize(model) // MB
+    except OSError:
+        return None
+    for one in load(KNOWN).get('models', []):
+        if one.get('file') == os.path.basename(model) and abs(int(one.get('mb') or 0) - mb) <= 1:
+            return one
+    return None
+
+
+def use_known(path=CONFIG):
+    """Puts the tested settings of the model in model.conf into it: its engine settings (others stay),
+    draft-ahead and, on a card with the memory it was tested with, its context and conversations.
+    Returns what changed, as words; '' for a model it doesn't know."""
+    conf = settings(path)
+    preset = known(conf.get('MODEL') or '')
+    if not preset:
+        return ''
+    values, extra = engine_from_args(without_ours(shlex.split(conf.get('ARGS', ''))))
+    big = (the_card(conf.get('CARD', '')) or {}).get('total', 0) >= int(preset.get('card_mb') or 0)
+    engine = dict(values, **preset.get('engine', {}))
+    if not big:     # the larger micro-batch is for the card it was tested on
+        for name in ('batch', 'ubatch'):
+            if name in preset.get('engine', {}):
+                engine[name] = values.get(name, 512)
+    engine_check(engine)
+    groups, words = [], list(preset.get('extra', []))     # each flag with the words after it
+    for word in words:
+        if word.startswith('-') or not groups:
+            groups.append([word])
+        else:
+            groups[-1].append(word)
+    have = [extra[i:i + 2] for i in range(len(extra))]
+    for group in groups:
+        if group[:2] not in have and group != extra[:len(group)]:
+            extra += group
+    changes = {'ARGS': ' '.join(shlex.quote(w) for w in engine_to_args(engine, extra))}
+    if preset.get('mtp_draft'):
+        changes['MTP_DRAFT'] = str(int(preset['mtp_draft']))
+    if big:
+        for name in ('context', 'chats', 'on_card'):
+            if preset.get(name) is not None:
+                changes[name.upper()] = str(preset[name])
+    with open(path) as file:
+        lines = file.read().splitlines()
+    out, done = [], set()
+    for line in lines:
+        name = line.split('=', 1)[0]
+        if name in changes and '=' in line and not line.lstrip().startswith('#'):
+            if name not in done:
+                out.append('{}="{}"'.format(name, changes[name]) if name == 'ARGS' else '{}={}'.format(name, changes[name]))
+                done.add(name)
+            continue
+        out.append(line)
+    out += ['{}="{}"'.format(n, v) if n == 'ARGS' else '{}={}'.format(n, v) for n, v in changes.items() if n not in done]
+    new = path + '.new'
+    with open(new, 'w') as file:
+        file.write('\n'.join(out) + '\n')
+    os.chmod(new, 0o644)
+    os.replace(new, path)
+    return '{}: {}'.format(preset.get('name') or os.path.basename(conf['MODEL']), ', '.join(
+        '{}={}'.format(n, v) for n, v in changes.items() if n != 'ARGS') + (' and its engine settings' if changes else ''))
+
+
 # ---- watching the engine
 
 OOM = re.compile(r'out of memory|cudaMalloc failed|CUDA error: out of memory|failed to allocate', re.I)
@@ -698,6 +883,11 @@ def main(argv):
         print('\n'.join(words))
         if why:
             print('model-fit: ' + why, file=sys.stderr)
+    elif what == 'known':
+        print(json.dumps(known(rest[0] if rest and not rest[0].startswith('--') else chosen()['model']), indent=1))
+    elif what == 'use-known':
+        said = use_known()
+        print(said or 'model-fit: LuxOS has no tested settings for this model', file=sys.stderr if not said else sys.stdout)
     elif what == 'seen':
         print(json.dumps(load(SEEN), indent=1))
     elif what == 'watch':
