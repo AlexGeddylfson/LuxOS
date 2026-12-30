@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos15) noble; urgency=medium
+
+  * Group talks: whole turns of about 250 words, each voice speaks as itself and
+    credits ideas rightly, no guessed pronouns, and no pasting of earlier turns.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 17:30:00 -0500
+
 crane-server (0.1.0+luxos14) noble; urgency=medium
 
   * Group talks: every helper answers (thinking off for its turn), no voice writes
