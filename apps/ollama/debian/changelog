@@ -1,3 +1,10 @@
+ollama (0.40.25+luxos21) noble; urgency=medium
+
+  * llamAmpere's first start after its download (to see that it starts at all) is as the model
+    service's user, not root.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 18:24:51 -0500
+
 ollama (0.40.25+luxos20) noble; urgency=medium
 
   * The AI model window's context slider has a 768K step; an engine that lowers the context to fit

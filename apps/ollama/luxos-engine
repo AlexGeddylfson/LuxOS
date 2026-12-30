@@ -28,6 +28,7 @@ FIT = os.environ.get('LUXOS_MODEL_FIT', '/usr/lib/luxos/model-fit')
 SPARE = 3 * 10**9                       # bytes left free on the drive
 IDLE_LOOKS, IDLE_EVERY = 6, 10          # idle this many looks in a row, seconds apart
 IDLE_WAIT = 12 * 3600                   # then leave it for the model's next start
+MODEL_USER = 'ollama'                   # the model service's user: the engine is tried as it, never as root
 
 
 def model_fit():
@@ -88,6 +89,19 @@ def unpack(archive, folder):
     os.rename(new, folder)
 
 
+def as_model_user():
+    """How to run the new engine's program as the model service does: as ollama, not root (the
+    first time it runs is to see that it starts at all)."""
+    import pwd
+    if os.geteuid():
+        return []
+    try:
+        pwd.getpwnam(MODEL_USER)
+    except KeyError:
+        raise WontStart('there is no user {} to try it as'.format(MODEL_USER))
+    return ['runuser', '-u', MODEL_USER, '--']
+
+
 def get(fit, name, one):
     """The engine's folder, downloaded and checked if it isn't there yet."""
     folder = os.path.join(fit.ENGINES, '{}-{}'.format(name, one['version']))
@@ -104,7 +118,7 @@ def get(fit, name, one):
     fetch(one['url'], one['sha256'], one['size'], archive)
     unpack(archive, folder)
     program = os.path.join(folder, one['program'])
-    said = subprocess.run([program, '--version'], capture_output=True, text=True, timeout=120,
+    said = subprocess.run(as_model_user() + [program, '--version'], capture_output=True, text=True, timeout=120,
                           env={'PATH': '/usr/bin:/bin', 'LD_LIBRARY_PATH': folder})
     if said.returncode:
         shutil.rmtree(folder, ignore_errors=True)

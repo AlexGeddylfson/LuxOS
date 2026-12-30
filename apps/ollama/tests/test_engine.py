@@ -373,3 +373,18 @@ class Getting(Engine):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NotAsRoot(unittest.TestCase):
+    def test_the_first_start_is_as_the_model_user(self):
+        # luxos-engine runs as root; the downloaded program is first run to see that it starts at all,
+        # and that is as the model service's user, never root.
+        mod = load_get()
+        with mock.patch.object(mod.os, 'geteuid', return_value=0), \
+                mock.patch('pwd.getpwnam', return_value=object()):
+            self.assertEqual(mod.as_model_user(), ['runuser', '-u', 'ollama', '--'])
+        with mock.patch.object(mod.os, 'geteuid', return_value=0), mock.patch('pwd.getpwnam', side_effect=KeyError):
+            with self.assertRaises(mod.WontStart):
+                mod.as_model_user()
+        with mock.patch.object(mod.os, 'geteuid', return_value=1000):
+            self.assertEqual(mod.as_model_user(), [])
