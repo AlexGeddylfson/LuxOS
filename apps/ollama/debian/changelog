@@ -1,3 +1,10 @@
+ollama (0.40.25+luxos20) noble; urgency=medium
+
+  * The AI model window's context slider has a 768K step; an engine that lowers the context to fit
+    tries 768K and 512K before 384K.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 18:16:07 -0500
+
 ollama (0.40.25+luxos19) noble; urgency=medium
 
   * The model stops as soon as its engine has: it could wait until it was killed, 15 seconds later.

@@ -55,10 +55,10 @@ ENGINES = os.environ.get('LUXOS_ENGINES', '/var/lib/luxos/engines')           # 
 ENGINE_LIST = os.environ.get('LUXOS_ENGINE_LIST', '/usr/share/luxos/engines.json')
 STOCK = 'ollama'            # ENGINE=ollama: always Ollama's own llama-server
 STOCK_MOST = 262144         # the most context a setup for another engine gets on Ollama's
-LOWER = (393216, 262144)    # what another engine's context is lowered to while it doesn't fit
+LOWER = (786432, 524288, 393216, 262144)    # what another engine's context is lowered to while it doesn't fit
 CRASHES, CRASH_HOURS = 3, 1 # this many failures in this time: Ollama's engine from then on
 SPLIT = re.compile(r'^(.*)-(\d{5})-of-(\d{5})\.gguf$')
-CONTEXT_STEPS = [4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 163840, 196608, 262144, 393216, 524288, 1048576]
+CONTEXT_STEPS = [4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 163840, 196608, 262144, 393216, 524288, 786432, 1048576]
 
 # The settings model-fit chooses; any of them in ARGS are taken out first.
 OURS = {'-c': 1, '--ctx-size': 1, '-np': 1, '--parallel': 1, '-ngl': 1, '--gpu-layers': 1,

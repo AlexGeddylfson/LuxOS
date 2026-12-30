@@ -197,7 +197,7 @@ class Window(Gtk.Window):
             self.steps = sorted(set(self.steps + [self.saved['context']]))
         self.context = self.scale(0, len(self.steps) - 1, 1)
         for i, c in enumerate(self.steps):
-            if c in (8192, 32768, 131072, 262144, 1048576) or i == len(self.steps) - 1:
+            if c in (8192, 32768, 131072, 262144, 524288, 786432, 1048576) or i == len(self.steps) - 1:
                 self.context.add_mark(i, Gtk.PositionType.BOTTOM, tokens(c))
         self.chats = self.scale(1, 6, 1)
         self.room = self.scale(256, 4096, 256)

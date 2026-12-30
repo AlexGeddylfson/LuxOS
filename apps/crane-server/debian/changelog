@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos17) noble; urgency=medium
+
+  * Crane's context window no longer falls to 131K for 5 minutes when the model restarts (as it does
+    when its settings are saved): the last size seen stays, and it is asked again after 15 s.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 18:16:07 -0500
+
 crane-server (0.1.0+luxos16) noble; urgency=medium
 
   * Crane web page: /group, each voice in its own bubble with its name.
