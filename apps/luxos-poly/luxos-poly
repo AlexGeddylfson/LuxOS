@@ -67,6 +67,10 @@ headerbar button:hover {{ background: {raised}; }}
 .bubble.wrong {{ border-color: #ff8a7a; color: #ffb3a8; }}
 .note {{ font-size: 12px; color: mix({text}, {back}, .45); }}
 .seen {{ font-size: 12px; color: {accent}; }}
+.file-chip {{ background: alpha({accent}, .12); border: 1px solid alpha({accent}, .35); border-radius: 14px; padding: 2px 4px 2px 10px; }}
+.file-chip button {{ padding: 0 4px; min-height: 0; min-width: 0; }}
+.made-row {{ background: {raised}; border: 1px solid {line}; border-radius: {round}px; padding: 10px; }}
+.search {{ margin: 0 10px 6px; background: alpha({back}, .6); color: {text}; border: 1px solid {line}; border-radius: {round}px; box-shadow: none; }}
 .hello {{ font-size: 30px; font-weight: bold; }}
 .hello-agent {{ color: {accent}; }}
 .chip {{ background: {raised}; border: 1px solid {line}; border-radius: 18px; padding: 7px 14px; color: {text}; box-shadow: none; transition: all 150ms ease; }}
@@ -249,6 +253,10 @@ def when(stamp):
     return time.strftime('%-d %b', then)
 
 
+def is_picture(path):
+    return os.path.splitext(path)[1].lower() in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp')
+
+
 def wav_bytes(samples, rate):
     """16-bit mono WAV of float samples."""
     import io
@@ -331,6 +339,7 @@ class App(Gtk.Application):
         self.metering = None          # Settings → Sound's microphone level, while it shows
         self.wake = wake.Wake(lambda mic: later(self.woken, mic), self.busy)   # "Hey Poly", with the setting on
         self.chat_rows = {}
+        self.pending = []             # files chosen for the next question: paths on this computer
         self.own_enabled = False
         speech.REMOTE = lambda voice_id, text, speed: self.poly().say_own(voice_id, text, speed)
         self.apply_sound()
@@ -353,6 +362,10 @@ class App(Gtk.Application):
         window.connect('key-press-event', self.key)
         window.connect('delete-event', lambda *_: self.hide() or True)
         window.set_titlebar(self.make_header())
+        window.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        window.drag_dest_add_uri_targets()
+        window.connect('drag-data-received', lambda _w, _c, _x, _y, data, _i, _t: self.add_files(
+            [GLib.filename_from_uri(u)[0] for u in data.get_uris() or [] if u.startswith('file://')]))
 
         body = Gtk.Box()
         self.side = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT, transition_duration=220)
@@ -362,6 +375,7 @@ class App(Gtk.Application):
         self.pages.add_named(self.make_talk(), 'talk')
         self.pages.add_named(self.make_sign_in(), 'sign-in')
         self.pages.add_named(self.make_settings(), 'settings')
+        self.pages.add_named(self.make_library(), 'made')
         self.pages.connect('notify::visible-child-name', lambda *_: self.page_changed())
         body.pack_start(self.pages, True, True, 0)
         window.add(body)
@@ -371,6 +385,7 @@ class App(Gtk.Application):
         self.status_bar.set_reveal_child(False)
         self.hang_up.hide()
         self.send_button.hide()
+        self.files_row.hide()
         self.go_back.hide()
         self.open_key.hide()
         self.show_page('talk' if self.config['server'] else 'sign-in')
@@ -414,7 +429,9 @@ class App(Gtk.Application):
         header.set_custom_title(self.agent_button)
         self.settings_button = icon_button('emblem-system-symbolic', lambda: self.show_page('settings'), tip='Settings (Ctrl+,)')
         self.new_button = icon_button('document-new-symbolic', self.new_chat, tip='New chat (Ctrl+N)')
+        self.made_button = icon_button('folder-pictures-symbolic', lambda: self.show_page('made'), tip='Made by Poly: pictures, videos and songs')
         header.pack_end(self.settings_button)
+        header.pack_end(self.made_button)
         header.pack_end(self.new_button)
         self.header_title = label('SETTINGS', 'title', wrap=False)
         self.header = header
@@ -424,7 +441,11 @@ class App(Gtk.Application):
         box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), 'side')
         box.set_size_request(270, -1)
         box.pack_start(label('CHATS', 'side-head', wrap=False), False, False, 0)
+        self.chat_search = styled(Gtk.SearchEntry(placeholder_text='Find a chat'), 'search')
+        self.chat_search.connect('search-changed', lambda *_: self.chat_list.invalidate_filter())
+        box.pack_start(self.chat_search, False, False, 0)
         self.chat_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=True)
+        self.chat_list.set_filter_func(self.chat_matches)
         self.chat_list.connect('row-activated', lambda _, row: self.open_chat(row.chat))
         self.chat_list.connect('button-press-event', self.chat_menu)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -476,11 +497,14 @@ class App(Gtk.Application):
         pill.pack_start(self.hang_up, False, False, 0)
         self.status_bar.add(pill)
         bottom.pack_start(self.status_bar, False, False, 0)
+        self.files_row = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=6, column_spacing=6,
+                                     row_spacing=6, homogeneous=False)
+        bottom.pack_start(self.files_row, False, False, 0)
 
         self.composer = styled(Gtk.Box(spacing=4), 'composer')
         self.entry = Gtk.Entry(placeholder_text='Ask Poly')
         self.entry.connect('activate', lambda *_: self.typed())
-        self.entry.connect('changed', lambda *_: self.send_button.set_visible(bool(self.entry.get_text().strip())))
+        self.entry.connect('changed', lambda *_: self.send_button.set_visible(bool(self.entry.get_text().strip() or self.pending)))
         self.entry.connect('focus-in-event', lambda *_: styled(self.composer, 'focused') and False)
         self.entry.connect('focus-out-event', lambda *_: self.composer.get_style_context().remove_class('focused') or False)
         self.call_button = icon_button('call-start-symbolic', self.call_or_hang_up, 'round', tip='Call: talk back and forth until you hang up')
@@ -489,6 +513,9 @@ class App(Gtk.Application):
         self.think = styled(Gtk.ToggleButton(label='Think', active=self.config['think'], valign=Gtk.Align.CENTER,
                                              tooltip_text='Think first (Ctrl+T): a little slower, better at using tools and hard questions'), 'think')
         self.think.connect('toggled', lambda b: self.save_setting(think=b.get_active()))
+        self.attach = icon_button('mail-attachment-symbolic', self.choose_files, 'round',
+                                  tip='Send a picture or a file with the question (or drop it here, or paste it)')
+        self.composer.pack_start(self.attach, False, False, 0)
         self.composer.pack_start(self.entry, True, True, 0)
         self.composer.pack_start(self.think, False, False, 4)
         for one in (self.call_button, self.mic, self.send_button):
@@ -1130,13 +1157,16 @@ class App(Gtk.Application):
                 self.settings.set_visible_child_name(inner)
         self.pages.set_visible_child_name(name)
         in_talk = name == 'talk'
-        self.go_back.set_visible(name == 'settings')
+        self.go_back.set_visible(name in ('settings', 'made'))
         self.side_button.set_visible(in_talk)
         self.header.set_custom_title(self.agent_button if in_talk else self.header_title)
-        self.header_title.set_text({'settings': 'SETTINGS', 'sign-in': 'POLY'}.get(name, ''))
+        self.header_title.set_text({'settings': 'SETTINGS', 'sign-in': 'POLY', 'made': 'MADE BY POLY'}.get(name, ''))
         self.header_title.show()
         self.new_button.set_visible(in_talk)
         self.settings_button.set_visible(name == 'talk')
+        self.made_button.set_visible(name == 'talk' and bool(self.config['server']))
+        if name == 'made':
+            self.fill_library()
         self.side.set_reveal_child(in_talk and self.config['chats_shown'] and bool(self.config['server']))
         if in_talk:
             self.entry.grab_focus()
@@ -1151,6 +1181,7 @@ class App(Gtk.Application):
             self.show()
 
     def show(self):
+        self.withdraw_notification('answer')
         self.restyle()
         if self.session and not self.calling and time.monotonic() - self.used > SAME_CHAT:
             self.new_chat()
@@ -1175,7 +1206,7 @@ class App(Gtk.Application):
         if event.keyval == Gdk.KEY_Escape:
             if self.voice and self.voice.talking() or self.asked is not None or self.listening is not None:
                 self.stop_all()
-            elif self.pages.get_visible_child_name() == 'settings':
+            elif self.pages.get_visible_child_name() in ('settings', 'made'):
                 self.show_page('talk')
             else:
                 self.hide()
@@ -1185,6 +1216,9 @@ class App(Gtk.Application):
             return True
         if control and event.keyval in (Gdk.KEY_t, Gdk.KEY_T):
             self.think.set_active(not self.think.get_active())
+            return True
+        if control and event.keyval in (Gdk.KEY_v, Gdk.KEY_V) and self.pages.get_visible_child_name() == 'talk' \
+                and self.paste_files():
             return True
         if control and event.keyval == Gdk.KEY_comma:
             self.show_page('settings')
@@ -1232,7 +1266,7 @@ class App(Gtk.Application):
 
     # ── the conversation ──
 
-    def bubble(self, text, mine, wrong=False, note=None, made=None):
+    def bubble(self, text, mine, wrong=False, note=None, made=None, message_id=None):
         """A said thing, sliding in. Returns its label, for an answer that is still coming."""
         self.talk.set_visible_child_name('chat')
         holder = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=220)
@@ -1240,6 +1274,8 @@ class App(Gtk.Application):
         said = label('', 'bubble', 'mine' if mine else 'theirs', width=64)
         said.set_selectable(True)
         said.set_markup(html.escape(text, quote=False) if mine else markup(text))
+        said.whole, said.message_id = text, message_id
+        said.connect('populate-popup', self.bubble_menu)
         if wrong:
             styled(said, 'wrong')
         line.pack_start(said, False, False, 0)
@@ -1293,6 +1329,7 @@ class App(Gtk.Application):
         for chat in chats:
             row = Gtk.ListBoxRow()
             row.chat = chat['id']
+            row.words = ' '.join((str(chat.get('persona_name') or ''), str(chat.get('preview') or ''))).lower()
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             top = Gtk.Box(spacing=6)
             top.pack_start(label(str(chat.get('persona_name') or ''), 'when', wrap=False), False, False, 0)
@@ -1329,8 +1366,11 @@ class App(Gtk.Application):
         if chat != self.session:
             return
         for one in said:
-            self.bubble(str(one['content']), one['type'] == 'user', wrong=one.get('wrong', False),
-                        made=one.get('files') if one['type'] == 'assistant' else None)
+            mine = one['type'] == 'user'
+            sent = [f.get('name') for f in one.get('files') or () if isinstance(f, dict) and f.get('name')] if mine else []
+            self.bubble(str(one['content']), mine, wrong=one.get('wrong', False),
+                        note=('📎 ' + ', '.join(sent)) if sent else None,
+                        made=one.get('files') if not mine else None, message_id=one.get('id'))
 
     def open_made(self, file, button):
         """Fetches what was made (once, into the person's Pictures, Videos or Music, in Poly) and opens it."""
@@ -1347,6 +1387,166 @@ class App(Gtk.Application):
             except (client.Trouble, OSError, GLib.Error) as e:
                 later(button.set_label, str(e)[:60])
             later(button.set_sensitive, True)
+        threading.Thread(target=run, daemon=True).start()
+
+    # ── files sent with a question ──
+
+    def choose_files(self):
+        chooser = Gtk.FileChooserNative(title='Send with the question', transient_for=self.window,
+                                        action=Gtk.FileChooserAction.OPEN, accept_label='Add')
+        chooser.set_select_multiple(True)
+        if chooser.run() == Gtk.ResponseType.ACCEPT:
+            self.add_files(chooser.get_filenames())
+        chooser.destroy()
+
+    def add_files(self, paths):
+        for path in paths or ():
+            if path and os.path.isfile(path) and path not in self.pending and len(self.pending) < 10:
+                self.pending.append(path)
+        self.draw_pending()
+        self.send_button.set_visible(bool(self.entry.get_text().strip() or self.pending))
+        self.entry.grab_focus()
+
+    def draw_pending(self):
+        for old in self.files_row.get_children():
+            old.destroy()
+        for path in self.pending:
+            chip = styled(Gtk.Box(spacing=2), 'file-chip')
+            name = label(('🖼 ' if is_picture(path) else '📄 ') + os.path.basename(path), wrap=False)
+            name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            name.set_max_width_chars(26)
+            chip.pack_start(name, False, False, 0)
+            chip.pack_start(icon_button('window-close-symbolic', lambda p=path: self.drop_file(p), tip='Leave it out'), False, False, 0)
+            self.files_row.add(chip)
+        self.files_row.show_all()
+        self.files_row.set_visible(bool(self.pending))
+
+    def drop_file(self, path):
+        if path in self.pending:
+            self.pending.remove(path)
+        self.draw_pending()
+        self.send_button.set_visible(bool(self.entry.get_text().strip() or self.pending))
+
+    def paste_files(self):
+        """Ctrl+V with files copied in the file manager, or a picture: they go with the question. True when it took them."""
+        board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        uris = board.wait_for_uris() if board.wait_is_uris_available() else None
+        if uris:
+            self.add_files([GLib.filename_from_uri(u)[0] for u in uris if u.startswith('file://')])
+            return True
+        if board.wait_is_image_available():
+            picture = board.wait_for_image()
+            if picture is None:
+                return False
+            folder = os.path.join(GLib.get_user_cache_dir(), 'luxos-poly', 'pasted')
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, time.strftime('pasted-%Y%m%d-%H%M%S.png'))
+            picture.savev(path, 'png', [], [])
+            self.add_files([path])
+            return True
+        return False
+
+    # ── a said thing's menu ──
+
+    def bubble_menu(self, said, menu):
+        menu.append(Gtk.SeparatorMenuItem())
+        copy = Gtk.MenuItem(label='Copy all')
+        copy.connect('activate', lambda *_: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(said.whole, -1))
+        menu.append(copy)
+        if said.message_id and self.session:
+            branch = Gtk.MenuItem(label='New chat from here')
+            branch.set_tooltip_text('A copy of this chat up to here, to go another way. This one stays as it is.')
+            branch.connect('activate', lambda *_: self.branch_from(said.message_id))
+            menu.append(branch)
+        menu.show_all()
+
+    def branch_from(self, message_id):
+        chat, poly = self.session, self.poly()
+
+        def run():
+            try:
+                new = poly.branch(chat, message_id)
+            except client.Trouble as e:
+                return later(self.bubble, str(e), False, True)
+            later(self.open_chat, new)
+            self.load_chats()
+        threading.Thread(target=run, daemon=True).start()
+
+    def chat_matches(self, row):
+        wanted = self.chat_search.get_text().strip().lower()
+        return not wanted or all(word in getattr(row, 'words', '') for word in wanted.split())
+
+    # ── made by Poly ──
+
+    def make_library(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.made_box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=1, max_children_per_line=4,
+                                    column_spacing=12, row_spacing=12, margin=18, homogeneous=True, valign=Gtk.Align.START)
+        scroll.add(self.made_box)
+        page.pack_start(scroll, True, True, 0)
+        return page
+
+    def fill_library(self):
+        for old in self.made_box.get_children():
+            old.destroy()
+        self.made_box.add(label('Looking…', 'note', center=True))
+        self.made_box.show_all()
+        poly = self.poly()
+
+        def run():
+            try:
+                made = poly.made_list()
+            except client.Trouble as e:
+                made = str(e)
+            later(self.show_library, made)
+        threading.Thread(target=run, daemon=True).start()
+
+    def show_library(self, made):
+        for old in self.made_box.get_children():
+            old.destroy()
+        if isinstance(made, str) or not made:
+            self.made_box.add(label(made or 'Nothing made yet. Ask Poly for a picture, a video or a song.', 'note', center=True))
+        for item in made if isinstance(made, list) else ():
+            card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), 'made-row')
+            kind = item.get('type')
+            look_at = Gtk.Image.new_from_icon_name({'image': 'image-x-generic', 'video': 'video-x-generic',
+                                                    'audio': 'audio-x-generic'}.get(kind, 'text-x-generic'), Gtk.IconSize.DIALOG)
+            look_at.set_size_request(-1, 150)
+            card.pack_start(look_at, False, False, 0)
+            if kind == 'image' and item.get('here'):
+                self.thumbnail(item, look_at)
+            name = label(str(item.get('name') or 'Made'), wrap=False)
+            name.set_ellipsize(Pango.EllipsizeMode.END)
+            card.pack_start(name, False, False, 0)
+            card.pack_start(label('{} · {}'.format(when(item.get('ts')), ' '.join(str(item.get('chat') or '').split())[:40]),
+                                  'when', wrap=False), False, False, 0)
+            buttons = Gtk.Box(spacing=6)
+            if item.get('here'):
+                opener = styled(Gtk.Button(label={'image': 'Open', 'video': 'Play', 'audio': 'Play'}.get(kind, 'Open')), 'chip')
+                opener.connect('clicked', lambda b, f=item: self.open_made(f, b))
+                buttons.pack_start(opener, False, False, 0)
+            else:
+                buttons.pack_start(label('No longer on the server', 'note', wrap=False), False, False, 0)
+            chat = styled(Gtk.Button(label='Go to chat'), 'chip')
+            chat.connect('clicked', lambda _b, c=item.get('session_id'): (self.show_page('talk'), self.open_chat(c)))
+            buttons.pack_start(chat, False, False, 0)
+            card.pack_start(buttons, False, False, 0)
+            self.made_box.add(card)
+        self.made_box.show_all()
+
+    def thumbnail(self, item, image):
+        """A small copy of a picture Poly made, kept in this app's cache (open_made keeps the full one in Pictures)."""
+        poly, folder = self.poly(), os.path.join(GLib.get_user_cache_dir(), 'luxos-poly', 'made')
+
+        def run():
+            try:
+                from gi.repository import GdkPixbuf
+                path = poly.made(item.get('stored_name', ''), folder)
+                small = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 240, 150, True)
+                later(image.set_from_pixbuf, small)
+            except (client.Trouble, OSError, GLib.Error):
+                pass
         threading.Thread(target=run, daemon=True).start()
 
     def chat_menu(self, _, event):
@@ -1415,9 +1615,12 @@ class App(Gtk.Application):
 
     def typed(self):
         text = self.entry.get_text().strip()
-        if text:
+        if text or self.pending:
             self.entry.set_text('')
-            self.ask(text, spoken=self.config['speak_typed'])
+            files, self.pending = self.pending, []
+            self.draw_pending()
+            self.send_button.hide()
+            self.ask(text, spoken=self.config['speak_typed'], files=files)
 
     def mic_pressed(self):
         if self.listening is not None:
@@ -1517,7 +1720,7 @@ class App(Gtk.Application):
         self.quiet_turns = 0
         self.ask(text, spoken=True)
 
-    def ask(self, text, spoken):
+    def ask(self, text, spoken, files=()):
         if not self.config['server']:
             return self.show_page('sign-in')
         if self.asked is not None:
@@ -1527,15 +1730,17 @@ class App(Gtk.Application):
         self.turn += 1
         mine = self.turn
         self.reply, self.reply_label, self.hang_up_after = '', None, False
-        about = words.about_screen(text)
-        self.bubble(text, True, note='📷 A picture of the screen goes with this; it isn\'t kept.' if about else None)
+        about = not files and words.about_screen(text)
+        note = '📷 A picture of the screen goes with this; it isn\'t kept.' if about else \
+            ('📎 ' + ', '.join(os.path.basename(f) for f in files)) if files else None
+        self.bubble(text or ('A picture.' if len(files) == 1 and is_picture(files[0]) else 'Files.'), True, note=note)
         self.says('Thinking', 'thinking')
         if about:
             # The window isn't in the picture: away, the picture, back.
             self.window.hide()
             GLib.timeout_add(350, lambda: self.look_and_ask(mine, text, spoken) and False)
         else:
-            self.send(mine, text, spoken, None)
+            self.send(mine, text, spoken, None, files=files)
 
     def look_and_ask(self, mine, text, spoken):
         def take():
@@ -1556,23 +1761,31 @@ class App(Gtk.Application):
         self.says('Reading your screen', 'thinking')
         self.send(mine, text, spoken, picture)
 
-    def send(self, mine, text, spoken, picture):
+    def send(self, mine, text, spoken, picture, files=(), attachments=None):
         asked = self.asked = client.Asked()
         sentences = words.Sentences(lambda sentence: self.voice.say(sentence, self.voice_for_now(), self.config['speed'])) \
             if spoken and self.voice else None
         poly, session, agent, thinking = self.poly(), self.session, self.config['agent'], self.config['think']
 
         def run():
-            reached = False
+            reached, sent = False, attachments
             try:
-                for event in poly.ask(text, session=session, agent=agent, spoken=spoken, image=picture, asked=asked, thinking=thinking):
+                if files and sent is None:
+                    later(self.says, 'Sending {}'.format('the picture' if len(files) == 1 and is_picture(files[0])
+                                                         else 'the file' if len(files) == 1 else 'the files'), 'thinking')
+                    sent = [poly.upload(path) for path in files]
+                for event in poly.ask(text, session=session, agent=agent, spoken=spoken, image=picture, asked=asked,
+                                      thinking=thinking, attachments=sent):
                     reached = True
                     later(self.event, mine, event, sentences)
             except client.SignIn as e:
                 return later(self.signed_out, str(e))
             except client.Starting as e:
                 later(self.says, str(e), 'thinking')
-                return GLib.timeout_add_seconds(e.seconds, lambda: (mine == self.turn and self.send(mine, text, spoken, picture)) and False)
+                return GLib.timeout_add_seconds(e.seconds, lambda: (mine == self.turn and self.send(
+                    mine, text, spoken, picture, files, sent)) and False)
+            except OSError as e:          # a chosen file that can't be read
+                later(self.answer_failed, mine, "Couldn't read that file: {}".format(e.strerror or e), sentences)
             except client.Trouble as e:
                 later(self.answer_failed, mine, str(e), sentences)
             finally:
@@ -1636,6 +1849,12 @@ class App(Gtk.Application):
         self.used = time.monotonic()
         if reached and not self.reply.strip():
             self.bubble('No answer came. Try again.', False, wrong=True)
+        elif reached and not sentences and not self.calling and not self.window.get_visible():
+            # Only for a question asked here and then put away: Poly never starts talking on the desktop.
+            notice = Gio.Notification.new(self.agent_name)
+            notice.set_body(' '.join(re.sub(r'[*_`#>]', '', self.reply).split())[:240])
+            notice.set_default_action('app.show')
+            self.send_notification('answer', notice)
         if sentences:
             sentences.end()
         threading.Thread(target=self.load_chats, daemon=True).start()

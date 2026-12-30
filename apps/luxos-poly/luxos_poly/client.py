@@ -12,6 +12,7 @@ import urllib.parse
 
 TIMEOUT = 15          # seconds to connect, and between lines of an answer (the server sends {} every 15)
 ANSWER_WAIT = 130
+MOST_UPLOAD = 40 << 20  # bytes in one file sent with a question
 
 
 class Trouble(Exception):
@@ -189,6 +190,44 @@ class Poly:
             os.replace(path + '.part', path)
         return path
 
+    def made_list(self):
+        """Everything Poly made, newest first: name, type, stored_name, session_id, ts, chat, here."""
+        got = self.json('GET', '/api/made')
+        return [m for m in got if isinstance(m, dict) and m.get('stored_name')] if isinstance(got, list) else []
+
+    def branch(self, chat, message_id):
+        """A new chat with everything up to and with that message. Returns its id."""
+        got = self.json('POST', '/api/sessions/{}/fork?before_event_id={}'.format(
+            urllib.parse.quote(chat, safe=''), int(message_id) + 1))
+        if not isinstance(got, dict) or not got.get('new_session_id'):
+            raise Trouble(str((got or {}).get('error') or 'That chat could not be copied.'))
+        return got['new_session_id']
+
+    def upload(self, path):
+        """A file for the next question (a picture, a text, anything): what /api/upload answers."""
+        size = os.path.getsize(path)
+        if size > MOST_UPLOAD:
+            raise Trouble('{} is too big to send ({} MB; {} MB at most).'.format(
+                os.path.basename(path), size >> 20, MOST_UPLOAD >> 20))
+        with open(path, 'rb') as file:
+            data = file.read()
+        boundary = 'polyfile' + base64.b16encode(os.urandom(8)).decode().lower()
+        name = os.path.basename(path).replace('"', '').replace('\r', '').replace('\n', '')[:120] or 'file'
+        body = ('--{}\r\nContent-Disposition: form-data; name="file"; filename="{}"\r\n'
+                'Content-Type: application/octet-stream\r\n\r\n'.format(boundary, name).encode('utf-8')
+                + data + '\r\n--{}--\r\n'.format(boundary).encode())
+        response = self.request('POST', '/api/upload', body, timeout=180,
+                                content_type='multipart/form-data; boundary=' + boundary)
+        try:
+            got = json.loads(response.read(100000))
+        except ValueError:
+            raise Trouble("Poly's answer didn't make sense.")
+        finally:
+            response.connection.close()
+        if not isinstance(got, dict) or not got.get('path'):
+            raise Trouble(str((got or {}).get('error') or 'The file was not taken.'))
+        return got
+
     def forget(self, chat):
         self.json('DELETE', '/api/sessions/{}'.format(urllib.parse.quote(chat, safe='')))
 
@@ -230,7 +269,8 @@ class Poly:
         finally:
             response.connection.close()
 
-    def ask(self, text, session='', agent='', spoken=False, image=None, screen_text='', asked=None, thinking=None):
+    def ask(self, text, session='', agent='', spoken=False, image=None, screen_text='', asked=None, thinking=None,
+            attachments=None):
         """The answer's events, one dict each, as they come. `asked` (an Asked) can cut it off."""
         body = {'text': text[:4000], 'spoken': bool(spoken)}
         if session:
@@ -245,6 +285,8 @@ class Poly:
             body['image_is'] = 'screen'
         if screen_text:
             body['screen_text'] = screen_text
+        if attachments:
+            body['attachments'] = attachments       # what upload() answered, one each
         response = self.request('POST', '/api/assist', body, timeout=ANSWER_WAIT)
         if asked is not None:
             asked.response = response

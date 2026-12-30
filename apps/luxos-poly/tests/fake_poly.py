@@ -12,7 +12,7 @@ class Fake(ThreadingHTTPServer):
     def __init__(self, login=True):
         super().__init__(('127.0.0.1', 0), Handler)
         self.login, self.keys, self.seen, self.starting = login, {}, [], 0
-        self.voices, self.uploads = {}, []
+        self.voices, self.uploads, self.files = {}, [], {}
         self.personas = {'poly': {'id': 'poly', 'name': 'Poly', 'prompt_text': '', 'phone_voice': 'kokoro:bf_emma', 'built_in': True},
                          'glados': {'id': 'glados', 'name': 'GLaDOS', 'prompt_text': 'Cake.', 'phone_voice': 'glados', 'built_in': True},
                          'persona_abc': {'id': 'persona_abc', 'name': 'Archie', 'prompt_text': 'A gardener.', 'phone_voice': '', 'built_in': False}}
@@ -83,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', '9')
             self.end_headers()
             return self.wfile.write(b'fLaC-song')
+        if self.path == '/api/made':
+            return self.reply(200, [{'name': 'red amp', 'type': 'image', 'stored_name': 'made-amp.png', 'session_id': 'c1',
+                                     'ts': 1798600000.0, 'chat': 'What is on today?', 'here': True}, {'name': 'no file'}])
         if self.path.startswith('/api/sessions/') and '/messages' in self.path:
             chat = self.path.split('/')[3]
             return self.reply(200, self.server.chats.get(chat, []) + [{'type': 'tool', 'name': 'x'}])
@@ -117,9 +120,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'ok': True})
         self.reply(404, {'error': 'no'})
 
+    def file_upload(self):
+        import email.parser
+        raw = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        self.server.seen.append(('POST', self.path, self.headers.get('Authorization', ''), {}))
+        if self.server.login and not self.person():
+            return self.reply(401, {'error': 'Sign in.', 'login': '/login'})
+        message = email.parser.BytesParser().parsebytes(b'Content-Type: ' + self.headers['Content-Type'].encode() + b'\r\n\r\n' + raw)
+        part = message.get_payload()[0]
+        name, data = part.get_filename(), part.get_payload(decode=True)
+        self.server.files[name] = data
+        return self.reply(200, {'id': 'f1', 'name': name, 'stored_name': name, 'path': '/srv/uploads/' + name,
+                                'type': 'image' if name.endswith('.png') else 'text', 'size': len(data)})
+
     def do_POST(self):
         if self.path == '/api/voices/own':
             return self.voice_upload()
+        if self.path == '/api/upload':
+            return self.file_upload()
         if self.path.startswith('/api/voices/own/') and self.path.endswith('/say'):
             body = self.body()
             self.server.seen.append(('POST', self.path, self.headers.get('Authorization', ''), body))
@@ -152,6 +170,10 @@ class Handler(BaseHTTPRequestHandler):
                     'phone_voice': body.get('phone_voice', ''), 'built_in': False}
             self.server.personas[made['id']] = made
             return self.reply(200, {'ok': True, 'persona': made})
+        if self.path.startswith('/api/sessions/') and '/fork?before_event_id=' in self.path:
+            chat = self.path.split('/')[3]
+            self.server.chats['c1-copy'] = list(self.server.chats.get(chat, []))
+            return self.reply(200, {'ok': True, 'new_session_id': 'c1-copy'})
         if self.path == '/api/assist':
             if self.server.starting:
                 self.server.starting -= 1

@@ -1,3 +1,10 @@
+luxos-icons (1.6) noble; urgency=medium
+
+  * Crane and Oracle in the glass looks: their logos on the same sheet of glass as the other
+    apps, in the look's colour. The other looks keep the logos as they are.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 07:21:13 -0500
+
 luxos-icons (1.5) noble; urgency=medium
 
   * Glass icons for LuxOS's glass looks (LuxOS-glass, LuxOS-mars-glass,

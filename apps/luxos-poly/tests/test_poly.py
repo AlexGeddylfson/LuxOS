@@ -223,6 +223,33 @@ class Server(unittest.TestCase):
         self.assertEqual(poly.chats(), [])
         self.assertTrue(all(seen[2] == 'Bearer ' + key for seen in self.fake.seen if seen[1].startswith('/api/sessions')))
 
+    def test_files_go_with_a_question(self):
+        import tempfile
+        poly, key, _ = self.signed_in()
+        with tempfile.TemporaryDirectory() as here:
+            path = os.path.join(here, 'set list.txt')
+            with open(path, 'w') as file:
+                file.write('Opener, then the slow one.')
+            sent = poly.upload(path)
+            self.assertEqual(self.fake.files['set list.txt'], b'Opener, then the slow one.')
+            events = list(poly.ask('what is first?', attachments=[sent]))
+            self.assertEqual(events[-1]['type'], 'run_end')
+            asked = [s for s in self.fake.seen if s[1] == '/api/assist'][-1][3]
+            self.assertEqual(asked['attachments'][0]['path'], '/srv/uploads/set list.txt')
+            big = os.path.join(here, 'big.bin')
+            with open(big, 'wb') as file:
+                file.truncate(client.MOST_UPLOAD + 1)
+            with self.assertRaises(client.Trouble):
+                poly.upload(big)
+        self.assertTrue(all(s[2] == 'Bearer ' + key for s in self.fake.seen if s[1] in ('/api/upload', '/api/assist')))
+
+    def test_what_poly_made_and_copying_a_chat(self):
+        poly, _, _ = self.signed_in()
+        made = poly.made_list()
+        self.assertEqual([m['stored_name'] for m in made], ['made-amp.png'])     # one without a file is left out
+        self.assertEqual(poly.branch('c1', 41), 'c1-copy')
+        self.assertIn('/api/sessions/c1/fork?before_event_id=42', [s[1] for s in self.fake.seen])
+
     def test_not_an_address(self):
         with self.assertRaises(client.Trouble):
             client.Poly('ftp://x')

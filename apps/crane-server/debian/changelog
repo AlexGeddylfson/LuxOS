@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos11) noble; urgency=medium
+
+  * Crane: the context meter and reply room use the model server's real window (a missing
+    import made it fall back to 131,000 tokens, so long chats got short replies).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 08:05:00 -0500
+
 crane-server (0.1.0+luxos10) noble; urgency=medium
 
   * Crane: no compaction every step when the prompt and the last note fill the model's window

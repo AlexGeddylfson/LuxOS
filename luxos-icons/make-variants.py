@@ -69,6 +69,37 @@ def glass(text, accent):
     return text
 
 
+# Crane and Oracle keep their own logos (names.APPS leaves them out): in the glass looks they are drawn
+# again on the same sheet of glass as every other app, the logo in white, so the dock reads as one set.
+# The names are the icons their .desktop files ask for (crane-desktop: crane-app; oracle: oracle).
+GLASS_LOGOS = {
+    # The ring with its crane hook, a part of the ring quieter, and the dot that says it's alive.
+    'crane-app': (
+        '<g filter="url(#gd)" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round">'
+        '<path d="M50.13 23.55A20 20 0 0 1 28.53 51.7"/>'
+        '<path d="M28.53 51.7A20 20 0 0 1 12.3 28.53" stroke-opacity=".38"/>'
+        '<path d="M12.3 28.53A20 20 0 0 1 40.45 13.87"/>'
+        '<path d="M18 22H41.5M35.5 22V33.5a3 3 0 1 1-3 3"/>'
+        '</g><circle cx="46.6" cy="15.6" r="2.9" fill="#5fd3a0" filter="url(#gd)"/>'),
+    # The eye.
+    'oracle': (
+        '<g filter="url(#gd)"><path d="M11.5 32Q32 12 52.5 32Q32 52 11.5 32Z" fill="none" stroke="#fff" '
+        'stroke-width="2.6" stroke-linejoin="round"/><circle cx="32" cy="32" r="6.2" fill="#fff"/></g>'),
+}
+
+
+# The other apps' corner brackets, as quiet as glass() leaves theirs.
+BRACKETS = ('<path d="M9.5 14.5V9.5H14.5 M54.5 14.5V9.5H49.5 M9.5 49.5V54.5H14.5 M54.5 49.5V54.5H49.5" fill="none" '
+            'stroke="{a}" stroke-width="1.5" stroke-linecap="square" stroke-opacity=".6"/>')
+
+
+def glass_logo(name, accent):
+    """Crane's or Oracle's logo on a sheet of glass in the look's colour."""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+            + GLASS_TILE.format(a=accent) + BRACKETS.format(a=accent)
+            + '<g transform="translate(32 32) scale(.84) translate(-32 -32)">' + GLASS_LOGOS[name] + '</g></svg>\n')
+
+
 def make(out):
     base = os.path.join(HERE, 'LuxOS')
     with open(os.path.join(base, 'index.theme')) as file:
@@ -89,6 +120,10 @@ def make(out):
                     text = glass(text, accent)
                 with open(os.path.join(folder, name), 'w') as file:
                     file.write(text)
+        if theme.endswith('-glass'):
+            for name in GLASS_LOGOS:
+                with open(os.path.join(out, theme, 'scalable', 'apps', name + '.svg'), 'w') as file:
+                    file.write(glass_logo(name, accent))
         with open(os.path.join(out, theme, 'index.theme'), 'w') as file:
             file.write(INDEX.format(look=look.strip()) + sections)
         print(theme)

@@ -48,3 +48,27 @@ class Variants(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GlassLogos(unittest.TestCase):
+    """Crane and Oracle keep their own logos, but in the glass looks they are glass like the rest."""
+
+    def test_only_the_glass_themes_have_them(self):
+        import tempfile
+        import xml.dom.minidom
+        with tempfile.TemporaryDirectory() as out:
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                variants.make(out)
+            for theme, accent in themes().items():
+                for name in ('crane-app', 'oracle'):
+                    path = os.path.join(out, theme, 'scalable', 'apps', name + '.svg')
+                    if not theme.endswith('-glass'):
+                        self.assertFalse(os.path.exists(path), path)
+                        continue
+                    with open(path) as file:
+                        text = file.read()
+                    xml.dom.minidom.parseString(text)                 # a whole SVG
+                    self.assertIn('url(#gt)', text)                   # the glass sheet
+                    self.assertIn(accent, text)                       # in the look's colour

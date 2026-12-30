@@ -32,7 +32,7 @@ APPS = {
     'com.system76.FirmwareManager': 'cpu',
     'com.system76.Popsicle': 'usb',
     'firmware-manager': 'cpu',
-    # LuxOS's own (Crane and Oracle keep their own logos)
+    # LuxOS's own (Crane and Oracle keep their own logos; the glass looks get glass ones, make-variants.py)
     'luxos-gaming-mode': 'gamepad-2',
     'preferences-desktop-theme': 'palette',
     'luxos-extras': 'package-plus',

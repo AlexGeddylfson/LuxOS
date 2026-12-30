@@ -1,3 +1,14 @@
+luxos-poly (1.11) noble; urgency=medium
+
+  * Send pictures and files with a question: the paperclip, drag and drop, or paste.
+  * "Made by Poly": a library of every picture, video and song Poly made, with Open and Go to chat.
+  * Find a chat by its words, from the search box over the chat list.
+  * Right-click a message: Copy all, or New chat from here.
+  * A notification when an answer comes while the window is hidden.
+  * Needs the Poly server with /api/made and files on /api/assist.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 08:00:00 -0500
+
 luxos-poly (1.10) noble; urgency=medium
 
   * Shows how far a picture, video or song being made is, under the conversation.
