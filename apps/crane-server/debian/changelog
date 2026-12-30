@@ -1,3 +1,10 @@
+crane-server (0.1.0+luxos14) noble; urgency=medium
+
+  * Group talks: every helper answers (thinking off for its turn), no voice writes
+    the others' lines, and Crane's summing-up is for the person.
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 17:05:00 -0500
+
 crane-server (0.1.0+luxos13) noble; urgency=medium
 
   * Crane: group talks with named helpers (a pool of bird names), on the second model, the

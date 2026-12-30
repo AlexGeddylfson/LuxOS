@@ -1,10 +1,16 @@
 #!/bin/sh
 set -e
 #DEBHELPER#
-# Steam starts through LuxOS's launcher (steam-launch): its windows drawn by the desktop.
+# Steam as it comes. 1.18-1.21 started it through a launcher (-system-composer) for its blank
+# previews in the dock; those come from the desktop (it shows any XWayland window drawn by glamor
+# white), so the launcher went: put Steam's own command back.
 if [ "$1" = configure ]; then
-    dpkg-divert --quiet --package luxos-extras --add --rename --divert /usr/games/steam.real /usr/games/steam
-    ln -sfn /usr/lib/luxos/steam-launch /usr/games/steam
+    if [ -L /usr/games/steam ] && [ "$(readlink /usr/games/steam)" = /usr/lib/luxos/steam-launch ]; then
+        rm -f /usr/games/steam
+    fi
+    if dpkg-divert --listpackage /usr/games/steam 2>/dev/null | grep -qx luxos-extras; then
+        dpkg-divert --quiet --package luxos-extras --remove --rename --divert /usr/games/steam.real /usr/games/steam
+    fi
 fi
 # Extras installed before this version get the files that came with it (ComfyUI's idle timer...).
 if [ "$1" = configure ] && [ -x /usr/bin/luxos-extras ]; then

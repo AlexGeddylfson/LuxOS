@@ -10,7 +10,6 @@ override_dh_auto_test:
 override_dh_auto_install:
 	install -Dm755 luxos-extras $(P)/usr/bin/luxos-extras
 	install -Dm755 luxos-drives $(P)/usr/bin/luxos-drives
-	install -Dm755 steam-launch $(P)/usr/lib/luxos/steam-launch
 	install -Dm644 luxos-drives.service $(P)/usr/lib/systemd/system/luxos-drives.service
 	install -Dm644 luxos-drives-copy.service $(P)/usr/lib/systemd/system/luxos-drives-copy.service
 	install -Dm644 luxos-drives.desktop $(P)/etc/xdg/autostart/luxos-drives.desktop
