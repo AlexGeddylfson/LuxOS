@@ -9,12 +9,12 @@ Two ISOs. Choose by the graphics in the computer:
 
 | File | For | Size |
 |---|---|---|
-| [luxos-27-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64-nvidia.iso) | A computer with an NVIDIA graphics card (desktops, and laptops with an RTX card) | NVIDIA_SIZE |
-| [luxos-27-amd64.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64.iso) | Everything else: laptops and computers with Intel or AMD graphics | PLAIN_SIZE |
+| [luxos-27-amd64-nvidia.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64-nvidia.iso) | A computer with an NVIDIA graphics card (desktops, and laptops with an RTX card) | 4.7 GiB |
+| [luxos-27-amd64.iso](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64.iso) | Everything else: laptops and computers with Intel or AMD graphics | 4.2 GiB |
 
 SHA-256:
-- `luxos-27-amd64-nvidia.iso`: `NVIDIA_SHA`
-- `luxos-27-amd64.iso`: `PLAIN_SHA`
+- `luxos-27-amd64-nvidia.iso`: `be40e91ee984bcd413ee55fb3b763ef080de86530bd4a4acf579d8f2702f12d1`
+- `luxos-27-amd64.iso`: `d422d701cd138c89b1c9ada946029d2c783d70305dd3ec0ddefa91267bd38933`
 
 (Also as [nvidia.iso.sha256](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64-nvidia.iso.sha256)
 and [iso.sha256](https://git.obsrh.life/api/packages/stephen/generic/luxos/luxos-27/luxos-27-amd64.iso.sha256).)
@@ -77,15 +77,31 @@ models for laptops come in a later update.
 - On a first install, Crane uses the model on the computer (port 1234), not Ollama's.
 - The Crane desktop app follows a chat's folder when it changes, without a restart.
 - Crane no longer shows a 131K context for minutes after the model restarts.
-- The screen reader no longer starts at the first login; the first snapshot is made on a fresh
-  install.
+- The screen reader no longer starts at the first login, on slower computers too; the first
+  snapshot is made on a fresh install.
 - Parental controls: the lock screen says when the parent's password is wrong; a child with no AI
   sees Crane "Turned off", not "Offline".
 - Crane on the computer restarts by itself if it stops.
 
 ## Tested
 
-TESTED
+Both ISOs were installed in virtual machines from these exact files, and checked with
+`build-tools/check-install.sh` (now run on every release):
+
+- **The NVIDIA ISO, by UEFI** (systemd-boot): NVIDIA's driver 620.85.02 installed, LuxOS 27, no
+  failed services, the screen reader off at the first login, Crane running, the first snapshot
+  ("After installing LuxOS") made 20 minutes after the first start, and "LuxOS: go back to a
+  snapshot" in the start menu.
+- **The ISO without NVIDIA, by BIOS** (GRUB), as an older computer starts: no NVIDIA driver, the same
+  checks passed, and from GRUB's menu "LuxOS: go back to a snapshot" opened the rescue screen, listed
+  the first snapshot, asked for the administrator's password and refused a wrong one; "start LuxOS as
+  usual" went back to the desktop.
+- The first BIOS test found the screen reader on at the first login on a slower computer (setup
+  switched it on 95 s after it started); fixed in luxos-settings 1.15, and the ISOs rebuilt and
+  that install repeated: off.
+- Each ISO's packages checked against those built (`build-tools/check-iso.sh`, through
+  `release.sh take`), and the NVIDIA ISO checked to have the driver, the other to have none.
+- The AI model window, llamAmpere and Crane's context window in daily use on an RTX 3090.
 
 ## Known issues
 
