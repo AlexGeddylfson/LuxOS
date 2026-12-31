@@ -1,3 +1,11 @@
+luxos-settings (1.15) noble; urgency=medium
+
+  * The screen reader stays off at the first login on slower computers: COSMIC's setup switched it on
+    95 s after it started in a BIOS test, after the watch had stopped at 60 s. It now watches until
+    setup's own switch-on is caught (or setup is done, or 10 minutes).
+
+ -- LuxOS Team <lux@obsrh.life>  Wed, 30 Dec 2026 19:36:18 -0500
+
 luxos-settings (1.14) noble; urgency=medium
 
   * The screen reader stays off at the first login on slow computers too: COSMIC's setup switched it

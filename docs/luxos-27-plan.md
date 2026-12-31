@@ -2,12 +2,18 @@
 
 LuxOS 27 is the first full release, after Beta 2.1. Decided on 28 December 2026.
 
-## Where it stands (30 December 2026)
-All six parts are committed, published and installed on the main PC (28 December). Since then, in
-the feed's next update: Qwen4 35B A3B as the model for 24 GB cards (luxos-extras 1.18/1.19, ollama
-luxos15), engine settings in the AI model window, studio progress and pictures to start from
-(luxos-mcp 2.10, luxos-poly 1.10), the Steam launcher for the dock's window previews, and Oracle 2.1's
-disk space warning (idea C). Still open: the hands-on checks below.
+## Where it stands (30 December 2026, evening)
+Release build under way: two ISOs, with NVIDIA's driver and without (for laptops and other
+graphics); notes in [releases/luxos-27.md](releases/luxos-27.md). Everything is committed, pushed and
+on the feed: since the six parts, Qwen4 35B A3B for 24 GB cards, engine settings and tunings in the
+AI model window (context up to 1M, marked at 512K and 768K), llamAmpere for RTX 3090s (ollama luxos21:
+its first start not as root), studio progress and pictures to start from, group talks in Crane and
+Poly, glass looks, Oracle 2.1's disk space warning, and the fixes from the VM tests of 30 December.
+
+Laptops are in 27 (decided 30 December): fine with no local AI, an AI server, or an RTX card with
+enough memory. Battery modes and smaller models stay for later.
+
+The hands-on checks below are still the person's; none of them holds the release.
 
 | Part | Packages | Still to try by hand |
 |---|---|---|
@@ -75,11 +81,14 @@ One window that shows how the graphics card is used and lets the person decide, 
 
 ### Later: 27.1 or 27.2
 - **Laptops (idea J)**: battery-friendly modes; a smaller model, or none, on cards without NVIDIA.
+  (Laptops themselves are in 27, with the ISO without NVIDIA: see "Where it stands".)
+- llamAmpere: mirror its download on the feed rather than its GitHub release; say in the AI model
+  window when it was switched to by itself.
 
 ## Left over from earlier
 - Parental controls: go through them hands on; the VM test of 1.1.
 - The pen tablet's buttons on the real XPPen; pen pressure in Prisma3D.
-- Steam: whether -system-composer fixes the dock's window previews (if not, take the launcher out).
+- Steam: -system-composer didn't fix the dock's white previews; the launcher is out (luxos-extras 1.22). COSMIC's bug.
 - (Done since: the CraneTUI sign-in fix, the family rules, the cloud API fixes are all shipped; the
   24 GB memory question is answered by Qwen4's tested settings.)
 - Not wanted: a GRUB password against the boot menu's edit key (decided 30 December).
@@ -92,4 +101,5 @@ One window that shows how the graphics card is used and lets the person decide, 
 - Snapshots on a fresh install.
 - A script for the install test, so every release gets the same check.
 - Release tag: `luxos-27` (release.sh wants letters, a dash, then numbers).
+- Two ISOs (release.sh take TAG nvidia, take TAG plain): each installed in a VM.
 - The six parts' hands-on checks in the table above.

@@ -3,28 +3,27 @@
 # blind person can set up alone; on a computer with speakers, a new LuxOS then talks at the first
 # login. LuxOS starts it off instead, during that first login only. Super+Alt+S turns it on.
 #
-# It comes on more than once: at the start of the session, and again when setup's accessibility page
-# starts: 3 s after setup in Beta 2's test, 30 s on a slow computer (LuxOS 27's BIOS test). So each
-# time it comes on it goes off again, until setup has run for 60 s, or for 20 s with both of those
-# caught. Then this stops, and the person decides.
+# It comes on more than once: at the start of the session (sometimes), and when setup's accessibility
+# page starts: 3 s after setup in Beta 2's test, 30 s and 95 s on slow computers (LuxOS 27's BIOS
+# tests). So each time it comes on it goes off again, until setup's own switch-on has been caught
+# (and 10 s more, in case it comes twice), or setup is done, or 10 minutes have passed. Then this
+# stops, and the person decides.
 [ -e "$HOME/.config/cosmic-initial-setup-done" ] && exit 0
 status() { gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Get org.a11y.Status ScreenReaderEnabled 2>/dev/null; }
 off() { gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<false>' >/dev/null 2>&1; }
 
-ticks=0 setup_at= turned=0 caught=0      # a tick is half a second; caught: turned off since setup began
-while [ $ticks -lt 360 ]; do      # three minutes at most
+ticks=0 setup_at= turned=0 caught_at=      # a tick is half a second; caught_at: setup's switch-on turned off
+while [ $ticks -lt 1200 ]; do      # ten minutes at most
     if [ -z "$setup_at" ] && pgrep -u "$(id -u)" -f /usr/bin/cosmic-initial-setup >/dev/null; then
         setup_at=$ticks
     fi
-    if [ -n "$setup_at" ]; then
-        [ $((ticks - setup_at)) -ge 120 ] && break                         # setup has run 60 s
-        [ $((ticks - setup_at)) -ge 40 ] && [ $caught -ge 2 ] && break      # 20 s, both caught
-    fi
+    [ -n "$caught_at" ] && [ $((ticks - caught_at)) -ge 20 ] && break      # caught, and 10 s quiet since
     [ -e "$HOME/.config/cosmic-initial-setup-done" ] && break
     case "$(status)" in
-        *true*) off && turned=$((turned + 1)) && [ -n "$setup_at" ] && caught=$((caught + 1)) ;;
+        *true*) off && turned=$((turned + 1))
+                [ -n "$setup_at" ] && [ $((ticks - setup_at)) -ge 4 ] && caught_at=$ticks ;;   # not the session's own, as setup starts
     esac
     sleep 0.5; ticks=$((ticks + 1))
 done
